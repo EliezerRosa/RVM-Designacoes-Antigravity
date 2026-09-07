@@ -1,15 +1,12 @@
 import puppeteer from 'puppeteer';
 
 (async () => {
-  let url = process.env.WORKER_URL || 'https://rvm-designacoes-antigravity.vercel.app/?portal=automation-worker&token=REDACTED_ROTATED_TOKEN';
+  const token = process.env.BOT_TOKEN || 'REDACTED_ROTATED_TOKEN';
+  const rawBase = (process.env.WORKER_URL || 'https://rvm-designacoes-antigravity.vercel.app').split('?')[0];
+  const cleanBase = rawBase.replace(/\/automation-worker\/?$/, '').replace(/\/$/, '');
+  const url = `${cleanBase}/?portal=automation-worker&token=${token}`;
 
-  // Garantir que a URL sempre contenha o portal e token corretos
-  if (!url.includes('portal=automation-worker')) {
-    const sep = url.includes('?') ? '&' : '?';
-    url = `${url}${sep}portal=automation-worker&token=REDACTED_ROTATED_TOKEN`;
-  }
-
-  console.log(`[Bot] Starting headless browser for ${url.split('?')[0]}...`);
+  console.log(`[Bot] Target URL: ${cleanBase}/?portal=automation-worker&token=${token.substring(0, 10)}...`);
   const browser = await puppeteer.launch({
     headless: 'new',
     args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu']
