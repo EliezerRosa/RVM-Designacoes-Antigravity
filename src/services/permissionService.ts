@@ -8,6 +8,10 @@
 import { supabase } from '../lib/supabase';
 import type { AgentActionType } from './agentActionService';
 import type { PublisherAccessScope } from './permissionFilterCore';
+import {
+    CANONICAL_CAPABILITY_CATALOG,
+    type CanonicalCapabilityKey,
+} from '../contracts/canonicalPublisherContract';
 
 export {
     filterPublishersByScope,
@@ -42,6 +46,8 @@ export interface ResolvedPermissions {
     isAdmin: boolean;
     /** publisher_id do profile logado — necessário para `dataAccessLevel = 'self'`. */
     selfPublisherId: string | null;
+    /** Capabilities unificadas de domínio (M2 / V-6 — opcional para retrocompatibilidade). */
+    capabilities?: Set<CanonicalCapabilityKey>;
     resolvedAt: number;
 }
 
@@ -56,6 +62,9 @@ export interface PermissionGate {
     /** Escopo completo para filtrar publicadores (ver permissionFilterCore). */
     getPublisherScope(): PublisherAccessScope;
     getAllowedAgentActions(): AgentActionType[];
+    /** Consulta O(1) de capability canônica de domínio (M2 — compartilhada por UI 1, UI 2 e UI 3). */
+    hasCapability(capability: CanonicalCapabilityKey): boolean;
+    getCapabilities(): CanonicalCapabilityKey[];
     isFullAdmin(): boolean;
     isLoaded(): boolean;
     /** True when the user has NO visible tabs (publicador comum). */
@@ -106,6 +115,8 @@ export const ADMIN_ONLY_ACTIONS: ReadonlySet<AgentActionType> = new Set<AgentAct
 
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
+const ALL_CAPABILITIES: CanonicalCapabilityKey[] = CANONICAL_CAPABILITY_CATALOG.map(c => c.key);
+
 const FALLBACK_PERMISSIONS: ResolvedPermissions = {
     tabs: new Set<ActiveTab>([]),
     agentActions: new Set(['CHECK_SCORE', 'EXPLAIN_SCORE', 'EXPLAIN_PART', 'EXPLAIN_RANKING', 'GET_ENGINE_RULES', 'GET_ELIGIBILITY_VERSION', 'FETCH_DATA', 'GET_ANALYTICS', 'NAVIGATE_WEEK', 'VIEW_S140', 'SHOW_MODAL', 'QUERY_PUBLISHER_ASSIGNMENTS', 'QUERY_WEEK_ASSIGNMENTS', 'QUERY_VACANT_PARTS', 'QUERY_ELIGIBILITY', 'QUERY_PUBLISHER_PROFILE', 'QUERY_PUBLISHER_LIST']),
@@ -117,6 +128,7 @@ const FALLBACK_PERMISSIONS: ResolvedPermissions = {
     publisherFilters: { accessLevel: 'self' },
     isAdmin: false,
     selfPublisherId: null,
+    capabilities: new Set<CanonicalCapabilityKey>(),
     resolvedAt: 0,
 };
 
@@ -140,6 +152,7 @@ const FULL_ADMIN_PERMISSIONS: ResolvedPermissions = {
     publisherFilters: { accessLevel: 'all' },
     isAdmin: true,
     selfPublisherId: null,
+    capabilities: new Set<CanonicalCapabilityKey>(ALL_CAPABILITIES),
     resolvedAt: 0,
 };
 
@@ -307,6 +320,17 @@ export async function loadPermissions(
             (condition === 'Servo Ministerial' &&
              funcao === 'Ajudante do Superintendente da Reunião Vida e Ministério');
 
+        // 8. Carrega capabilities canônicas de domínio (M2 — fallback silencioso se indisponível)
+        try {
+            const { data: capPayload } = await supabase.rpc('get_my_effective_capabilities');
+            const capList = Array.isArray((capPayload as Record<string, unknown> | null)?.capabilities)
+                ? ((capPayload as Record<string, unknown>).capabilities as CanonicalCapabilityKey[])
+                : [];
+            resolved.capabilities = new Set<CanonicalCapabilityKey>(capList);
+        } catch {
+            resolved.capabilities = new Set<CanonicalCapabilityKey>();
+        }
+
         _cachedPermissions = resolved;
         _scheduleRefresh(profileId, profileRole, publisherId);
         
@@ -396,6 +420,16 @@ export function createPermissionGate(perms: ResolvedPermissions): PermissionGate
             return [...actions]
                 .filter(a => !perms.blockedActions?.has(a))
                 .filter(a => !ADMIN_ONLY_ACTIONS.has(a as AgentActionType)) as AgentActionType[];
+        },
+
+        hasCapability(capability: CanonicalCapabilityKey): boolean {
+            if (perms.isAdmin) return true;
+            return Boolean(perms.capabilities?.has(capability));
+        },
+
+        getCapabilities(): CanonicalCapabilityKey[] {
+            if (perms.isAdmin) return [...ALL_CAPABILITIES];
+            return [...(perms.capabilities || [])].sort();
         },
 
         isFullAdmin(): boolean {
