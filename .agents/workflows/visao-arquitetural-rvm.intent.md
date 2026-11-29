@@ -37,8 +37,9 @@ invariants:
 ## V-4. UI 2 — Conversa RVM (Interação Orientada a Intenções + DAV)
 - Interface conversacional (já iniciada em `src/features/conversa/`) onde intenções em linguagem natural são discernidas por camada determinística L0 + Chat-IA-LLM, executando **exclusivamente Micro-Funções Atômicas de código duro (DAV)** sujeitas às permissões do usuário, com confirmação humana antes de mutações e modais/relatórios de saída flexível (visual, PDF, imagem S-n, compartilhamento).
 
-## V-5. UI 3 — Experiência "Celular Android" (Próxima Frente)
-- Interface desenhada com padrão visual e ergonômico análogo à tela de um smartphone Android (grade de mini-apps filtrada por capabilities do usuário, drawers rápidos, cartões de toque direto), voltada ao uso cotidiano e acessível para todos os publicadores e responsáveis da congregação.
+## V-5. UI 3 — Experiência "Celular Android" (UIX Launcher Dirigida por JSON)
+- Interface construída sobre um **motor UIX estilo Tela Inicial do Android dirigida por input JSON** (`memories/repo/especificacao-ui3-android-launcher-json.md`), com barra superior de busca/atalho rápido, grade multi-páginas (padrão `5×6`), **pastas translúcidas com miniatura 2×2 contendo micro-funções executáveis**, widgets encaixáveis no grid (ex.: agenda central de próximos compromissos com botão `+`) e **dock inferior fixo**.
+- Suporta **toda a dinâmica nativa de um launcher Android** (touch + pointer): pressionar e arrastar ícones/pastas/widgets no grid e no dock, **criar pastas arrastando um app sobre outro**, adicionar/reordenar/renomear pastas inline, retirar apps arrastando para fora da pasta (com dissolução automática), alternar/criar páginas nas bordas e persistir/exportar o JSON de layout pessoal — sempre reconciliado de forma *fail-closed* contra as capabilities autorizadas do usuário.
 - A UI 3 consome **exatamente o mesmo núcleo de serviços, contratos e Micro-Funções Atômicas DAV** da UI 2 — nunca duplica regras de negócio nem acessa tabelas diretamente fora das portas de domínio.
 
 ## V-6. Núcleo Único, Capabilities de Domínio e Evolução Incremental (Sem Big-Bang)
