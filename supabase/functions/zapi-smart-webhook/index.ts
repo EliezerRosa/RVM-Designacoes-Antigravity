@@ -892,22 +892,49 @@ async function processWebhookPayload(body: any) {
           .eq("id", targetPart.id);
 
         // Registra em confirmation_portal_responses para o modal S-89 carimbar como ACEITA!
+        const confirmedPublisherId = String(targetPart.resolved_publisher_id || targetPart.publisher_id || publisherData?.id || "0");
+        const nowConfirmIso = new Date().toISOString();
         await supabase
           .from("confirmation_portal_responses")
           .insert({
             part_id: String(targetPart.id),
-            publisher_id: String(targetPart.resolved_publisher_id || targetPart.publisher_id || publisherData?.id || "0"),
+            publisher_id: confirmedPublisherId,
             response: "confirmed",
             part_status_after: "DESIGNADA",
             trust_level: "zapi",
-            created_at: new Date().toISOString(),
+            created_at: nowConfirmIso,
           });
+
+        // Alimenta o sino confirmation_change_notifications (UI 1) de forma não-bloqueante
+        try {
+          const isExternalSource = Boolean((payload as any)?.metadata?.source);
+          await supabase.from("confirmation_change_notifications").insert({
+            part_id: String(targetPart.id),
+            publisher_id: confirmedPublisherId,
+            publisher_name: pubName,
+            severity: "info",
+            summary: `${pubName} CONFIRMOU a parte "${tipoParte}"${partDateStr.replace(/\*/g, "")}.`,
+            response: "confirmed",
+            reason: null,
+            affected_part_ids: [],
+            affected_part_count: 0,
+            source: isExternalSource ? "external_sync" : "whatsapp_webhook",
+            author_label: pubName,
+            author_email: null,
+          });
+        } catch (bellErr) {
+          console.warn("[zapi-smart-webhook] Falha não-bloqueante ao registrar sino de confirmação:", bellErr);
+        }
 
         actionTaken = "STATUS_CONFIRMADA";
 
         outboundReply = `✅ *Confirmação Registrada!*\n\n${greeting}, ${honorific} *${pubName}*! Ficamos muito felizes com a sua confirmação para a parte de *${tipoParte}*${partDateStr}.\n\nQue Jeová abençoe ricamente a sua preparação! 🙏`;
-        console.log(`[zapi-smart-webhook] Despachando resposta cordial de confirmação para ${replyPhone}...`);
-        await dispatchTextMessage(replyPhone, outboundReply);
+        if ((payload as any)?.metadata?.suppressReply === true) {
+          console.log(`[zapi-smart-webhook] Resposta direta suprimida por metadata.suppressReply=true.`);
+        } else {
+          console.log(`[zapi-smart-webhook] Despachando resposta cordial de confirmação para ${replyPhone}...`);
+          await dispatchTextMessage(replyPhone, outboundReply);
+        }
       }
     }
 
@@ -963,11 +990,12 @@ async function processWebhookPayload(body: any) {
           })
           .eq("id", targetPart.id);
 
+        const refusedPublisherId = String(targetPart.resolved_publisher_id || targetPart.publisher_id || publisherData?.id || "0");
         await supabase
           .from("confirmation_portal_responses")
           .insert({
             part_id: String(targetPart.id),
-            publisher_id: String(targetPart.resolved_publisher_id || targetPart.publisher_id || publisherData?.id || "0"),
+            publisher_id: refusedPublisherId,
             response: "refused",
             response_reason: reason,
             part_status_after: "REJEITADA",
@@ -983,12 +1011,35 @@ async function processWebhookPayload(body: any) {
           tipo_parte: targetPart.tipo_parte || targetPart.part_title,
         });
 
+        // Alimenta o sino confirmation_change_notifications (UI 1) de forma não-bloqueante
+        try {
+          const isExternalSource = Boolean((payload as any)?.metadata?.source);
+          await supabase.from("confirmation_change_notifications").insert({
+            part_id: String(targetPart.id),
+            publisher_id: refusedPublisherId,
+            publisher_name: pubName,
+            severity: "critical",
+            summary: `${pubName} RECUSOU "${tipoParte}"${partDateStr.replace(/\*/g, "")} — motivo: ${reason}`,
+            response: "refused",
+            reason: reason,
+            affected_part_ids: [targetPart.id],
+            affected_part_count: 1,
+            source: isExternalSource ? "external_sync" : "whatsapp_webhook",
+            author_label: pubName,
+            author_email: null,
+          });
+        } catch (bellErr) {
+          console.warn("[zapi-smart-webhook] Falha não-bloqueante ao registrar sino de recusa:", bellErr);
+        }
+
         actionTaken = "STATUS_REJEITADA";
 
         if (isAutoReassignON) {
           console.log(`[zapi-smart-webhook] AUTOMAÇÃO ON: Disparando GitHub Action (repository_dispatch) para a parte ${targetPart.id}`);
           outboundReply = `Muito obrigado por nos avisar com antecedência, ${honorific} *${pubName}*! Registramos que você não poderá realizar a parte de *${tipoParte}*${partDateStr}. Os irmãos responsáveis pela reunião já foram informados para providenciar um substituto. Que Jeová continue abençoando seu serviço! 🙏`;
-          await dispatchTextMessage(replyPhone, outboundReply);
+          if ((payload as any)?.metadata?.suppressReply !== true) {
+            await dispatchTextMessage(replyPhone, outboundReply);
+          }
 
           // Disparar o GitHub Actions webhook com fallback defensivo para a liderança
           try {

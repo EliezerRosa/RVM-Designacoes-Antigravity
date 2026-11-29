@@ -499,17 +499,28 @@ async function checkRefusalsLapsing(meetingDays: Record<string, number>, today: 
 
     const { data: rejectedParts, error } = await supabase
         .from('workbook_parts')
-        .select('id, week_id, tipo_parte, part_title, status, resolved_publisher_name, resolved_publisher_id, raw_publisher_name, substituted_publisher_name, rejected_reason')
+        .select('id, week_id, tipo_parte, part_title, status, resolved_publisher_name, resolved_publisher_id, raw_publisher_name, substituted_publisher_name, rejected_reason, reassignment_reason, reassignment_marked_at, status_changed_at, is_chairman_derived, had_refusal')
         .eq('needs_reassignment', true);
 
     if (error || !rejectedParts || rejectedParts.length === 0) return reports;
 
     const pendingParts: any[] = [];
     for (const part of rejectedParts) {
-        // Blindagem defensiva: se a parte já possui publicador e status ativo, não conta como buraco
-        const isResolved = (part.status === 'DESIGNADA' || part.status === 'PRONTO' || part.status === 'CONCLUIDA') 
-            && Boolean(part.resolved_publisher_name || part.resolved_publisher_id);
-        if (isResolved) continue;
+        // Ignora partes derivadas do Presidente (a parte raiz já representa o conflito da semana)
+        if ((part as any).is_chairman_derived) continue;
+
+        // Blindagem causal: status terminal já está encerrado; em DESIGNADA, só considera
+        // resolvida se a confirmação (status_changed_at) ocorreu DEPOIS da marcação do conflito.
+        const isTerminal = part.status === 'PRONTO' || part.status === 'CONCLUIDA' || part.status === 'CANCELADA';
+        let confirmedAfterConflict = false;
+        if (part.status === 'DESIGNADA' && Boolean(part.resolved_publisher_name || part.resolved_publisher_id)) {
+            const changedMs = part.status_changed_at ? new Date(part.status_changed_at).getTime() : NaN;
+            const markedMs = part.reassignment_marked_at ? new Date(part.reassignment_marked_at).getTime() : NaN;
+            if (!Number.isNaN(changedMs) && !Number.isNaN(markedMs) && changedMs > markedMs) {
+                confirmedAfterConflict = true;
+            }
+        }
+        if (isTerminal || confirmedAfterConflict) continue;
 
         const meetingDate = calculateMeetingDate(part.week_id, meetingDays);
         if (!meetingDate) continue;
@@ -551,16 +562,25 @@ async function checkRefusalsLapsing(meetingDays: Record<string, number>, today: 
         const meetingDateLabel = formatMeetingDate(p.meetingDate);
         const parteLabel = p.tipo_parte || p.part_title || 'Designação';
 
-        let pubRecusou = refusalMap.get(p.id);
-        if (!pubRecusou && p.rejected_reason) {
-            const match = p.rejected_reason.match(/Recusado por ([^:]+):/i);
-            if (match) pubRecusou = match[1].trim();
+        const isRefusal = p.status === 'REJEITADA' || Boolean(p.had_refusal) || Boolean(refusalMap.get(p.id));
+        if (isRefusal) {
+            let pubRecusou = refusalMap.get(p.id);
+            if (!pubRecusou && p.rejected_reason) {
+                const match = p.rejected_reason.match(/Recusado por ([^:]+):/i);
+                if (match) pubRecusou = match[1].trim();
+            }
+            if (!pubRecusou) {
+                pubRecusou = p.substituted_publisher_name || p.resolved_publisher_name || p.raw_publisher_name || 'Não informado';
+            }
+            alertText += `   ▫️ Semana ${weekLabel} (${meetingDateLabel}): *${parteLabel}* — Recusado por: *${pubRecusou}*\n`;
+        } else {
+            const pubAtual = p.resolved_publisher_name || p.substituted_publisher_name || p.raw_publisher_name || 'Não informado';
+            const rawReason = String(p.reassignment_reason || '').trim();
+            const cleanReason = rawReason === 'availability_conflict'
+                ? 'Indisponibilidade registrada'
+                : (rawReason || 'Conflito de agenda ou elegibilidade');
+            alertText += `   ▫️ Semana ${weekLabel} (${meetingDateLabel}): *${parteLabel}* — *${pubAtual}* (${cleanReason})\n`;
         }
-        if (!pubRecusou) {
-            pubRecusou = p.substituted_publisher_name || p.raw_publisher_name || 'Não informado';
-        }
-
-        alertText += `   ▫️ Semana ${weekLabel} (${meetingDateLabel}): *${parteLabel}* — Recusado por: *${pubRecusou}*\n`;
     }
     alertText += `   👉 Acesse o RVM com urgência para repassá-las!`;
 

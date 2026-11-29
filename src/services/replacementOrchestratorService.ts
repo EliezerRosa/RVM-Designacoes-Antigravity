@@ -44,13 +44,18 @@ export const replacementOrchestratorService = {
         // DB Fetch para evitar Race Conditions (ex.: confirmação chegou antes do bot iniciar)
         const { data: freshPart } = await supabase
             .from('workbook_parts')
-            .select('needs_reassignment, status, status_changed_at, reassignment_marked_at')
+            .select('needs_reassignment, status, status_changed_at, reassignment_marked_at, reassignment_reason, is_chairman_derived, had_refusal')
             .eq('id', partId)
             .single();
 
         if (!freshPart || !freshPart.needs_reassignment) {
             console.log(`[ReplacementOrchestrator] Abortando: A parte ${partId} não precisa mais de reatribuição (possível ajuste manual ou confirmação realizada).`);
             return { success: false, reason: 'A parte não precisa mais de reatribuição.' };
+        }
+
+        if (freshPart.is_chairman_derived) {
+            console.log(`[ReplacementOrchestrator] Abortando: A parte ${partId} é derivada do Presidente (a substituição ocorre pela parte raiz).`);
+            return { success: false, reason: 'Parte derivada do Presidente — substituir apenas a parte raiz.' };
         }
 
         if (freshPart.status === 'CONCLUIDA' || freshPart.status === 'CANCELADA') {
@@ -94,10 +99,19 @@ export const replacementOrchestratorService = {
         await supabase.from('workbook_parts').update({
             is_substitution: true,
             substituted_publisher_name: oldPublisherName || null,
-            needs_reassignment: false
+            needs_reassignment: false,
+            reassignment_reason: null,
+            reassignment_marked_at: null
         }).eq('id', partId);
 
         const updatedPart: WorkbookPart = { ...part, resolvedPublisherId: newPubId, resolvedPublisherName: publishers.find(p => p.id === newPubId)?.name || '', isSubstitution: true, substitutedPublisherName: oldPublisherName || undefined };
+
+        // Proteção pastoral: nunca enviar WhatsApp automático para publicador inativo/removido (isServing === false)
+        const oldPubRecord = publishers.find(p =>
+            (part.resolvedPublisherId && p.id === part.resolvedPublisherId) ||
+            (oldPublisherName && p.name === oldPublisherName)
+        );
+        const shouldNotifyOld = !oldPubRecord || oldPubRecord.isServing !== false;
 
         // Agora executa o pipeline universal e captura o relatório real de entregas
         const deliveryReport = await this.executeNotificationPipeline(
@@ -105,9 +119,13 @@ export const replacementOrchestratorService = {
             oldPublisherName,
             publishers,
             parts,
-            { notifyOld: true, notifyNew: true, notifyPartner: true },
+            { notifyOld: shouldNotifyOld, notifyNew: true, notifyPartner: true },
             s89Provider
         );
+
+        const triggerReason = !freshPart.had_refusal && freshPart.reassignment_reason
+            ? String(freshPart.reassignment_reason)
+            : undefined;
 
         // Alertar liderança sobre o resultado real da automação (incluindo eventuais falhas de envio!)
         await this.alertLeadershipAboutReplacement(
@@ -116,7 +134,8 @@ export const replacementOrchestratorService = {
             updatedPart.resolvedPublisherName || '',
             publishers,
             false,
-            deliveryReport
+            deliveryReport,
+            triggerReason
         );
 
         // Gancho Aditivo S-140: se o ajuste for na semana em curso, aciona o Modo 2 (agora igual à troca manual)
@@ -254,7 +273,7 @@ export const replacementOrchestratorService = {
         // Avisar o parceiro também
         const partnerPub = this.findPartner(part, parts, publishers);
         if (partnerPub && partnerPub.phone) {
-            const partnerMsg = `⚠️ *AVISO AUTOMÁTICO - RVM*\n\nOlá, ${partnerPub.name}. O publicador que faria a parte de *${part.tituloParte || part.tipoParte}* com você no dia *${part.date}* precisou cancelar.\n\nO sistema tentou achar um substituto automático, mas não conseguiu. A liderança já foi notificada para realizar uma substituição manual. Em breve você receberá o aviso do seu novo parceiro.`;
+            const partnerMsg = `⚠️ *AVISO AUTOMÁTICO - RVM*\n\nOlá, ${partnerPub.name}. O publicador que faria a parte de *${part.tituloParte || part.tipoParte}* com você no dia *${part.date}* teve um imprevisto e precisou ser substituído.\n\nO sistema tentou achar um substituto automático, mas não conseguiu. A liderança já foi notificada para realizar uma substituição manual. Em breve você receberá o aviso do seu novo parceiro.`;
             await zapiOrchestrator.sendTextDirect(partnerPub.phone, partnerMsg);
             await zapiOrchestrator.logDispatch(null, 'FALLBACK_PARCEIRO', partnerPub.phone, 'SUCCESS');
         }
@@ -266,7 +285,8 @@ export const replacementOrchestratorService = {
         newPublisherName: string,
         publishers: Publisher[],
         isManual: boolean,
-        delivery?: NotificationDeliveryReport
+        delivery?: NotificationDeliveryReport,
+        triggerReason?: string
     ) {
         try {
             const targetPhones = new Set<string>(await zapiOrchestrator.getAdminPhones());
@@ -316,7 +336,8 @@ export const replacementOrchestratorService = {
                 }
             }
             
-            const successMsg = `${header}\n\nA parte de *${part.tituloParte || part.tipoParte}* (${part.date || part.weekId}) foi ${adv} transferida de *${oldPublisherName}* para *${newPublisherName}*.\n\n${notificationSummary}`;
+            const reasonLine = triggerReason ? `\nMotivo: ${triggerReason}` : '';
+            const successMsg = `${header}\n\nA parte de *${part.tituloParte || part.tipoParte}* (${part.date || part.weekId}) foi ${adv} transferida de *${oldPublisherName}* para *${newPublisherName}*.${reasonLine}\n\n${notificationSummary}`;
             
             for (const phone of targetPhones) {
                 await zapiOrchestrator.sendTextDirect(phone, successMsg);

@@ -146,3 +146,83 @@ test('ReplacementOrchestrator - alertLeadershipAboutReplacement warns honestly w
         zapiOrchestrator.sendTextDirect = origSendTextDirect;
     }
 });
+
+test('ReplacementOrchestrator - alertLeadershipAboutReplacement includes triggerReason and never notifies CS roles', async () => {
+    const origGetAdminPhones = zapiOrchestrator.getAdminPhones;
+    const origSendTextDirect = zapiOrchestrator.sendTextDirect;
+    const sentMessages: Array<{ phone: string; text: string }> = [];
+
+    zapiOrchestrator.getAdminPhones = async () => ['27999990000'];
+    zapiOrchestrator.sendTextDirect = async (phone: string, text: string) => {
+        sentMessages.push({ phone, text });
+        return { success: true, messageId: 'ok' };
+    };
+
+    try {
+        const srvm = makePub('pub-srvm', 'SRVM Teste', '27999990011', 'Superintendente da Reunião Vida e Ministério');
+        const ajSrvm = makePub('pub-aj', 'Aj SRVM Teste', '27999990012', 'Ajudante do Superintendente da Reunião Vida e Ministério');
+        const cca = makePub('pub-cca', 'CCA Teste', '27999990013', 'Coordenador do Corpo de Anciãos');
+        const sec = makePub('pub-sec', 'SEC Teste', '27999990014', 'Secretário');
+        const ss = makePub('pub-ss', 'SS Teste', '27999990015', 'Superintendente de Serviço');
+        const part = makePart({});
+
+        await replacementOrchestratorService.alertLeadershipAboutReplacement(
+            part,
+            'Anterior Teste',
+            'Substituto Teste',
+            [srvm, ajSrvm, cca, sec, ss],
+            false,
+            undefined,
+            'Ausência informada (2026-11-23 a 2026-11-29)'
+        );
+
+        const phones = sentMessages.map(m => m.phone).sort();
+        assert.deepEqual(phones, ['27999990000', '27999990011', '27999990012']);
+        assert.match(sentMessages[0].text, /Motivo: Ausência informada/);
+    } finally {
+        zapiOrchestrator.getAdminPhones = origGetAdminPhones;
+        zapiOrchestrator.sendTextDirect = origSendTextDirect;
+    }
+});
+
+test('ReplacementOrchestrator - executeNotificationPipeline skips notifying old publisher when notifyOld is false (pastoral guard)', async () => {
+    const origManualAlert = zapiOrchestrator.dispatchManualReplacementAlert;
+    const origSendS89 = zapiOrchestrator.sendS89Direct;
+    const origSummary = zapiOrchestrator.dispatchUpcomingAssignmentsSummary;
+    const origPrepare = communicationService.prepareS89Message;
+
+    let oldCalled = false;
+    zapiOrchestrator.dispatchManualReplacementAlert = async () => {
+        oldCalled = true;
+        return true;
+    };
+    zapiOrchestrator.sendS89Direct = async () => ({ success: true, messageId: 'm2' });
+    zapiOrchestrator.dispatchUpcomingAssignmentsSummary = async () => ({ success: true, skipped: true });
+    communicationService.prepareS89Message = async () => ({ content: 'msg', availabilityUrl: '' } as any);
+
+    try {
+        const oldPub = makePub('pub-old', 'Inativo Teste', '27999990001');
+        oldPub.isServing = false;
+        const newPub = makePub('pub-new', 'Substituto Teste', '27999990002');
+        const part = makePart({ funcao: 'Titular', tipoParte: 'Leitura da Bíblia', tituloParte: '3. Leitura da Bíblia' });
+
+        const report = await replacementOrchestratorService.executeNotificationPipeline(
+            part,
+            'Inativo Teste',
+            [oldPub, newPub],
+            [part],
+            { notifyOld: false, notifyNew: true, notifyPartner: false },
+            async () => 'base64png'
+        );
+
+        assert.equal(oldCalled, false);
+        assert.equal(report.oldAttempted, false);
+        assert.equal(report.newAttempted, true);
+        assert.equal(report.newNotified, true);
+    } finally {
+        zapiOrchestrator.dispatchManualReplacementAlert = origManualAlert;
+        zapiOrchestrator.sendS89Direct = origSendS89;
+        zapiOrchestrator.dispatchUpcomingAssignmentsSummary = origSummary;
+        communicationService.prepareS89Message = origPrepare;
+    }
+});
