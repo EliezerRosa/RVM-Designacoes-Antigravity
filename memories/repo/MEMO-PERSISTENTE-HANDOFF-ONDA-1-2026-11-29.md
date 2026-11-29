@@ -77,13 +77,15 @@ A Onda 1 está dividida em 3 blocos coesos (podendo ser executados juntos ou ini
 3. **Plugue na UI 2 (`Conversa RVM`)**: intenções L0 + cards de preview/confirmação.
 
 ### Bloco 1C — UI 3 (`Celular Android` — `mobile.html`) com UIX Launcher Android Dirigida por JSON
-1. Construir o motor UIX reutilizável `src/features/mobile/launcher/` conforme [`especificacao-ui3-android-launcher-json.md`](./especificacao-ui3-android-launcher-json.md):
-   - Schema & validação de `AndroidLauncherManifest` v1.0;
+1. **Base oficial homologada para portagem**: repositório privado `https://github.com/EliezerRosa/clone-android-ui` (aproveitar apenas os ~12 arquivos puros em `src/lib/launcher/*` e `src/components/launcher/*`; **descartar integralmente** o boilerplate `TanStack Start`/`Nitro`/`better-auth`/`pglite`/`.grok/`/`attachments/`/`screenshots/`/`default-config.ts`/`MessagesApp`/`Calculator`).
+2. Construir o motor UIX reutilizável `src/features/mobile/launcher/` conforme [`especificacao-ui3-android-launcher-json.md`](./especificacao-ui3-android-launcher-json.md) (§1–§7):
+   - Sanitização LGPD 100% (layout padrão RVM sem dados pessoais);
+   - Schema & validação de `AndroidLauncherManifest` v1.0 com `actionId: AtomicActionId` substituindo `url`/`builtin`;
    - Reconciliador *fail-closed* `reconcileLauncherManifestWithCapabilities()`;
-   - Tela inicial Android (`5×6`, barra de busca, pastas translúcidas `2×2`, widget central de agenda com `+`, dock inferior, paginação horizontal, drag-and-drop completo touch+mouse, criar/renomear/dissolver pastas, exportar/importar/resetar JSON);
-   - *Bottom sheet* de execução de micro-função DAV (preview + confirmação explícita).
-2. Novo entrypoint Vite `mobile.html` (SPA estática pura, `$0` na Vercel Hobby, `0` novas Serverless Functions), protegido por `governance.ui.mobile`.
-3. Testes unitários do motor JSON/reconciliação/operações de pasta + `npm run test:gate` + `npm test` + `npm run build` + `deterministic-gate.mjs --worktree`.
+   - Tela inicial Android em CSS isolado (`src/features/mobile/mobile.css`, sem Tailwind nem `eslint-disable`/`any`), widget central conectado às designações/ausências reais com `+`, painel `Entrada JSON` restrito ao Admin Técnico;
+   - *Bottom sheet* / janela de execução de micro-função DAV (preview + confirmação explícita).
+3. Novo entrypoint Vite `mobile.html` (SPA estática pura, `$0` na Vercel Hobby, `0` novas Serverless Functions), protegido por `governance.ui.mobile`.
+4. Testes unitários do motor JSON/reconciliação/operações de pasta + `npm run test:gate` + `npm test` + `npm run build` + `deterministic-gate.mjs --worktree`.
 
 ---
 

@@ -150,3 +150,21 @@ Todas as interações funcionam tanto por **toque (mobile)** quanto por **mouse/
 - [ ] Função pura `reconcileLauncherManifestWithCapabilities()` coberta por testes unitários garantindo remoção *fail-closed* de micro-funções revogadas e injeção não-destrutiva de novas capabilities.
 - [ ] Execução de micro-funções DAV pelo toque no ícone passa obrigatoriamente por `executeAtomicAction()` (com preview + confirmação humana quando exigido).
 - [ ] Zero impacto na UI 1 (`index.html`), na UI 2 (`conversa.html`) e no motor `M-0…M-12`.
+
+---
+
+## 7. Protótipo Base Oficial para Portagem (Bloco 1C — Onda 1)
+
+- **Repositório privado de referência**: `https://github.com/EliezerRosa/clone-android-ui` (branch `main`, homologado por Eliezer em 2026-11-29 como base oficial do motor UIX do Bloco 1C).
+- **Núcleo puro a aproveitar (~12 arquivos)**:
+  - Lógica de grid, ocupação, colisão, dissolução de pastas e estado: `src/lib/launcher/{types,schema,layout,store}.ts`.
+  - Interface e interação Android: `src/components/launcher/{launcher-app,home-screen,overlays,calendar-widget,chrome,icons,json-panel}.tsx`.
+- **Boilerplate e itens a descartar integralmente (NÃO entram no RVM)**:
+  - Toda a infraestrutura de scaffold do protótipo (`TanStack Start`, `Nitro`, `better-auth`, `pglite`, `.vercel/output/`, `.grok/`, `scripts/*`).
+  - `attachments/`, `screenshots/`, `default-config.ts`, `MessagesApp` (contêm dados pessoais de exemplo) e `Calculator` (usa `Function()`).
+- **5 Adaptações Cirúrgicas Obrigatórias na Portagem (`src/features/mobile/` + `mobile.html`)**:
+  1. **Sanitização LGPD 100%**: zero dado pessoal; `defaultRvmLauncherConfig` nasce já povoado com pastas e micro-funções reais do RVM e eventos dinâmicos do Supabase.
+  2. **Binding ao Portão DAV (`actionId`)**: substituir `url`/`builtin` por `actionId: AtomicActionId` executando `executeAtomicAction()` com preview + confirmação humana; conectar o Widget Central de Agenda às designações/reuniões/ausências reais do usuário (com `+` acionando micro-função rápida).
+  3. **Concessão em 2 Níveis + Reconciliador Automático**: gate Nível 1 (`governance.ui.mobile`) na entrada + `reconcileLauncherManifestWithCapabilities()` no carregamento; painel lateral `Entrada JSON` restrito ao Admin Técnico / modo avançado.
+  4. **Stack leve e Gate Determinístico limpo**: SPA estática pura (`mobile.html` em `vite.config.ts`, `0` Serverless Functions), CSS isolado (`src/features/mobile/mobile.css`, sem exigir Tailwind/TanStack/Nitro), reaproveitando `date-fns` e `react-icons` do RVM e eliminando `eslint-disable`/`any`.
+  5. **Acabamento nativo RVM no Chrome**: substituir bateria fixa (`86%`) e logotipo externo na barra de busca por cabeçalho do RVM (identidade do usuário/congregação + filtro instantâneo de micro-funções + botão de voz/atalho para a UI 2 Conversa).
