@@ -1221,6 +1221,9 @@ Para elevar o monitoramento ao mais alto padrão de usabilidade e governança te
     - **Onda 3**: Territórios `S-13` + fechamento de RLS (`M7` — UI 2 + UI 3).
     - **Onda 4**: Refinamento estrutural (`M3` 7 estados derivados + explicabilidade) + Mensageria/FinOps IA unificados (`M5`).
     - **Onda 5**: **UI 4 (Console Desktop Modular em repositório privado próprio)** como *thin shell* plugada nos DAVs prontos. Detalhes locais de coexistência em `docs-local/_ESTADO-LOCAL.md` §46.
+  - **Checkpoint Poderoso Pré-Roadmap `v2` (2026-11-29 15:44 BRT)**:
+    - Tag anotada `checkpoint-pre-roadmap-v2-2026-11-29` e branch permanente de resgate `rescue/pre-roadmap-v2-2026-11-29` publicadas em `origin` sobre `6ee9243`.
+    - Pacote completo offline em `_backups-local/checkpoint-poderoso-pre-roadmap-v2-2026-11-29/` (estritamente gitignored): `git bundle` verificado (`--all`), inventário + snapshot completo do esquema Supabase (`119` migrations, `75` tabelas, `112` RPCs, `18` triggers, `6` views, `129` políticas RLS), backup JSON das `31` tabelas críticas (`public.*` + `rm.*`), cópia + inventário das Edge Functions ativas, `ROLLBACK-RUNBOOK.md` e manifesto `CHECKSUMS.sha256`.
 
 ---
 
