@@ -1,6 +1,6 @@
 # Regras de Intenção do Projeto RVM
 
-> Fontes canônicas (prevalecem sobre o código): `.agents/workflows/visao-arquitetural-rvm.intent.md` (V-1…V-6),
+> Fontes canônicas (prevalecem sobre o código): `.agents/workflows/visao-arquitetural-rvm.intent.md` (V-1…V-8),
 > `.agents/workflows/motor-invariants.intent.md` (M-0…M-12), `rm-invariants.intent.md` (I-0…I-7),
 > `supabase-migration.intent.md`, `deploy-and-validate.intent.md`, `rotate-secrets.intent.md`, `AGENTS.md`, `_ESTADO-ATUAL.md`.
 > **Nota sobre o Jev (`typesafe/jev`)**: O uso do Jev como gate de diffs foi idealizado para a futura extensão do projeto **`idd-ide`**. Por ora, **não** usar `scripts/jev-check.mjs` nas sessões do RVM Designações.
@@ -20,7 +20,7 @@
 - Cron não gera designações nem envia S-89; S-89 só pelo botão "Publicar" (`weekPublishService`);
   lembretes D-7/D-2 só com `PUBLICACAO_S89` = SUCCESS em `zapi_dispatch_log` (_ESTADO-ATUAL §3).
 - CCA não tem nem recebe status de Admin de sistema; irmãos são descritos pela função cadastrada (_ESTADO-ATUAL §2).
-- Visão Arquitetural (V-1…V-6): núcleo do RVM é agnóstico a sistemas externos; pontes externas são opcionais e traduzem contra o Contrato Canônico Neutro (`src/contracts/canonicalPublisherContract.ts`); UI 1 é console de governança/crise; novas funcionalidades nascem Domain-First + DAV para UI 2 (Conversa) e UI 3 (Celular Android); capabilities `governance.*` nunca vêm de sync externo.
+- Visão Arquitetural (V-1…V-8): núcleo do RVM é agnóstico a sistemas externos; pontes externas são opcionais e traduzem contra o Contrato Canônico Neutro (`src/contracts/canonicalPublisherContract.ts`); UI 1 original permanece preservada com impacto zero; toda nova ação do backend passa pelo portão único de Micro-Funções Atômicas DAV (`src/core/actions/`) e Concessão em 2 Níveis (`governance.ui.*` sob trava dura SQL V-6 + capabilities de domínio); UI 2 (Conversa), UI 3 (UIX Launcher Android dirigida por JSON em `memories/repo/especificacao-ui3-android-launcher-json.md`) e clientes desktop modulares isolados (UI 4 em repo próprio) compartilham o mesmo núcleo soberano; capabilities `governance.*` nunca vêm de sync externo ou papel congregacional.
 - RM: `is_congregated` (membresia) e `field_service_status` (campo) são eixos ortogonais; nunca usar um pelo outro (I-0).
 - RM: `service_year = mês >= 9 ? ano+1 : ano`; mês pendente = mês anterior ao atual (I-1, I-2).
 - RM: no máximo um relatório por publicador por mês civil; `hours` só para pioneiros (I-4, I-6).
