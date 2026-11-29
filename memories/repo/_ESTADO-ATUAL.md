@@ -1216,7 +1216,7 @@ Para elevar o monitoramento ao mais alto padrão de usabilidade e governança te
     - **`V-8`**: formalizada a estratégia de **clientes desktop modulares isolados em repositório próprio** sobre o mesmo backend soberano (mesmo Supabase, mesmas RPCs e `src/core/` pinado, impacto zero na UI 1).
   - **Sequência Aprovada (Ritmo A — 6 Ondas Verticais, `0` linhas de código executável alteradas nesta etapa)**:
     - **Onda 0**: Portão DAV (`src/core/actions/`), `governance.ui.*`, `assert_capability()` SQL e plugue de `src/core/directory/` na UI 2 Conversa.
-    - **Onda 1**: Secretaria (`M4` + `S-88` + unificação `rm.*` + ausências por intervalo + contatos de emergência + delegação familiar + áreas de notificação) + **UI 3 Celular Android MVP**.
+    - **Onda 1**: Secretaria (`M4` + `S-88` + unificação `rm.*` + ausências por intervalo + contatos de emergência + delegação familiar + áreas de notificação) + **Higiene FinOps Definitiva do Banco** (causa-raiz em `rm.submission_audit` 88 MB e `audit_log` 84 MB + retenção 180d + backup frio + `VACUUM FULL` → `~228 MB` para `~70–85 MB`) + **UI 3 Celular Android MVP**.
     - **Onda 2**: Escalas de Apoio genéricas (`M6` — A/V, Indicadores, Limpeza, RSC, TP) + Fim de Semana & Oradores + Calendário `.ics` (UI 2 + UI 3).
     - **Onda 3**: Territórios `S-13` + fechamento de RLS (`M7` — UI 2 + UI 3).
     - **Onda 4**: Refinamento estrutural (`M3` 7 estados derivados + explicabilidade) + Mensageria/FinOps IA unificados (`M5`).
