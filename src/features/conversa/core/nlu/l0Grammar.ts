@@ -316,6 +316,10 @@ function extractPotentialPersonName(norm: string): string | undefined {
       'recusa',
       'ebc',
       'fila',
+      'grupo',
+      'grupos',
+      'ui',
+      'uis',
     ];
     if (!stopWords.includes(candidate) && !stopWords.some((sw) => candidate.startsWith(sw + ' '))) {
       return candidate;
@@ -462,6 +466,45 @@ export function parseL0Grammar(rawText: string): L0ParseResult {
       intentId: 'control-voice-mode',
       slots,
       confidence: 0.98,
+      resolvedBy: 'l0-grammar',
+      rawText,
+    };
+  }
+
+  // 1c. Governança de Acesso às UIs (Onda 0 — Portão DAV `governance.ui.*`)
+  if (/\b(liberar|conceder|autorizar|dar|revogar|remover|retirar|bloquear)\s+(?:o\s+)?acesso\s+(?:a|as|ao|aos|da|do)?\s*(?:ui\s*[1-4]|conversa|celular|android|mobile|desktop|console)\b/.test(norm)) {
+    const targetPersonMatch = norm.match(/\b(?:para|pro|pra|de|do|da)\s+(?:[oa]\s+|irm[ao]\s+)?([a-z]{2,}(?:\s+[a-z]{2,})?)$/);
+    if (targetPersonMatch) {
+      slots.personName = targetPersonMatch[1].trim();
+    }
+    return {
+      intentId: 'governance-set-ui-access',
+      slots,
+      confidence: 0.97,
+      resolvedBy: 'l0-grammar',
+      rawText,
+    };
+  }
+  if (/\b(quem\s+(?:tem|possui|pode)\s+acess(?:o|ar)\s+(?:a|as|ao|aos)\s+uis?|listar\s+acessos?\s+(?:de\s+|as\s+)?uis?|(?:ver|mostrar|consultar|quais)\s+(?:os\s+)?acessos?\s+(?:a|as|da)\s+uis?(?:\s*[1-4])?)\b/.test(norm)) {
+    return {
+      intentId: 'governance-list-ui-access',
+      slots,
+      confidence: 0.97,
+      resolvedBy: 'l0-grammar',
+      rawText,
+    };
+  }
+
+  // 1d. Diretório Soberano — Mover / Alterar Grupo de Campo (Onda 0 — Portão DAV)
+  if (/\b(mover|mudar|alterar|trocar|transferir)\b.*\b(grupo(?:\s+de\s+campo)?)\b/.test(norm)) {
+    const movePersonMatch = norm.match(/\b(?:mover|mudar|alterar|trocar|transferir)\s+(?:[oa]\s+|irm[ao]\s+)?([a-z]{2,}(?:\s+[a-z]{2,})?)\s+(?:para|pro|pra|de)\b/);
+    if (movePersonMatch) {
+      slots.personName = movePersonMatch[1].trim();
+    }
+    return {
+      intentId: 'directory-set-field-group',
+      slots,
+      confidence: 0.96,
       resolvedBy: 'l0-grammar',
       rawText,
     };

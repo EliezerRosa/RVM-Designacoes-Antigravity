@@ -10,7 +10,7 @@ import type { Publisher } from '../../../types';
 import type { ParsedSlots } from './nlu/l0Grammar';
 import type { NLUResolution } from './nlu/l2Classifier';
 import type { ChatMessageItem, ConversaContextState } from './conversationState';
-import { checkIntentPermission } from './policyGuard';
+import { buildActorContextFromGate, checkIntentPermission } from './policyGuard';
 import { getCurrentWeekMondayIso, resolvePublisher, resolveWeek } from './entityResolver';
 import { queryPort } from '../ports/queryPort';
 import { documentPort, formatDateBr } from '../ports/documentPort';
@@ -21,6 +21,8 @@ import {
   expandAbsenceDateRange,
   type ActionExecutionResult,
 } from '../ports/actionPort';
+import { directoryPort, type DirectoryPortInterface } from '../ports/directoryPort';
+import type { UiShellKey } from '../../../core/directory/capabilityResolver';
 
 export interface PlannedTurnResult {
   message: ChatMessageItem;
@@ -66,7 +68,24 @@ export interface CardPlannerPorts {
     >;
   documents?: Pick<typeof documentPort, 'getS140ChronologicalList' | 'getS89ChronologicalList'> &
     Partial<Pick<typeof documentPort, 'getS4ChronologicalList' | 'getS1ChronologicalList'>>;
+  directory?: Partial<DirectoryPortInterface>;
 }
+
+function parseUiShellFromText(rawText: string): UiShellKey | null {
+  const n = normText(rawText);
+  if (/\b(ui\s*4|desktop|gestao\s+desktop)\b/.test(n)) return 'desktop_suite';
+  if (/\b(ui\s*3|celular|android|mobile)\b/.test(n)) return 'mobile';
+  if (/\b(ui\s*2|conversa)\b/.test(n)) return 'conversa';
+  if (/\b(ui\s*1|ui\s*0|console|classico|crise)\b/.test(n)) return 'classic_rvm';
+  return null;
+}
+
+const UI_SHELL_NAMES: Record<UiShellKey, string> = {
+  classic_rvm: 'UI 1 (Console Original RVM)',
+  conversa: 'UI 2 (Conversa RVM)',
+  mobile: 'UI 3 (Celular Android)',
+  desktop_suite: 'UI 4 (Console Desktop Modular)',
+};
 
 function normText(value?: string | null): string {
   return String(value || '')
@@ -453,6 +472,25 @@ export async function planTurn(
           String(action.params.theme || ''),
           String(action.params.assigneeName || 'A definir'),
           action.params.weekId ? String(action.params.weekId) : null
+        );
+      } else if (action.intentId === 'directory-set-field-group') {
+        const dirPort = ports.directory?.setFieldGroup || directoryPort.setFieldGroup;
+        const actor = buildActorContextFromGate(gate, userContext.publisherId);
+        execResult = await dirPort(
+          String(action.params.publisherId || ''),
+          String(action.params.publisherName || ''),
+          action.params.fieldGroupName ? String(action.params.fieldGroupName) : null,
+          actor
+        );
+      } else if (action.intentId === 'governance-set-ui-access') {
+        const govPort = ports.directory?.setUiAccess || directoryPort.setUiAccess;
+        const actor = buildActorContextFromGate(gate, userContext.publisherId);
+        execResult = await govPort(
+          String(action.params.publisherId || ''),
+          String(action.params.publisherName || ''),
+          String(action.params.shell || 'conversa') as UiShellKey,
+          Boolean(action.params.grant),
+          actor
         );
       }
 
@@ -1822,6 +1860,163 @@ export async function planTurn(
         },
       },
       spokenText: 'Confirmar inclusão na Fila de Necessidades Locais?',
+    };
+  }
+
+  // --- Onda 0: Diretório Soberano & Governança de UI via Portão DAV ---
+  if (nlu.intentId === 'governance-list-ui-access') {
+    const listFn = ports.directory?.listUiAccess || directoryPort.listUiAccess;
+    const actor = buildActorContextFromGate(gate, userContext.publisherId);
+    const listRes = await listFn(actor);
+    if (!listRes.ok) {
+      return {
+        message: {
+          id: messageId,
+          sender: 'assistant',
+          text: listRes.error || 'Não foi possível consultar os acessos de UI.',
+          timestamp: now,
+          intentId: nlu.intentId,
+          cardType: 'micro-panel',
+          cardData: { status: 'error', title: 'Acessos às UIs', description: listRes.error },
+        },
+        updatedContext,
+        spokenText: listRes.error || 'Sem permissão.',
+      };
+    }
+
+    const items = listRes.rows.map((r) => ({
+      title: r.publisherName,
+      subtitle: `${r.uiCapability} · origem: ${r.source}`,
+      badge: 'Concedido',
+      badgeColor: '#16a34a',
+    }));
+
+    const summaryText =
+      items.length > 0
+        ? `Há ${items.length} concessão(ões) explícita(s) de entrada nas UIs registradas (além do Administrador Técnico).`
+        : 'Nenhuma concessão manual extra de UI registrada no momento (apenas o Administrador Técnico possui acesso).';
+
+    return {
+      message: {
+        id: messageId,
+        sender: 'assistant',
+        text: summaryText,
+        timestamp: now,
+        intentId: nlu.intentId,
+        cardType: 'micro-panel',
+        cardData: {
+          title: 'Acessos Concedidos às UIs (Nível 1)',
+          subtitle: 'Concessão exclusiva do Administrador Técnico (Invariante V-6 / V-7)',
+          items,
+        },
+      },
+      updatedContext,
+      spokenText: summaryText,
+    };
+  }
+
+  if (nlu.intentId === 'governance-set-ui-access') {
+    const targetShell = parseUiShellFromText(nlu.rawText);
+    const isRevoke = /\b(revogar|remover|retirar|bloquear)\b/i.test(normText(nlu.rawText));
+    const grant = !isRevoke;
+
+    if (!targetShell || !resolvedPerson) {
+      return {
+        message: {
+          id: messageId,
+          sender: 'assistant',
+          text: 'Informe o nome do publicador e a interface desejada (ex.: "liberar acesso à UI 4 para o Edmardo" ou "revogar acesso ao celular para o Carlos").',
+          timestamp: now,
+          intentId: nlu.intentId,
+        },
+        updatedContext,
+        spokenText: 'Informe o publicador e qual interface deseja liberar ou revogar.',
+      };
+    }
+
+    const actionWord = grant ? 'Conceder' : 'Revogar';
+    const shellName = UI_SHELL_NAMES[targetShell];
+    return {
+      message: {
+        id: messageId,
+        sender: 'assistant',
+        text: `Deseja ${actionWord.toLowerCase()} acesso de entrada à ${shellName} para ${resolvedPerson.name}?`,
+        timestamp: now,
+        intentId: nlu.intentId,
+        cardType: 'action-preview',
+        cardData: {
+          title: `${actionWord} Acesso de UI`,
+          description: `Publicador: ${resolvedPerson.name} · Interface: ${shellName} (Trava V-6 · Admin Técnico)`,
+          requiresConfirmation: true,
+          actionType: 'MANAGE_PERMISSIONS',
+        },
+      },
+      updatedContext: {
+        ...updatedContext,
+        pendingAction: {
+          intentId: nlu.intentId,
+          title: `${actionWord} Acesso à ${shellName}`,
+          description: `${resolvedPerson.name} · ${shellName}`,
+          params: {
+            publisherId: resolvedPerson.id,
+            publisherName: resolvedPerson.name,
+            shell: targetShell,
+            grant,
+          },
+          requiresConfirmation: true,
+        },
+      },
+      spokenText: `Confirmar ${actionWord.toLowerCase()} acesso à ${shellName} para ${resolvedPerson.name}?`,
+    };
+  }
+
+  if (nlu.intentId === 'directory-set-field-group') {
+    const grpMatch = nlu.rawText.match(/grupo(?:\s+de\s+campo)?\s+(?:n[º°o.]?\s*)?([A-Za-zÀ-ÿ0-9]+(?:\s+[A-Za-zÀ-ÿ0-9]+)?)/i);
+    const extractedGroup = grpMatch ? `Grupo ${grpMatch[1].trim()}` : null;
+    if (!resolvedPerson || !extractedGroup) {
+      return {
+        message: {
+          id: messageId,
+          sender: 'assistant',
+          text: 'Informe o publicador e o grupo de campo de destino (ex.: "mover o João para o grupo 3").',
+          timestamp: now,
+          intentId: nlu.intentId,
+        },
+        updatedContext,
+        spokenText: 'Informe o publicador e o grupo de campo de destino.',
+      };
+    }
+
+    return {
+      message: {
+        id: messageId,
+        sender: 'assistant',
+        text: `Deseja alterar o grupo de campo de ${resolvedPerson.name} para ${extractedGroup}?`,
+        timestamp: now,
+        intentId: nlu.intentId,
+        cardType: 'action-preview',
+        cardData: {
+          title: 'Alterar Grupo de Campo (Diretório Soberano)',
+          description: `Publicador: ${resolvedPerson.name} · Destino: ${extractedGroup}`,
+          requiresConfirmation: true,
+          actionType: 'UPDATE_PUBLISHER',
+        },
+      },
+      updatedContext: {
+        ...updatedContext,
+        pendingAction: {
+          intentId: nlu.intentId,
+          title: 'Alterar Grupo de Campo',
+          description: `${resolvedPerson.name} → ${extractedGroup}`,
+          params: {
+            publisherId: resolvedPerson.id,
+            publisherName: resolvedPerson.name,
+            fieldGroupName: extractedGroup,
+          },
+          requiresConfirmation: true,
+        },
+      },
+      spokenText: `Confirmar mudança de ${resolvedPerson.name} para ${extractedGroup}?`,
     };
   }
 

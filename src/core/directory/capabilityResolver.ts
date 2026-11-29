@@ -69,10 +69,40 @@ export function canUseCapability(
     return capabilities.has(key);
 }
 
+export type UiShellKey = 'classic_rvm' | 'conversa' | 'mobile' | 'desktop_suite';
+
+export const UI_SHELL_CAPABILITY_MAP: Readonly<Record<UiShellKey, CanonicalCapabilityKey>> = {
+    classic_rvm: 'governance.ui.classic_rvm',
+    conversa: 'governance.ui.conversa',
+    mobile: 'governance.ui.mobile',
+    desktop_suite: 'governance.ui.desktop_suite',
+};
+
 export function canAccessGovernanceConsole(
     capabilities: ReadonlySet<CanonicalCapabilityKey>
 ): boolean {
-    return capabilities.has('governance.console');
+    return capabilities.has('governance.console') || capabilities.has('governance.ui.classic_rvm');
+}
+
+/**
+ * Concessão Nível 1 (Invariante V-7): valida se o usuário possui concessão explícita
+ * do Administrador Técnico (`governance.ui.*`) para entrar em uma UI específica.
+ */
+export function canAccessUiShell(
+    capabilities: ReadonlySet<CanonicalCapabilityKey>,
+    shell: UiShellKey
+): boolean {
+    const required = UI_SHELL_CAPABILITY_MAP[shell];
+    if (capabilities.has(required)) return true;
+    if (shell === 'classic_rvm' && capabilities.has('governance.console')) return true;
+    return false;
+}
+
+export function getAccessibleUiShells(
+    capabilities: ReadonlySet<CanonicalCapabilityKey>
+): UiShellKey[] {
+    const all: UiShellKey[] = ['classic_rvm', 'conversa', 'mobile', 'desktop_suite'];
+    return all.filter((shell) => canAccessUiShell(capabilities, shell));
 }
 
 /**

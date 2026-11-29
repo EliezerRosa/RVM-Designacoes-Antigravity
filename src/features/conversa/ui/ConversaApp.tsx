@@ -6,6 +6,7 @@ import type { ChatMessageItem, ConversaContextState } from '../core/conversation
 import { createInitialContext } from '../core/conversationState';
 import { resolveIntent } from '../core/nlu/l2Classifier';
 import { planTurn } from '../core/cardPlanner';
+import { checkConversaUiAccess } from '../core/policyGuard';
 import { queryPort } from '../ports/queryPort';
 import { briefingPort, type UserBriefingData } from '../ports/briefingPort';
 import { actionPort } from '../ports/actionPort';
@@ -381,6 +382,72 @@ export const ConversaApp: React.FC = () => {
     setMessages([]);
     setContextState(createInitialContext());
   };
+
+  // Concessão Nível 1 (Invariante V-7): exige concessão explícita `governance.ui.conversa`
+  // pelo Administrador Técnico (Admin Técnico sempre possui acesso integral).
+  const uiAccessDecision = useMemo(
+    () => checkConversaUiAccess(gate, selfPublisherId),
+    [gate, selfPublisherId]
+  );
+
+  if (!isPermsLoading && user && !isAdmin && !uiAccessDecision.allowed) {
+    return (
+      <div
+        className="cv-auth-wrapper"
+        style={{
+          minHeight: '100vh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: '1.5rem',
+        }}
+      >
+        <div
+          className="cv-auth-card"
+          style={{
+            maxWidth: '420px',
+            width: '100%',
+            padding: '1.75rem',
+            borderRadius: '16px',
+            border: '1px solid #e2e8f0',
+            background: '#ffffff',
+            textAlign: 'center',
+            boxShadow: '0 8px 24px rgba(15, 23, 42, 0.06)',
+          }}
+        >
+          <h2 style={{ margin: '0 0 0.75rem', fontSize: '1.15rem', color: '#0f172a' }}>
+            Acesso à Conversa RVM Restrito
+          </h2>
+          <p style={{ margin: '0 0 1.25rem', fontSize: '0.92rem', color: '#475569', lineHeight: 1.5 }}>
+            O acesso a esta interface exige liberação prévia pelo Administrador Técnico.
+            Caso precise utilizá-la, solicite a ativação do seu perfil.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              try {
+                sessionStorage.setItem('cv_manual_logout', 'true');
+              } catch {
+                // ignore
+              }
+              void signOut();
+            }}
+            style={{
+              padding: '0.6rem 1.2rem',
+              borderRadius: '10px',
+              border: 'none',
+              background: '#1e293b',
+              color: '#ffffff',
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            Sair
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <ConversaShell

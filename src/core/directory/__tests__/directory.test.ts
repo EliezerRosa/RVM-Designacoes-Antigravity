@@ -16,6 +16,7 @@ import {
     type DirectoryDataSource,
     type UnifiedPublisherRecord,
 } from '../index';
+import { CANONICAL_CAPABILITY_CATALOG } from '../../../contracts/canonicalPublisherContract';
 import { createPermissionGate } from '../../../services/permissionService';
 import type { Publisher } from '../../../types';
 
@@ -169,9 +170,10 @@ test('capabilityResolver - trava dura V-6 impede governance.* fora de manual_tec
     });
     assert.equal(canAccessGovernanceConsole(explicitTech), true);
 
-    // Admin completo recebe todas as 28 capabilities
+    // Admin completo recebe todas as capabilities do catálogo canônico (32 incl. governance.ui.*)
     const adminCaps = resolveEffectiveCapabilities({ isAdmin: true });
-    assert.equal(adminCaps.size, 28);
+    assert.equal(adminCaps.size, CANONICAL_CAPABILITY_CATALOG.length);
+    assert.equal(adminCaps.size, 32);
     assert.equal(canAccessGovernanceConsole(adminCaps), true);
 
     // UI 3 mini-apps derivados estritamente das capabilities
@@ -322,5 +324,5 @@ test('permissionService - extensão aditiva hasCapability/getCapabilities funcio
         resolvedAt: Date.now(),
     });
     assert.equal(adminGate.hasCapability('governance.console'), true);
-    assert.equal(adminGate.getCapabilities().length, 28);
+    assert.equal(adminGate.getCapabilities().length, CANONICAL_CAPABILITY_CATALOG.length);
 });

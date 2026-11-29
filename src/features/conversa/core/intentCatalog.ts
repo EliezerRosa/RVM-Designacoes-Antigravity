@@ -22,6 +22,8 @@ export interface IntentContract {
   title: string;
   category: IntentCategory;
   actionType: AgentActionType;
+  /** Quando definido, governa permissão via Portão Único DAV (`src/core/actions/`). */
+  atomicActionId?: string;
   slots: string[];
   cardType: CardVisualType;
   risk: IntentRisk;
@@ -482,6 +484,52 @@ export const CONVERSA_INTENTS: readonly IntentContract[] = [
       'ativar voz',
       'voltar a ouvir',
       'voltar a falar',
+    ],
+  },
+  // --- DIRETÓRIO SOBERANO & GOVERNANÇA DE UI (Onda 0 / Portão DAV) ---
+  {
+    intentId: 'directory-set-field-group',
+    title: 'Alterar grupo de campo de um publicador',
+    category: 'action',
+    actionType: 'UPDATE_PUBLISHER',
+    atomicActionId: 'directory.setFieldGroup',
+    slots: ['personName', 'fieldGroupName'],
+    cardType: 'action-preview',
+    risk: 'medium',
+    examplePhrases: [
+      'mover o João para o grupo 3',
+      'alterar grupo de campo da Maria para grupo 2',
+      'mudar grupo do Carlos para Grupo 1',
+    ],
+  },
+  {
+    intentId: 'governance-set-ui-access',
+    title: 'Conceder ou revogar acesso de entrada a uma UI',
+    category: 'action',
+    actionType: 'MANAGE_PERMISSIONS',
+    atomicActionId: 'governance.setUiAccess',
+    slots: ['personName', 'uiShell', 'grant'],
+    cardType: 'action-preview',
+    risk: 'high',
+    examplePhrases: [
+      'liberar acesso à UI 4 para o Edmardo',
+      'conceder acesso à Conversa para o Israel',
+      'revogar acesso ao celular para o Carlos',
+    ],
+  },
+  {
+    intentId: 'governance-list-ui-access',
+    title: 'Listar acessos concedidos às UIs',
+    category: 'query',
+    actionType: 'MANAGE_PERMISSIONS',
+    atomicActionId: 'governance.listUiAccess',
+    slots: [],
+    cardType: 'micro-panel',
+    risk: 'low',
+    examplePhrases: [
+      'quem tem acesso às UIs',
+      'listar acessos de UI',
+      'quem pode acessar a UI 4',
     ],
   },
 ] as const;

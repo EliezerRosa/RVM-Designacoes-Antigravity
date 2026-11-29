@@ -122,10 +122,15 @@ export type CanonicalCongregationRoleKey = typeof CANONICAL_CONGREGATION_ROLES[n
  * automaticamente por papéis congregacionais nem por pontes externas de sincronização.
  */
 export const CANONICAL_CAPABILITY_CATALOG = [
-    // Governança Técnica (UI 1 — estritamente manual pelo Admin Técnico)
+    // Governança Técnica (estritamente manual pelo Admin Técnico — V-6 / V-7)
     { key: 'governance.console', label: 'Console Técnico de Governança e Crises (UI 1)', isTechnicalGovernance: true },
     { key: 'governance.permissions', label: 'Gerenciar Políticas e Overrides de Acesso', isTechnicalGovernance: true },
     { key: 'governance.integrations', label: 'Gerenciar Webhooks, Credenciais e Integrações', isTechnicalGovernance: true },
+    // Portões de Entrada por UI — Concessão Nível 1 obrigatória pelo Admin Técnico (V-7)
+    { key: 'governance.ui.classic_rvm', label: 'Acesso de Entrada — UI 1 Console Original RVM', isTechnicalGovernance: true },
+    { key: 'governance.ui.conversa', label: 'Acesso de Entrada — UI 2 Conversa RVM', isTechnicalGovernance: true },
+    { key: 'governance.ui.mobile', label: 'Acesso de Entrada — UI 3 Experiência Celular Android', isTechnicalGovernance: true },
+    { key: 'governance.ui.desktop_suite', label: 'Acesso de Entrada — UI 4 Console Desktop Modular', isTechnicalGovernance: true },
 
     // Gestão Congregacional (UI 2 Conversa + UI 3 Celular Android)
     { key: 'congregation.admin', label: 'Administração Congregacional (Papel Congregacional)', isTechnicalGovernance: false },
