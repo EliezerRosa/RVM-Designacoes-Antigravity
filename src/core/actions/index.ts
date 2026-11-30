@@ -3,3 +3,4 @@ export * from './actionRegistry';
 export * from './visibilityResolver';
 export * from './actionDispatcher';
 export * from './directoryHandlers';
+export * from './secretariatHandlers';

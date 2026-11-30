@@ -510,6 +510,44 @@ export function parseL0Grammar(rawText: string): L0ParseResult {
     };
   }
 
+  // 1e. Secretaria Completa M4 & S-88 (Onda 1 Bloco 1B — Portão DAV)
+  if (/\b(registrar|lancar|anotar|gravar)\s+(?:a\s+)?assistencia\b/.test(norm)) {
+    return {
+      intentId: 'secretariat-record-attendance',
+      slots,
+      confidence: 0.97,
+      resolvedBy: 'l0-grammar',
+      rawText,
+    };
+  }
+  if (/\b(resumo\s+s\s*-?\s*88|media\s+(?:de\s+)?assistencia|ver\s+(?:a\s+)?(?:assistencia\s+)?s\s*-?\s*88|consultar\s+s\s*-?\s*88|s\s*-?\s*88)\b/.test(norm)) {
+    return {
+      intentId: 'secretariat-query-s88',
+      slots,
+      confidence: 0.96,
+      resolvedBy: 'l0-grammar',
+      rawText,
+    };
+  }
+  if (/\b(quem\s+falta\s+(?:entregar|enviar)\s+(?:o\s+)?relatorio|relatorios?\s+(?:s\s*-?\s*4\s+)?(?:em\s+falta|pendentes|faltando)|pendentes\s+do\s+s\s*-?\s*4)\b/.test(norm)) {
+    return {
+      intentId: 'secretariat-list-missing-reports',
+      slots,
+      confidence: 0.97,
+      resolvedBy: 'l0-grammar',
+      rawText,
+    };
+  }
+  if (/\b(enviar|entregar|lancar|registrar)\s+(?:o\s+)?(?:meu\s+)?relatorio(?:\s+de\s+campo|\s+s\s*-?\s*4|\s+mensal)?\b/.test(norm)) {
+    return {
+      intentId: 'secretariat-submit-s4',
+      slots,
+      confidence: 0.96,
+      resolvedBy: 'l0-grammar',
+      rawText,
+    };
+  }
+
   // 2. Confirmar / Recusar própria designação (antes de Ausência para frases específicas de parte/designação)
   if (/\b(confirmar|confirmo|aceitar|aceito)\b.*\b(minha\s+)?(designac(?:ao|oes)|parte|s\s*-?\s*89|escalacao)\b/.test(norm)) {
     return {

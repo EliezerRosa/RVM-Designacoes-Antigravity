@@ -22,6 +22,8 @@ import {
   type ActionExecutionResult,
 } from '../ports/actionPort';
 import { directoryPort, type DirectoryPortInterface } from '../ports/directoryPort';
+import { secretariatPort, type SecretariatPortInterface } from '../ports/secretariatPort';
+import { resolveDefaultPendingReportPeriod, type MeetingAttendanceType } from '../../../core/secretariat';
 import type { UiShellKey } from '../../../core/directory/capabilityResolver';
 
 export interface PlannedTurnResult {
@@ -69,6 +71,7 @@ export interface CardPlannerPorts {
   documents?: Pick<typeof documentPort, 'getS140ChronologicalList' | 'getS89ChronologicalList'> &
     Partial<Pick<typeof documentPort, 'getS4ChronologicalList' | 'getS1ChronologicalList'>>;
   directory?: Partial<DirectoryPortInterface>;
+  secretariat?: Partial<SecretariatPortInterface>;
 }
 
 function parseUiShellFromText(rawText: string): UiShellKey | null {
@@ -490,6 +493,36 @@ export async function planTurn(
           String(action.params.publisherName || ''),
           String(action.params.shell || 'conversa') as UiShellKey,
           Boolean(action.params.grant),
+          actor
+        );
+      } else if (action.intentId === 'secretariat-record-attendance') {
+        const recFn = ports.secretariat?.recordAttendance || secretariatPort.recordAttendance;
+        const actor = buildActorContextFromGate(gate, userContext.publisherId);
+        execResult = await recFn(
+          {
+            meetingDate: String(action.params.meetingDate || new Date().toISOString().slice(0, 10)),
+            meetingType: String(action.params.meetingType || 'midweek') as MeetingAttendanceType,
+            inPersonCount: Number(action.params.inPersonCount || 0),
+            onlineCount: Number(action.params.onlineCount || 0),
+          },
+          actor
+        );
+      } else if (action.intentId === 'secretariat-submit-s4') {
+        const s4Fn = ports.secretariat?.submitS4 || secretariatPort.submitS4;
+        const actor = buildActorContextFromGate(gate, userContext.publisherId);
+        execResult = await s4Fn(
+          {
+            publisherId: String(action.params.publisherId || userContext.publisherId || ''),
+            referenceYear: Number(action.params.referenceYear),
+            referenceMonth: Number(action.params.referenceMonth),
+            hasPreached: Boolean(action.params.hasPreached),
+            hours:
+              action.params.hours !== undefined && action.params.hours !== null
+                ? Number(action.params.hours)
+                : null,
+            bibleStudies: Number(action.params.bibleStudies || 0),
+            isAuxiliaryPioneer: Boolean(action.params.isAuxiliaryPioneer),
+          },
           actor
         );
       }
@@ -2017,6 +2050,253 @@ export async function planTurn(
         },
       },
       spokenText: `Confirmar mudança de ${resolvedPerson.name} para ${extractedGroup}?`,
+    };
+  }
+
+  if (nlu.intentId === 'secretariat-record-attendance') {
+    const norm = normText(nlu.rawText);
+    const inPersonMatch = norm.match(/(\d{1,4})\s*(?:presencia(?:l|is)|no\s+salao|salao)/);
+    const onlineMatch = norm.match(/(\d{1,4})\s*(?:online|zoom|remoto|virtual)/);
+    const fallbackNumMatch = norm.match(/\b(\d{1,4})\b/);
+    const inPersonCount = inPersonMatch
+      ? Number(inPersonMatch[1])
+      : fallbackNumMatch
+        ? Number(fallbackNumMatch[1])
+        : null;
+    const onlineCount = onlineMatch ? Number(onlineMatch[1]) : 0;
+
+    if (inPersonCount === null || Number.isNaN(inPersonCount)) {
+      return {
+        message: {
+          id: messageId,
+          sender: 'assistant',
+          text: 'Informe a quantidade de assistência (ex.: "registrar assistência de hoje: 82 presenciais e 14 online").',
+          timestamp: now,
+          intentId: nlu.intentId,
+        },
+        updatedContext,
+        spokenText: 'Informe a quantidade de assistência presencial e online.',
+      };
+    }
+
+    let meetingType: MeetingAttendanceType = 'midweek';
+    if (/\b(fim\s+de\s+semana|domingo|publica|sentinela)\b/.test(norm)) meetingType = 'weekend';
+    else if (/\b(celebracao|memorial)\b/.test(norm)) meetingType = 'memorial';
+    else if (/\b(especial|assembleia|congresso)\b/.test(norm)) meetingType = 'special';
+
+    const meetingDate = nlu.slots.targetDate || new Date().toISOString().slice(0, 10);
+    const totalCount = inPersonCount + onlineCount;
+    const typeLabel =
+      meetingType === 'weekend'
+        ? 'Fim de Semana'
+        : meetingType === 'memorial'
+          ? 'Celebração'
+          : meetingType === 'special'
+            ? 'Especial'
+            : 'Meio de Semana';
+
+    return {
+      message: {
+        id: messageId,
+        sender: 'assistant',
+        text: `Deseja registrar a assistência de ${typeLabel} (${meetingDate}): ${inPersonCount} presenciais + ${onlineCount} online = ${totalCount} total?`,
+        timestamp: now,
+        intentId: nlu.intentId,
+        cardType: 'action-preview',
+        cardData: {
+          title: 'Lançar Assistência de Reunião (S-88)',
+          description: `${typeLabel} · ${meetingDate} · Presencial: ${inPersonCount} · Online: ${onlineCount} · Total: ${totalCount}`,
+          requiresConfirmation: true,
+          actionType: 'UPDATE_PUBLISHER',
+        },
+      },
+      updatedContext: {
+        ...updatedContext,
+        pendingAction: {
+          intentId: nlu.intentId,
+          title: 'Lançar Assistência (S-88)',
+          description: `${typeLabel} (${meetingDate}): ${totalCount}`,
+          params: {
+            meetingDate,
+            meetingType,
+            inPersonCount,
+            onlineCount,
+          },
+          requiresConfirmation: true,
+        },
+      },
+      spokenText: `Confirmar registro de assistência de ${totalCount} pessoas na reunião de ${typeLabel}?`,
+    };
+  }
+
+  if (nlu.intentId === 'secretariat-query-s88') {
+    const s88Fn = ports.secretariat?.getS88Summary || secretariatPort.getS88Summary;
+    const actor = buildActorContextFromGate(gate, userContext.publisherId);
+    const res = await s88Fn(undefined, actor);
+    if (!res.ok) {
+      return {
+        message: {
+          id: messageId,
+          sender: 'assistant',
+          text: res.error || 'Sem permissão para consultar o S-88.',
+          timestamp: now,
+          intentId: nlu.intentId,
+          cardType: 'micro-panel',
+          cardData: { status: 'error', title: 'Assistência S-88', description: res.error },
+        },
+        updatedContext,
+        spokenText: res.error || 'Sem permissão.',
+      };
+    }
+
+    const items = res.rows.slice(0, 8).map((r) => ({
+      title: `${String(r.referenceMonth).padStart(2, '0')}/${r.referenceYear} · ${r.meetingType === 'weekend' ? 'Fim de Semana' : 'Meio de Semana'}`,
+      subtitle: `${r.meetingsCount} reunião(ões) · Total: ${r.totalAttendance} (Presencial: ${r.totalInPerson}, Online: ${r.totalOnline})`,
+      badge: `Média ${r.averageAttendance}`,
+      badgeColor: '#2563eb',
+    }));
+
+    const summaryText =
+      items.length > 0
+        ? `Resumo S-88 disponível com ${items.length} período(s) registrado(s).`
+        : 'Ainda não há lançamentos de assistência S-88 registrados no período.';
+
+    return {
+      message: {
+        id: messageId,
+        sender: 'assistant',
+        text: summaryText,
+        timestamp: now,
+        intentId: nlu.intentId,
+        cardType: 'micro-panel',
+        cardData: {
+          title: 'Resumo de Assistência às Reuniões (S-88)',
+          subtitle: 'Calculado via Portão DAV (v_attendance_s88_monthly)',
+          items,
+        },
+      },
+      updatedContext,
+      spokenText: summaryText,
+    };
+  }
+
+  if (nlu.intentId === 'secretariat-list-missing-reports') {
+    const missingFn = ports.secretariat?.listMissingReports || secretariatPort.listMissingReports;
+    const actor = buildActorContextFromGate(gate, userContext.publisherId);
+    const period = resolveDefaultPendingReportPeriod();
+    const res = await missingFn(
+      { referenceYear: period.referenceYear, referenceMonth: period.referenceMonth },
+      actor
+    );
+    if (!res.ok || !res.summary) {
+      return {
+        message: {
+          id: messageId,
+          sender: 'assistant',
+          text: res.error || 'Sem permissão para listar relatórios em falta.',
+          timestamp: now,
+          intentId: nlu.intentId,
+          cardType: 'micro-panel',
+          cardData: { status: 'error', title: 'Relatórios S-4 em Falta', description: res.error },
+        },
+        updatedContext,
+        spokenText: res.error || 'Sem permissão.',
+      };
+    }
+
+    const s = res.summary;
+    const items = s.missingPublishers.slice(0, 15).map((p) => ({
+      title: p.publisherName,
+      subtitle: p.fieldGroupName ? `Grupo ${p.fieldGroupName}` : 'Sem grupo vinculado',
+      badge: 'Pendente',
+      badgeColor: '#ea580c',
+    }));
+    const mm = String(s.referenceMonth).padStart(2, '0');
+    const summaryText = `Período ${mm}/${s.referenceYear}: ${s.submittedCount}/${s.totalActivePublishers} enviados · ${s.missingCount} relatório(s) S-4 em falta.`;
+
+    return {
+      message: {
+        id: messageId,
+        sender: 'assistant',
+        text: summaryText,
+        timestamp: now,
+        intentId: nlu.intentId,
+        cardType: 'micro-panel',
+        cardData: {
+          title: `Relatórios S-4 em Falta (${mm}/${s.referenceYear})`,
+          subtitle: `Escopo: ${s.scope === 'congregation' ? 'Congregação' : 'Grupo de Campo'} · ${s.missingCount} pendente(s)`,
+          items,
+        },
+      },
+      updatedContext,
+      spokenText: summaryText,
+    };
+  }
+
+  if (nlu.intentId === 'secretariat-submit-s4') {
+    const norm = normText(nlu.rawText);
+    const targetPubId = resolvedPerson?.id || userContext.publisherId;
+    const targetPubName = resolvedPerson?.name || userContext.publisherName || 'Você';
+    if (!targetPubId) {
+      return {
+        message: {
+          id: messageId,
+          sender: 'assistant',
+          text: 'Não consegui identificar seu perfil de publicador para enviar o S-4. Vincule seu perfil ou informe o nome.',
+          timestamp: now,
+          intentId: nlu.intentId,
+        },
+        updatedContext,
+        spokenText: 'Não identifiquei seu perfil para enviar o relatório.',
+      };
+    }
+
+    const period = resolveDefaultPendingReportPeriod();
+    const didNotPreach = /\b(nao\s+preguei|nao\s+participei|sem\s+campo)\b/.test(norm);
+    const hasPreached = !didNotPreach;
+    const studiesMatch = norm.match(/(\d{1,2})\s*estudos?/);
+    const hoursMatch = norm.match(/(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:h|horas?)/);
+    const isAuxiliaryPioneer = /\bpioneiro\s+auxiliar\b/.test(norm);
+    const bibleStudies = studiesMatch ? Number(studiesMatch[1]) : 0;
+    const hours = hoursMatch ? Number(hoursMatch[1].replace(',', '.')) : null;
+    const mm = String(period.referenceMonth).padStart(2, '0');
+
+    const summaryDetails = `${hasPreached ? 'Pregou' : 'Não pregou'}${hours !== null ? ` · ${hours}h` : ''}${bibleStudies > 0 ? ` · ${bibleStudies} estudo(s)` : ''}${isAuxiliaryPioneer ? ' · Pioneiro Auxiliar' : ''}`;
+
+    return {
+      message: {
+        id: messageId,
+        sender: 'assistant',
+        text: `Deseja enviar o relatório S-4 (${mm}/${period.referenceYear}) de ${targetPubName}: ${summaryDetails}?`,
+        timestamp: now,
+        intentId: nlu.intentId,
+        cardType: 'action-preview',
+        cardData: {
+          title: `Enviar Relatório S-4 (${mm}/${period.referenceYear})`,
+          description: `${targetPubName} · ${summaryDetails}`,
+          requiresConfirmation: true,
+          actionType: 'UPDATE_PUBLISHER',
+        },
+      },
+      updatedContext: {
+        ...updatedContext,
+        pendingAction: {
+          intentId: nlu.intentId,
+          title: `Enviar S-4 (${mm}/${period.referenceYear})`,
+          description: `${targetPubName} · ${summaryDetails}`,
+          params: {
+            publisherId: targetPubId,
+            referenceYear: period.referenceYear,
+            referenceMonth: period.referenceMonth,
+            hasPreached,
+            hours,
+            bibleStudies,
+            isAuxiliaryPioneer,
+          },
+          requiresConfirmation: true,
+        },
+      },
+      spokenText: `Confirmar envio do relatório S-4 de ${mm}/${period.referenceYear} para ${targetPubName}?`,
     };
   }
 
