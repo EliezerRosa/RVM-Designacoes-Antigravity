@@ -23,7 +23,9 @@ import {
 } from '../ports/actionPort';
 import { directoryPort, type DirectoryPortInterface } from '../ports/directoryPort';
 import { secretariatPort, type SecretariatPortInterface } from '../ports/secretariatPort';
+import { schedulesPort, type SchedulesPortInterface } from '../ports/schedulesPort';
 import { resolveDefaultPendingReportPeriod, type MeetingAttendanceType } from '../../../core/secretariat';
+import type { SupportScheduleTypeCode } from '../../../core/schedules';
 import type { UiShellKey } from '../../../core/directory/capabilityResolver';
 
 export interface PlannedTurnResult {
@@ -72,6 +74,7 @@ export interface CardPlannerPorts {
     Partial<Pick<typeof documentPort, 'getS4ChronologicalList' | 'getS1ChronologicalList'>>;
   directory?: Partial<DirectoryPortInterface>;
   secretariat?: Partial<SecretariatPortInterface>;
+  schedules?: Partial<SchedulesPortInterface>;
 }
 
 function parseUiShellFromText(rawText: string): UiShellKey | null {
@@ -2297,6 +2300,169 @@ export async function planTurn(
         },
       },
       spokenText: `Confirmar envio do relatório S-4 de ${mm}/${period.referenceYear} para ${targetPubName}?`,
+    };
+  }
+
+  if (nlu.intentId === 'schedules-list-support') {
+    const fn = ports.schedules?.listSupportSlots || schedulesPort.listSupportSlots;
+    const actor = buildActorContextFromGate(gate, userContext.publisherId);
+    const norm = normText(nlu.rawText);
+    let scheduleTypeCode: SupportScheduleTypeCode | undefined;
+    if (/\b(som|audio|video|transmissao)\b/.test(norm)) scheduleTypeCode = 'av_sound';
+    else if (/\b(indicador|microfone)\b/.test(norm)) scheduleTypeCode = 'attendants';
+    else if (/\blimpeza\b/.test(norm)) scheduleTypeCode = 'cleaning';
+    else if (/\bmanutencao\b/.test(norm)) scheduleTypeCode = 'maintenance';
+
+    const today = new Date().toISOString().slice(0, 10);
+    const endDate = new Date(Date.now() + 45 * 86400000).toISOString().slice(0, 10);
+    const res = await fn({ startDate: today, endDate, scheduleTypeCode }, actor);
+    if (!res.ok) {
+      return {
+        message: {
+          id: messageId,
+          sender: 'assistant',
+          text: res.error || 'Sem permissão para consultar escalas de apoio.',
+          timestamp: now,
+          intentId: nlu.intentId,
+          cardType: 'micro-panel',
+          cardData: { status: 'error', title: 'Escalas de Apoio', description: res.error },
+        },
+        updatedContext,
+        spokenText: res.error || 'Sem permissão.',
+      };
+    }
+
+    const items = res.rows.slice(0, 15).map((r) => ({
+      title: `${r.slotDate} · ${r.templateLabel}`,
+      subtitle: r.assigneeName || r.assignedFieldGroupName || 'A designar',
+      badge: r.status,
+      badgeColor: r.status === 'confirmed' ? '#16a34a' : '#2563eb',
+    }));
+    const summaryText =
+      items.length > 0
+        ? `Encontrei ${items.length} posto(s) de escala de apoio nos próximos 45 dias.`
+        : 'Ainda não há escalas de apoio registradas para os próximos 45 dias.';
+
+    return {
+      message: {
+        id: messageId,
+        sender: 'assistant',
+        text: summaryText,
+        timestamp: now,
+        intentId: nlu.intentId,
+        cardType: 'micro-panel',
+        cardData: {
+          title: 'Escalas de Apoio (M6 · Portão DAV)',
+          subtitle: scheduleTypeCode ? `Filtro: ${scheduleTypeCode}` : 'Todos os tipos de apoio',
+          items,
+        },
+      },
+      updatedContext,
+      spokenText: summaryText,
+    };
+  }
+
+  if (nlu.intentId === 'schedules-list-weekend') {
+    const fn = ports.schedules?.listWeekendPrograms || schedulesPort.listWeekendPrograms;
+    const actor = buildActorContextFromGate(gate, userContext.publisherId);
+    const today = new Date().toISOString().slice(0, 10);
+    const endDate = new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10);
+    const res = await fn({ startDate: today, endDate }, actor);
+    if (!res.ok) {
+      return {
+        message: {
+          id: messageId,
+          sender: 'assistant',
+          text: res.error || 'Sem permissão para consultar reuniões de fim de semana.',
+          timestamp: now,
+          intentId: nlu.intentId,
+          cardType: 'micro-panel',
+          cardData: { status: 'error', title: 'Fim de Semana', description: res.error },
+        },
+        updatedContext,
+        spokenText: res.error || 'Sem permissão.',
+      };
+    }
+
+    const items = res.rows.slice(0, 10).map((r) => ({
+      title: `${r.meetingDate} · ${r.talkTitle || 'Discurso Público'}`,
+      subtitle: `Pres.: ${r.chairmanName || '—'} · Sentinela: ${r.watchtowerReaderName || '—'} · Orador: ${r.speakerName || '—'}`,
+      badge: r.isCircuitOverseerVisit ? 'Visita SC' : r.status,
+      badgeColor: '#7c3aed',
+    }));
+    const summaryText =
+      items.length > 0
+        ? `Encontrei ${items.length} reunião(ões) de fim de semana agendadas.`
+        : 'Nenhuma programação de fim de semana registrada para os próximos 60 dias.';
+
+    return {
+      message: {
+        id: messageId,
+        sender: 'assistant',
+        text: summaryText,
+        timestamp: now,
+        intentId: nlu.intentId,
+        cardType: 'micro-panel',
+        cardData: {
+          title: 'Programação — Reunião de Fim de Semana',
+          subtitle: 'Próximos 60 dias (Portão DAV)',
+          items,
+        },
+      },
+      updatedContext,
+      spokenText: summaryText,
+    };
+  }
+
+  if (nlu.intentId === 'calendar-export-ics') {
+    const fn = ports.schedules?.exportMyCalendarIcs || schedulesPort.exportMyCalendarIcs;
+    const pubId = userContext.publisherId;
+    if (!pubId) {
+      return {
+        message: {
+          id: messageId,
+          sender: 'assistant',
+          text: 'Vincule seu perfil de publicador para gerar sua agenda pessoal em .ics.',
+          timestamp: now,
+          intentId: nlu.intentId,
+        },
+        updatedContext,
+        spokenText: 'Vincule seu perfil para exportar sua agenda.',
+      };
+    }
+    const actor = buildActorContextFromGate(gate, pubId);
+    const res = await fn(pubId, actor);
+    if (!res.ok) {
+      return {
+        message: {
+          id: messageId,
+          sender: 'assistant',
+          text: res.error || 'Não foi possível gerar o arquivo .ics.',
+          timestamp: now,
+          intentId: nlu.intentId,
+        },
+        updatedContext,
+        spokenText: res.error || 'Falha ao gerar calendário.',
+      };
+    }
+
+    const summaryText = `Agenda unificada pronta (${res.count} evento(s) no arquivo ${res.filename || 'rvm-agenda.ics'}) — compatível com Google Calendar, Apple Calendar e Outlook.`;
+    return {
+      message: {
+        id: messageId,
+        sender: 'assistant',
+        text: summaryText,
+        timestamp: now,
+        intentId: nlu.intentId,
+        cardType: 'micro-panel',
+        cardData: {
+          status: 'success',
+          title: 'Calendário Unificado (.ics)',
+          description: summaryText,
+        },
+      },
+      updatedContext,
+      spokenText: summaryText,
     };
   }
 

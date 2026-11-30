@@ -11,9 +11,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../../context/AuthContext';
-import { supabase } from '../../../lib/supabase';
 import { createPermissionGate, loadPermissions, type PermissionGate } from '../../../services/permissionService';
 import type { ActionActorContext } from '../../../core/actions';
+import { supabaseSchedulesDataSource, type CalendarEventCategory } from '../../../core/schedules';
 import type { CanonicalCapabilityKey } from '../../../contracts/canonicalPublisherContract';
 import { resolveAppUrl } from '../../../utils/appUrl';
 import {
@@ -22,12 +22,21 @@ import {
   parseLauncherConfig,
   prettyConfig,
   reconcileLauncherWithCapabilities,
+  type AgendaEventColor,
   type LauncherAgendaEvent,
   type LauncherAppDef,
   type LauncherConfig,
 } from '../launcher';
 import { AndroidLauncherScreen } from './AndroidLauncherScreen';
 import { JsonEditorPanel } from './JsonEditorPanel';
+
+function categoryToAgendaColor(category: CalendarEventCategory): AgendaEventColor {
+  if (category === 'weekend') return 'indigo';
+  if (category === 'support') return 'blue';
+  if (category === 'public_witnessing') return 'lilac';
+  if (category === 'absence') return 'gold';
+  return 'purple';
+}
 
 function storageKeyFor(publisherId: string | null): string {
   return `rvm-mobile-launcher-v1:${publisherId || 'admin'}`;
@@ -83,58 +92,29 @@ export function MobileApp() {
     }
   }, [actorPublisherId]);
 
-  // 3. Carregar próximas designações e ausências reais para o Widget Central
+  // 3. Carregar agenda unificada (Meio de Semana, Fim de Semana, Apoio, TP e Ausências) via RPC M6
   useEffect(() => {
     if (!actorPublisherId) return;
     let cancelled = false;
 
     const loadAgenda = async () => {
-      const todayIso = new Date().toISOString().slice(0, 10);
-      const events: LauncherAgendaEvent[] = [];
-
-      const { data: parts } = await supabase
-        .from('workbook_parts')
-        .select('id, date, titulo_parte, tipo_parte, status')
-        .eq('resolved_publisher_id', actorPublisherId)
-        .gte('date', todayIso)
-        .not('status', 'in', '(CANCELADA,REJEITADA)')
-        .order('date', { ascending: true })
-        .limit(12);
-
-      if (Array.isArray(parts)) {
-        for (const p of parts) {
-          events.push({
-            id: `part-${String(p.id)}`,
-            title: String(p.titulo_parte || p.tipo_parte || 'Designação RVM'),
-            date: String(p.date || todayIso),
-            subtitle: String(p.status || 'DESIGNADA'),
-            color: p.status === 'CONFIRMADA' ? 'blue' : 'purple',
-          });
-        }
+      try {
+        const feed = await supabaseSchedulesDataSource.getMyCalendarFeedRpc({
+          publisherId: actorPublisherId,
+        });
+        const events: LauncherAgendaEvent[] = feed.items.map((item) => ({
+          id: item.uid,
+          title: item.title,
+          date: item.eventDate,
+          start: item.startTime ?? undefined,
+          end: item.endTime ?? undefined,
+          subtitle: item.subtitle ?? item.location ?? undefined,
+          color: categoryToAgendaColor(item.category),
+        }));
+        if (!cancelled) setLiveEvents(events);
+      } catch (err) {
+        console.error('[UI 3 Mobile] Falha ao carregar feed unificado de agenda:', err);
       }
-
-      const { data: absences } = await supabase
-        .from('publisher_absences')
-        .select('id, start_date, end_date, reason')
-        .eq('publisher_id', actorPublisherId)
-        .eq('is_active', true)
-        .gte('end_date', todayIso)
-        .order('start_date', { ascending: true })
-        .limit(8);
-
-      if (Array.isArray(absences)) {
-        for (const a of absences) {
-          events.push({
-            id: `abs-${String(a.id)}`,
-            title: a.reason ? `Ausência: ${String(a.reason)}` : 'Período de ausência',
-            date: String(a.start_date),
-            subtitle: `até ${String(a.end_date)}`,
-            color: 'gold',
-          });
-        }
-      }
-
-      if (!cancelled) setLiveEvents(events);
     };
 
     void loadAgenda();

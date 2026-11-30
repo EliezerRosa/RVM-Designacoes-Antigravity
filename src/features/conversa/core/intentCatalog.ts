@@ -592,6 +592,51 @@ export const CONVERSA_INTENTS: readonly IntentContract[] = [
       'relatórios s-4 pendentes',
     ],
   },
+  {
+    intentId: 'schedules-list-support',
+    title: 'Consultar escalas de apoio (A/V, Indicadores, Limpeza, RSC)',
+    category: 'query',
+    actionType: 'QUERY_WEEK_ASSIGNMENTS',
+    atomicActionId: 'support.listSlots',
+    slots: ['weekId'],
+    cardType: 'micro-panel',
+    risk: 'low',
+    examplePhrases: [
+      'ver escala de áudio e vídeo',
+      'quem está nos indicadores e microfones',
+      'escala de limpeza da semana',
+    ],
+  },
+  {
+    intentId: 'schedules-list-weekend',
+    title: 'Consultar programação da Reunião de Fim de Semana',
+    category: 'query',
+    actionType: 'QUERY_WEEK_ASSIGNMENTS',
+    atomicActionId: 'weekend.listPrograms',
+    slots: ['weekId'],
+    cardType: 'micro-panel',
+    risk: 'low',
+    examplePhrases: [
+      'programação de fim de semana',
+      'quem preside no domingo',
+      'qual o discurso público desta semana',
+    ],
+  },
+  {
+    intentId: 'calendar-export-ics',
+    title: 'Exportar minha agenda unificada em formato .ics',
+    category: 'document',
+    actionType: 'QUERY_PUBLISHER_ASSIGNMENTS',
+    atomicActionId: 'calendar.exportIcs',
+    slots: [],
+    cardType: 'micro-panel',
+    risk: 'low',
+    examplePhrases: [
+      'exportar meu calendário ics',
+      'baixar minha agenda em .ics',
+      'gerar arquivo de calendário',
+    ],
+  },
 ] as const;
 
 export type ConversaIntentId = (typeof CONVERSA_INTENTS)[number]['intentId'];

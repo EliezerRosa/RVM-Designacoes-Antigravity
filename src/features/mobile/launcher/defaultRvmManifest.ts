@@ -38,6 +38,64 @@ export const RVM_DEFAULT_APPS: LauncherAppDef[] = [
     description: 'Remover período de ausência registrado',
     icon: { symbol: '↺', bg: '#d97706' },
   },
+  {
+    id: 'calendar-ics',
+    name: 'Meu .ics',
+    actionId: 'calendar.exportIcs',
+    description: 'Exportar agenda unificada (.ics) para Google/Apple Calendar',
+    icon: { symbol: 'ICS', bg: '#0284c7' },
+  },
+
+  // Pasta: Apoio & Fim de Semana (Onda 2 · M6)
+  {
+    id: 'support-list',
+    name: 'Apoio A/V',
+    actionId: 'support.listSlots',
+    description: 'Consultar escalas de Áudio/Vídeo, Indicadores e Limpeza',
+    icon: { symbol: '🎧', bg: '#0369a1' },
+  },
+  {
+    id: 'support-av',
+    name: 'Escalar A/V',
+    actionId: 'support.assignAvSlot',
+    description: 'Designar operador de áudio, vídeo ou transmissão',
+    icon: { symbol: '🎛', bg: '#1d4ed8' },
+  },
+  {
+    id: 'support-attendants',
+    name: 'Indicadores',
+    actionId: 'support.assignAttendantSlot',
+    description: 'Designar indicadores e microfones volantes',
+    icon: { symbol: '🎤', bg: '#2563eb' },
+  },
+  {
+    id: 'support-cleaning',
+    name: 'Limpeza',
+    actionId: 'support.assignCleaningSlot',
+    description: 'Escalar limpeza do salão por grupo ou irmão',
+    icon: { symbol: '🧹', bg: '#059669' },
+  },
+  {
+    id: 'weekend-list',
+    name: 'Fim Semana',
+    actionId: 'weekend.listPrograms',
+    description: 'Consultar presidente, leitor de A Sentinela e discurso público',
+    icon: { symbol: '☀', bg: '#7c3aed' },
+  },
+  {
+    id: 'weekend-manage',
+    name: 'Gerir FDS',
+    actionId: 'weekend.upsertProgram',
+    description: 'Agendar presidente, leitor, orador e esboço do fim de semana',
+    icon: { symbol: '🎙', bg: '#6d28d9' },
+  },
+  {
+    id: 'pw-shift',
+    name: 'Test. Público',
+    actionId: 'pw.assignShift',
+    description: 'Escalar turnos e pontos do Testemunho Público',
+    icon: { symbol: '🛒', bg: '#0f766e' },
+  },
 
   // Pasta: Secretaria & Campo
   {
@@ -190,7 +248,7 @@ export function createDefaultRvmLauncherConfig(): LauncherConfig {
             name: 'Minhas Partes',
             x: 0,
             y: 0,
-            apps: ['my-assignments', 'confirm-assignment', 'register-absence', 'remove-absence'],
+            apps: ['my-assignments', 'confirm-assignment', 'register-absence', 'calendar-ics', 'remove-absence'],
           },
           {
             type: 'folder',
@@ -211,10 +269,21 @@ export function createDefaultRvmLauncherConfig(): LauncherConfig {
           {
             type: 'folder',
             id: 'f-reuniao',
-            name: 'Reunião',
+            name: 'Reunião & Apoio',
             x: 3,
             y: 0,
-            apps: ['midweek-query', 'midweek-manage', 'notif-areas'],
+            apps: [
+              'midweek-query',
+              'weekend-list',
+              'support-list',
+              'support-av',
+              'support-attendants',
+              'support-cleaning',
+              'weekend-manage',
+              'pw-shift',
+              'midweek-manage',
+              'notif-areas',
+            ],
           },
           {
             type: 'folder',

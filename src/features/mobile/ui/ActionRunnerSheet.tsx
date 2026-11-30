@@ -12,16 +12,23 @@ import {
   runAbsenceUpsert,
   runAttendanceGetS88Summary,
   runAttendanceRecordMeeting,
+  runCalendarExportIcs,
   runDirectoryListUnified,
   runDirectorySetFieldGroup,
   runDirectoryUpsertEmergencyContact,
   runGovernanceListUiAccess,
   runGovernanceSetUiAccess,
+  runPwAssignShift,
   runReportCloseMonth,
   runReportListMissing,
   runReportSubmitS4,
+  runSupportAssignSlot,
+  runSupportListSlots,
+  runWeekendListPrograms,
+  runWeekendUpsertProgram,
   type ActionActorContext,
 } from '../../../core/actions';
+import type { SupportScheduleTypeCode } from '../../../core/schedules';
 import {
   resolveDefaultPendingReportPeriod,
   type MeetingAttendanceType,
@@ -29,6 +36,57 @@ import {
 } from '../../../core/secretariat';
 import type { UiShellKey } from '../../../core/directory/capabilityResolver';
 import type { LauncherAgendaEvent, LauncherAppDef } from '../launcher';
+
+function addDaysIso(baseIso: string, days: number): string {
+  const [y, m, d] = baseIso.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  return dt.toISOString().slice(0, 10);
+}
+
+interface SupportTemplateOption {
+  readonly code: string;
+  readonly label: string;
+}
+
+const SUPPORT_TEMPLATE_OPTIONS: Record<'av_sound' | 'attendants' | 'cleaning', readonly SupportTemplateOption[]> = {
+  av_sound: [
+    { code: 'audio_console', label: 'Operador de Áudio' },
+    { code: 'video_operator', label: 'Operador de Vídeo' },
+    { code: 'stream_zoom', label: 'Transmissão / Zoom' },
+    { code: 'stage', label: 'Palco' },
+  ],
+  attendants: [
+    { code: 'attendant_auditorium', label: 'Indicador Auditório' },
+    { code: 'attendant_entrance', label: 'Indicador Entrada' },
+    { code: 'security_attendant', label: 'Indicador Segurança' },
+    { code: 'mic_1', label: 'Microfone Volante 1' },
+    { code: 'mic_2', label: 'Microfone Volante 2' },
+    { code: 'zoom_attendant', label: 'Indicador de Zoom' },
+  ],
+  cleaning: [
+    { code: 'cleaning_post_meeting', label: 'Limpeza Pós-Reunião' },
+    { code: 'cleaning_deep', label: 'Limpeza Geral Semanal' },
+  ],
+};
+
+function supportTypeForAction(actionId?: string): 'av_sound' | 'attendants' | 'cleaning' | null {
+  if (actionId === 'support.assignAvSlot') return 'av_sound';
+  if (actionId === 'support.assignAttendantSlot') return 'attendants';
+  if (actionId === 'support.assignCleaningSlot') return 'cleaning';
+  return null;
+}
+
+function triggerIcsDownload(filename: string, content: string): void {
+  const blob = new Blob([content], { type: 'text/calendar;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
 
 interface ActionRunnerSheetProps {
   readonly app: LauncherAppDef;
@@ -84,23 +142,142 @@ export function ActionRunnerSheet({
   const [targetShell, setTargetShell] = useState<UiShellKey>('mobile');
   const [grantUi, setGrantUi] = useState(true);
 
+  // Estados Onda 2 (M6 — Apoio, Fim de Semana, Testemunho Público e .ics)
+  const initialSupportType = supportTypeForAction(spec?.actionId);
+  const [slotDate, setSlotDate] = useState(todayIso);
+  const [templateCode, setTemplateCode] = useState(
+    initialSupportType ? SUPPORT_TEMPLATE_OPTIONS[initialSupportType][0].code : 'audio_console'
+  );
+  const [cleaningGroupId, setCleaningGroupId] = useState('');
+  const [slotNotes, setSlotNotes] = useState('');
+
+  const [chairmanPubId, setChairmanPubId] = useState('');
+  const [readerPubId, setReaderPubId] = useState('');
+  const [outlineNumber, setOutlineNumber] = useState('');
+  const [talkTitleOverride, setTalkTitleOverride] = useState('');
+  const [isCoVisit, setIsCoVisit] = useState(false);
+
+  const [shiftDate, setShiftDate] = useState(todayIso);
+  const [shiftStart, setShiftStart] = useState('09:00');
+  const [shiftEnd, setShiftEnd] = useState('11:00');
+  const [locationCode, setLocationCode] = useState('ponto_central');
+  const [pwPublisherIdsText, setPwPublisherIdsText] = useState(actor.actorPublisherId || '');
+
+  const [icsExport, setIcsExport] = useState<{ filename: string; icsContent: string; count: number } | null>(null);
+
   useEffect(() => {
-    if (!spec || spec.kind !== 'query') return;
+    const st = supportTypeForAction(spec?.actionId);
+    if (st) {
+      setTemplateCode(SUPPORT_TEMPLATE_OPTIONS[st][0].code);
+    }
+  }, [spec?.actionId]);
+
+  useEffect(() => {
+    if (!spec || (spec.kind !== 'query' && spec.actionId !== 'calendar.exportIcs')) return;
     let cancelled = false;
 
     const loadQuery = async () => {
       setBusy(true);
       setFeedback(null);
+      setIcsExport(null);
       try {
         if (spec.actionId === 'self.queryMyAssignments') {
           if (!cancelled) {
             setQueryRows(
               upcomingEvents.map((e) => ({
                 title: e.title,
-                subtitle: `${e.date}${e.subtitle ? ` · ${e.subtitle}` : ''}`,
-                badge: e.color === 'gold' ? 'Ausência' : 'Designação',
+                subtitle: `${e.date}${e.start ? ` · ${e.start}${e.end ? `–${e.end}` : ''}` : ''}${e.subtitle ? ` · ${e.subtitle}` : ''}`,
+                badge:
+                  e.color === 'gold'
+                    ? 'Ausência'
+                    : e.color === 'blue'
+                      ? 'Apoio'
+                      : e.color === 'indigo'
+                        ? 'Fim Semana'
+                        : e.color === 'lilac'
+                          ? 'Test. Público'
+                          : 'Meio Semana',
               }))
             );
+          }
+        } else if (spec.actionId === 'calendar.exportIcs') {
+          const pubId = actor.actorPublisherId || '';
+          if (!pubId) {
+            if (!cancelled) {
+              setFeedback({ ok: false, text: 'Conta sem publicador vinculado para exportar calendário .ics.' });
+            }
+            return;
+          }
+          const res = await runCalendarExportIcs(
+            { publisherId: pubId, startDate: todayIso, endDate: addDaysIso(todayIso, 90) },
+            actor,
+            { shell: 'mobile' }
+          );
+          if (!cancelled) {
+            if (!res.ok || !res.data) {
+              setFeedback({ ok: false, text: res.error || 'Falha ao montar feed .ics.' });
+            } else {
+              const { feed, icsContent, filename } = res.data;
+              setIcsExport({ filename, icsContent, count: feed.items.length });
+              setFeedback({
+                ok: true,
+                text: `${feed.items.length} evento(s) unificado(s) nos próximos 90 dias pronto(s) para download .ics (RFC 5545).`,
+              });
+              setQueryRows(
+                feed.items.slice(0, 20).map((item) => ({
+                  title: item.title,
+                  subtitle: `${item.eventDate}${item.startTime ? ` · ${item.startTime}${item.endTime ? `–${item.endTime}` : ''}` : ''}${item.subtitle ? ` · ${item.subtitle}` : ''}`,
+                  badge: item.category,
+                }))
+              );
+            }
+          }
+        } else if (spec.actionId === 'support.listSlots') {
+          const res = await runSupportListSlots(
+            { startDate: todayIso, endDate: addDaysIso(todayIso, 30) },
+            actor,
+            { shell: 'mobile' }
+          );
+          if (!cancelled) {
+            if (!res.ok) setFeedback({ ok: false, text: res.error || 'Sem permissão para escalas de apoio.' });
+            else {
+              setQueryRows(
+                (res.data || []).slice(0, 30).map((s) => ({
+                  title: `${s.slotDate} · ${s.templateLabel}`,
+                  subtitle:
+                    s.assigneeName ||
+                    (s.assignedFieldGroupName ? `Grupo ${s.assignedFieldGroupName}` : 'Sem designação'),
+                  badge: s.status,
+                }))
+              );
+            }
+          }
+        } else if (spec.actionId === 'weekend.listPrograms') {
+          const res = await runWeekendListPrograms(
+            { startDate: todayIso, endDate: addDaysIso(todayIso, 60) },
+            actor,
+            { shell: 'mobile' }
+          );
+          if (!cancelled) {
+            if (!res.ok) setFeedback({ ok: false, text: res.error || 'Sem permissão para fim de semana.' });
+            else {
+              setQueryRows(
+                (res.data || []).slice(0, 20).map((p) => ({
+                  title: `${p.meetingDate} · ${
+                    p.talkTitle || (p.outlineNumber ? `Esboço #${p.outlineNumber}` : 'Discurso Público')
+                  }`,
+                  subtitle:
+                    [
+                      p.chairmanName ? `Pres.: ${p.chairmanName}` : null,
+                      p.watchtowerReaderName ? `Leitor: ${p.watchtowerReaderName}` : null,
+                      p.speakerName ? `Orador: ${p.speakerName}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ') || 'Programação em preparação',
+                  badge: p.isCircuitOverseerVisit ? 'Visita SC' : p.status,
+                }))
+              );
+            }
           }
         } else if (spec.actionId === 'attendance.getS88Summary') {
           const res = await runAttendanceGetS88Summary(undefined, actor, { shell: 'mobile' });
@@ -176,7 +353,7 @@ export function ActionRunnerSheet({
     return () => {
       cancelled = true;
     };
-  }, [actor, refMonth, refYear, spec, upcomingEvents]);
+  }, [actor, refMonth, refYear, spec, todayIso, upcomingEvents]);
 
   const executeConfirmedCommand = async () => {
     if (!spec) return;
@@ -294,6 +471,79 @@ export function ActionRunnerSheet({
             ? `Acesso à UI "${targetShell}" ${grantUi ? 'concedido' : 'revogado'} (trava V-6).`
             : res.error || 'Falha na concessão técnica.',
         });
+      } else if (
+        spec.actionId === 'support.assignAvSlot' ||
+        spec.actionId === 'support.assignAttendantSlot' ||
+        spec.actionId === 'support.assignCleaningSlot'
+      ) {
+        const scheduleTypeCode: SupportScheduleTypeCode =
+          supportTypeForAction(spec.actionId) || 'av_sound';
+        const res = await runSupportAssignSlot(
+          {
+            slotDate,
+            scheduleTypeCode,
+            templateCode,
+            publisherId: targetPubId.trim() || null,
+            fieldGroupId: cleaningGroupId.trim() || null,
+            notes: slotNotes.trim() || undefined,
+          },
+          actor,
+          { shell: 'mobile', confirmed: true }
+        );
+        setFeedback({
+          ok: res.ok,
+          text:
+            res.ok && res.data
+              ? `Posto "${res.data.templateLabel}" em ${res.data.slotDate} salvo (${res.data.assigneeName || res.data.assignedFieldGroupName || 'designado'}).`
+              : res.error || 'Falha ao escalar posto de apoio.',
+        });
+        if (res.ok) onDataMutated?.();
+      } else if (spec.actionId === 'weekend.upsertProgram') {
+        const parsedOutline = outlineNumber.trim() ? Number(outlineNumber.trim()) : null;
+        const res = await runWeekendUpsertProgram(
+          {
+            meetingDate,
+            chairmanPublisherId: chairmanPubId.trim() || null,
+            watchtowerReaderPublisherId: readerPubId.trim() || null,
+            outlineNumber: parsedOutline && Number.isFinite(parsedOutline) ? parsedOutline : null,
+            talkTitleOverride: talkTitleOverride.trim() || null,
+            isCircuitOverseerVisit: isCoVisit,
+          },
+          actor,
+          { shell: 'mobile', confirmed: true }
+        );
+        setFeedback({
+          ok: res.ok,
+          text:
+            res.ok && res.data
+              ? `Programação de Fim de Semana (${res.data.meetingDate}) salva com status "${res.data.status}".`
+              : res.error || 'Falha ao salvar programação de fim de semana.',
+        });
+        if (res.ok) onDataMutated?.();
+      } else if (spec.actionId === 'pw.assignShift') {
+        const ids = pwPublisherIdsText
+          .split(/[\s,;]+/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+        const res = await runPwAssignShift(
+          {
+            shiftDate,
+            startTime: shiftStart,
+            endTime: shiftEnd,
+            locationCode: locationCode.trim() || 'ponto_central',
+            publisherIds: ids,
+          },
+          actor,
+          { shell: 'mobile', confirmed: true }
+        );
+        setFeedback({
+          ok: res.ok,
+          text:
+            res.ok && res.data
+              ? `Turno de Testemunho Público (${res.data.shiftDate} ${res.data.startTime}–${res.data.endTime}) salvo com ${res.data.assignedCount} publicador(es).`
+              : res.error || 'Falha ao escalar turno de Testemunho Público.',
+        });
+        if (res.ok) onDataMutated?.();
       } else {
         setFeedback({
           ok: false,
@@ -332,11 +582,32 @@ export function ActionRunnerSheet({
       </div>
 
       <div className="rvm-runner-body">
-        {spec?.kind === 'query' ? (
+        {spec?.kind === 'query' || spec?.actionId === 'calendar.exportIcs' ? (
           <>
             {busy ? <p style={{ fontSize: 12.5, color: 'var(--mob-muted)' }}>Consultando Portão DAV…</p> : null}
             {feedback ? (
               <div className={feedback.ok ? 'rvm-alert-ok' : 'rvm-alert-err'}>{feedback.text}</div>
+            ) : null}
+            {spec?.actionId === 'calendar.exportIcs' && icsExport ? (
+              <div className="rvm-card-box" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <button
+                  type="button"
+                  className="rvm-btn-primary"
+                  onClick={() => triggerIcsDownload(icsExport.filename, icsExport.icsContent)}
+                >
+                  ⬇ Baixar {icsExport.filename} ({icsExport.count} eventos)
+                </button>
+                <button
+                  type="button"
+                  className="rvm-btn-secondary"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(icsExport.icsContent);
+                    setFeedback({ ok: true, text: 'Conteúdo .ics copiado para a área de transferência.' });
+                  }}
+                >
+                  Copiar texto RFC 5545 (.ics)
+                </button>
+              </div>
             ) : null}
             {queryRows.length === 0 && !busy ? (
               <div className="rvm-card-box" style={{ fontSize: 12.5, color: 'var(--mob-muted)' }}>
@@ -530,6 +801,145 @@ export function ActionRunnerSheet({
                     <input type="checkbox" checked={grantUi} onChange={(e) => setGrantUi(e.target.checked)} />
                     Conceder acesso (desmarque para revogar)
                   </label>
+                </>
+              )}
+
+              {(spec?.actionId === 'support.assignAvSlot' ||
+                spec?.actionId === 'support.assignAttendantSlot' ||
+                spec?.actionId === 'support.assignCleaningSlot') && (() => {
+                const st = supportTypeForAction(spec.actionId) || 'av_sound';
+                const options = SUPPORT_TEMPLATE_OPTIONS[st];
+                return (
+                  <>
+                    <div className="rvm-field">
+                      <label>Data da escala</label>
+                      <input type="date" value={slotDate} onChange={(e) => setSlotDate(e.target.value)} />
+                    </div>
+                    <div className="rvm-field">
+                      <label>Posto / Função</label>
+                      <select value={templateCode} onChange={(e) => setTemplateCode(e.target.value)}>
+                        {options.map((o) => (
+                          <option key={o.code} value={o.code}>
+                            {o.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="rvm-field">
+                      <label>
+                        ID do Publicador {st === 'cleaning' ? '(opcional se usar grupo)' : ''}
+                      </label>
+                      <input
+                        value={targetPubId}
+                        onChange={(e) => setTargetPubId(e.target.value)}
+                        placeholder="Ex.: 23"
+                      />
+                    </div>
+                    {st === 'cleaning' ? (
+                      <div className="rvm-field">
+                        <label>UUID do Grupo de Campo (opcional)</label>
+                        <input
+                          value={cleaningGroupId}
+                          onChange={(e) => setCleaningGroupId(e.target.value)}
+                          placeholder="Opcional para escala por grupo"
+                        />
+                      </div>
+                    ) : null}
+                    <div className="rvm-field">
+                      <label>Observações (opcional)</label>
+                      <input
+                        value={slotNotes}
+                        onChange={(e) => setSlotNotes(e.target.value)}
+                        placeholder="Instruções do posto..."
+                      />
+                    </div>
+                  </>
+                );
+              })()}
+
+              {spec?.actionId === 'weekend.upsertProgram' && (
+                <>
+                  <div className="rvm-field">
+                    <label>Data da Reunião de Fim de Semana</label>
+                    <input type="date" value={meetingDate} onChange={(e) => setMeetingDate(e.target.value)} />
+                  </div>
+                  <div className="rvm-field">
+                    <label>ID do Presidente</label>
+                    <input
+                      value={chairmanPubId}
+                      onChange={(e) => setChairmanPubId(e.target.value)}
+                      placeholder="Ex.: 12"
+                    />
+                  </div>
+                  <div className="rvm-field">
+                    <label>ID do Leitor de A Sentinela</label>
+                    <input
+                      value={readerPubId}
+                      onChange={(e) => setReaderPubId(e.target.value)}
+                      placeholder="Ex.: 18"
+                    />
+                  </div>
+                  <div className="rvm-field">
+                    <label>Número do Esboço (opcional)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={outlineNumber}
+                      onChange={(e) => setOutlineNumber(e.target.value)}
+                      placeholder="Ex.: 42"
+                    />
+                  </div>
+                  <div className="rvm-field">
+                    <label>Título do Discurso (opcional)</label>
+                    <input
+                      value={talkTitleOverride}
+                      onChange={(e) => setTalkTitleOverride(e.target.value)}
+                      placeholder="Tema do discurso público"
+                    />
+                  </div>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, marginBottom: 10 }}>
+                    <input
+                      type="checkbox"
+                      checked={isCoVisit}
+                      onChange={(e) => setIsCoVisit(e.target.checked)}
+                    />
+                    Visita do Superintendente de Circuito
+                  </label>
+                </>
+              )}
+
+              {spec?.actionId === 'pw.assignShift' && (
+                <>
+                  <div className="rvm-field">
+                    <label>Data do turno</label>
+                    <input type="date" value={shiftDate} onChange={(e) => setShiftDate(e.target.value)} />
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                    <div className="rvm-field">
+                      <label>Início</label>
+                      <input type="time" value={shiftStart} onChange={(e) => setShiftStart(e.target.value)} />
+                    </div>
+                    <div className="rvm-field">
+                      <label>Fim</label>
+                      <input type="time" value={shiftEnd} onChange={(e) => setShiftEnd(e.target.value)} />
+                    </div>
+                  </div>
+                  <div className="rvm-field">
+                    <label>Código do Ponto</label>
+                    <input
+                      value={locationCode}
+                      onChange={(e) => setLocationCode(e.target.value)}
+                      placeholder="ponto_central"
+                    />
+                  </div>
+                  <div className="rvm-field">
+                    <label>IDs dos Publicadores (separados por vírgula)</label>
+                    <input
+                      value={pwPublisherIdsText}
+                      onChange={(e) => setPwPublisherIdsText(e.target.value)}
+                      placeholder="Ex.: 12, 34"
+                    />
+                  </div>
                 </>
               )}
 

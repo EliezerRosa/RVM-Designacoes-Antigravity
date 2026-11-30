@@ -548,6 +548,39 @@ export function parseL0Grammar(rawText: string): L0ParseResult {
     };
   }
 
+  // 1f. Escalas de Apoio M6, Fim de Semana & Exportação .ics (Onda 2 — Portão DAV)
+  if (
+    /\b(exportar|baixar|gerar)\s+(?:o\s+|a\s+)?(?:meu\s+|minha\s+)?(?:calendario|agenda|arquivo)(?:\s+(?:em|como|no\s+formato|formato|para))?\s+(?:\.?ics|ical|google\s+calendar|apple\s+calendar|outlook)\b|\b(exportar|baixar|gerar|meu)\s+\.?ics\b|(?:^|\s)\.?ics\b.*\b(calendario|agenda)\b/.test(
+      norm
+    )
+  ) {
+    return {
+      intentId: 'calendar-export-ics',
+      slots,
+      confidence: 0.97,
+      resolvedBy: 'l0-grammar',
+      rawText,
+    };
+  }
+  if (/\b(fim\s+de\s+semana|discurso\s+publico|leitor\s+(?:de\s+)?(?:a\s+)?sentinela|orador\s+publico|reuniao\s+publica)\b/.test(norm)) {
+    return {
+      intentId: 'schedules-list-weekend',
+      slots,
+      confidence: 0.96,
+      resolvedBy: 'l0-grammar',
+      rawText,
+    };
+  }
+  if (/\b(escala\s+de\s+(?:som|audio|video|indicadores?|microfones?|limpeza|apoio|manutencao)|escalas?\s+de\s+apoio|quem\s+(?:esta|fica)\s+(?:no\s+som|nos\s+indicadores?|nos\s+microfones?|na\s+limpeza))\b/.test(norm)) {
+    return {
+      intentId: 'schedules-list-support',
+      slots,
+      confidence: 0.96,
+      resolvedBy: 'l0-grammar',
+      rawText,
+    };
+  }
+
   // 2. Confirmar / Recusar própria designação (antes de Ausência para frases específicas de parte/designação)
   if (/\b(confirmar|confirmo|aceitar|aceito)\b.*\b(minha\s+)?(designac(?:ao|oes)|parte|s\s*-?\s*89|escalacao)\b/.test(norm)) {
     return {

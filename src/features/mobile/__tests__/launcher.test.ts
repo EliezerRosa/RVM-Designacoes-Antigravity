@@ -150,7 +150,7 @@ describe('Onda 1 · Bloco 1C — UI 3 Launcher Android Dirigida por JSON', () =>
     assert.equal(noUiGate.uiAllowed, false);
     assert.equal(noUiGate.config.apps.length, 0);
 
-    // Publicador comum com governance.ui.mobile -> vê Minhas Partes, Ausências e S-4; NÃO vê Governança, Assistência S-88 nem Fechar S-1
+    // Publicador comum com governance.ui.mobile -> vê Minhas Partes, Ausências, S-4 e Meu .ics; NÃO vê Governança, Assistência S-88, Fechar S-1 nem Escalas A/V
     const regularPub = reconcileLauncherWithCapabilities(
       def,
       makeActor({ capabilities: new Set<CanonicalCapabilityKey>(['governance.ui.mobile']) })
@@ -160,23 +160,38 @@ describe('Onda 1 · Bloco 1C — UI 3 Launcher Android Dirigida por JSON', () =>
     assert.equal(pubAppIds.has('my-assignments'), true);
     assert.equal(pubAppIds.has('submit-s4'), true);
     assert.equal(pubAppIds.has('register-absence'), true);
+    assert.equal(pubAppIds.has('calendar-ics'), true);
     assert.equal(pubAppIds.has('record-attendance'), false);
     assert.equal(pubAppIds.has('close-month'), false);
     assert.equal(pubAppIds.has('gov-set-ui'), false);
     assert.equal(pubAppIds.has('gov-json'), false);
+    assert.equal(pubAppIds.has('support-av'), false);
+    assert.equal(pubAppIds.has('weekend-manage'), false);
+    assert.equal(pubAppIds.has('pw-shift'), false);
     // Pasta de Governança (vazia) foi eliminada do grid
     assert.equal(
       regularPub.config.pages[0].items.some((i) => i.id === 'f-gov'),
       false
     );
 
-    // Novo privilégio concedido (attendance.enter) é injetado automaticamente no layout salvo sem perder personalização
-    const withAttendance = reconcileLauncherWithCapabilities(
+    // Novo privilégio concedido (attendance.enter + schedules.av.manage + schedules.view) é injetado automaticamente
+    const withAttendanceAndAv = reconcileLauncherWithCapabilities(
       regularPub.config,
-      makeActor({ capabilities: new Set<CanonicalCapabilityKey>(['governance.ui.mobile', 'attendance.enter']) })
+      makeActor({
+        capabilities: new Set<CanonicalCapabilityKey>([
+          'governance.ui.mobile',
+          'attendance.enter',
+          'schedules.av.manage',
+          'schedules.view',
+        ]),
+      })
     );
-    assert.equal(withAttendance.uiAllowed, true);
-    assert.ok(withAttendance.addedAppIds.includes('record-attendance'));
-    assert.ok(withAttendance.addedAppIds.includes('s88-summary'));
+    assert.equal(withAttendanceAndAv.uiAllowed, true);
+    assert.ok(withAttendanceAndAv.addedAppIds.includes('record-attendance'));
+    assert.ok(withAttendanceAndAv.addedAppIds.includes('s88-summary'));
+    assert.ok(withAttendanceAndAv.addedAppIds.includes('support-av'));
+    assert.ok(withAttendanceAndAv.addedAppIds.includes('support-list'));
+    assert.ok(withAttendanceAndAv.addedAppIds.includes('weekend-list'));
+    assert.equal(withAttendanceAndAv.addedAppIds.includes('weekend-manage'), false);
   });
 });
