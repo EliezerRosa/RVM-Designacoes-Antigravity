@@ -147,6 +147,7 @@ export default defineConfig(({ command, mode }) => {
         input: {
           main: resolve(__dirname, 'index.html'),
           conversa: resolve(__dirname, 'conversa.html'),
+          mobile: resolve(__dirname, 'mobile.html'),
         },
         output: {
           manualChunks: {

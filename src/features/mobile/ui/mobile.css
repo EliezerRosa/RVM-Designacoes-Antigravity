@@ -1,0 +1,917 @@
+/* ============================================================================
+ * UI 3 — Celular Android (UIX Launcher Dirigida por JSON)
+ * CSS estritamente escopado sob .rvm-mobile-* (zero conflito com UI 1 / UI 2).
+ * ============================================================================ */
+
+:root {
+  --mob-bg: #070b12;
+  --mob-surface: #121820;
+  --mob-surface-2: #1a222c;
+  --mob-fg: #f4f6f8;
+  --mob-muted: #9aa3ad;
+  --mob-primary: #8ab4f8;
+  --mob-primary-fg: #0b1220;
+  --mob-border: #262e38;
+  --mob-search: #ffffff;
+  --mob-search-fg: #3c4043;
+  --mob-search-muted: #70757a;
+  --mob-widget: #f1eef6;
+  --mob-widget-fg: #1c1b22;
+  --mob-widget-muted: #5f5a6a;
+  --mob-folder: rgba(245, 246, 248, 0.88);
+  --mob-cal-purple: #9b5fd4;
+  --mob-cal-indigo: #6b6fd4;
+  --mob-cal-lilac: #c9a0de;
+  --mob-cal-blue: #4aa3e8;
+  --mob-cal-gold: #e6b84c;
+  --mob-danger: #ef4444;
+  --mob-radius-icon: 1.05rem;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  height: 100dvh;
+  background: var(--mob-bg);
+  color: var(--mob-fg);
+  font-family: 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.rvm-mobile-shell {
+  display: flex;
+  height: 100dvh;
+  width: 100%;
+  overflow: hidden;
+  background: var(--mob-bg);
+}
+
+.rvm-mobile-stage {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+
+.rvm-phone-frame {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #05070b;
+  display: flex;
+  flex-direction: column;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  overscroll-behavior: none;
+}
+
+@media (min-width: 960px) {
+  .rvm-mobile-stage {
+    padding: 18px;
+  }
+  .rvm-phone-frame {
+    aspect-ratio: 390 / 844;
+    height: 100%;
+    max-height: 860px;
+    width: auto;
+    border-radius: 2rem;
+    box-shadow: 0 24px 80px rgba(0, 0, 0, 0.6);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+  }
+}
+
+/* Wallpapers + gotículas sutis inspiradas na referência Android */
+.rvm-wall-ocean {
+  background:
+    radial-gradient(85% 55% at 50% 85%, rgba(26, 78, 128, 0.85), transparent 70%),
+    radial-gradient(60% 45% at 15% 20%, rgba(15, 118, 110, 0.45), transparent 65%),
+    linear-gradient(180deg, #06101c 0%, #0d2740 50%, #0a1d32 100%);
+}
+
+.rvm-wall-abyss {
+  background:
+    radial-gradient(90% 55% at 50% 100%, rgba(26, 58, 92, 0.95), transparent 68%),
+    linear-gradient(180deg, #070b12 0%, #0e2438 48%, #12324c 100%);
+}
+
+.rvm-wall-dusk {
+  background:
+    radial-gradient(70% 42% at 78% 12%, rgba(138, 180, 248, 0.25), transparent 62%),
+    linear-gradient(180deg, #101820 0%, #1a3a5c 52%, #0c1c2c 100%);
+}
+
+.rvm-phone-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.rvm-phone-content {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Status Bar RVM */
+.rvm-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 30px;
+  padding: 0 14px;
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.92);
+  flex-shrink: 0;
+}
+
+.rvm-status-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rvm-status-pill {
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  padding: 2px 8px;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.rvm-status-pill:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+/* Barra de Busca Superior (Android Pill) */
+.rvm-search-wrap {
+  margin: 4px 12px 2px;
+  flex-shrink: 0;
+}
+
+.rvm-search-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 42px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--mob-search);
+  color: var(--mob-search-fg);
+  box-shadow: 0 3px 14px rgba(0, 0, 0, 0.22);
+}
+
+.rvm-search-badge {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #2563eb, #0f766e);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.rvm-search-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--mob-search-fg);
+  font-size: 13px;
+  outline: none;
+}
+
+.rvm-search-input::placeholder {
+  color: var(--mob-search-muted);
+}
+
+.rvm-search-icon-btn {
+  border: 0;
+  background: transparent;
+  color: var(--mob-search-muted);
+  cursor: pointer;
+  font-size: 14px;
+  padding: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Barra do Modo Edição */
+.rvm-edit-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 14px 0;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.rvm-edit-done-btn {
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  color: #fff;
+  padding: 4px 12px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* Grade Principal Android */
+.rvm-home-grid {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin: 8px 6px 2px;
+  display: grid;
+}
+
+.rvm-grid-cell-wrap {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.rvm-grid-cell-hi {
+  border-radius: 1rem;
+  background: rgba(255, 255, 255, 0.2);
+  pointer-events: none;
+}
+
+.rvm-slot-btn {
+  border: 0;
+  background: transparent;
+  padding: 2px;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+  cursor: pointer;
+  color: #fff;
+}
+
+.rvm-slot-btn.is-merging {
+  border-radius: 1.15rem;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.88);
+  transform: scale(0.92);
+}
+
+.rvm-icon-box {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+}
+
+.rvm-app-glyph {
+  width: 100%;
+  height: 100%;
+  border-radius: var(--mob-radius-icon);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 17px;
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.32);
+  letter-spacing: -0.02em;
+}
+
+.rvm-app-glyph.is-mini {
+  border-radius: 0.42rem;
+  font-size: 9px;
+  box-shadow: none;
+}
+
+.rvm-app-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #ef4444;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+
+.rvm-folder-face {
+  width: 100%;
+  height: 100%;
+  border-radius: var(--mob-radius-icon);
+  background: var(--mob-folder);
+  backdrop-filter: blur(8px);
+  padding: 5px;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  grid-template-rows: repeat(2, 1fr);
+  gap: 3px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+}
+
+.rvm-slot-label {
+  width: 100%;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.15;
+  text-align: center;
+  color: #f8fafc;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rvm-remove-badge {
+  position: absolute;
+  top: -2px;
+  left: 6px;
+  z-index: 20;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--mob-surface);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+}
+
+/* Animação Jiggle do Modo Edição */
+@keyframes rvm-jiggle {
+  0% { transform: rotate(-1.3deg); }
+  50% { transform: rotate(1.3deg); }
+  100% { transform: rotate(-1.3deg); }
+}
+
+.rvm-jiggle {
+  animation: rvm-jiggle 0.28s ease-in-out infinite;
+  transform-origin: 50% 42%;
+}
+
+/* Widget Central de Agenda RVM */
+.rvm-cal-widget {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 1.35rem;
+  background: var(--mob-widget);
+  color: var(--mob-widget-fg);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.rvm-cal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 11px 12px 4px;
+  flex-shrink: 0;
+}
+
+.rvm-cal-month {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  text-transform: capitalize;
+  color: var(--mob-widget-fg);
+}
+
+.rvm-cal-add-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 0;
+  background: #2563eb;
+  color: #fff;
+  font-size: 18px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.rvm-cal-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 9px 10px;
+  touch-action: pan-y;
+}
+
+.rvm-cal-day-row {
+  display: flex;
+  gap: 7px;
+  padding: 4px 0;
+}
+
+.rvm-cal-day-col {
+  width: 32px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 2px;
+}
+
+.rvm-cal-today-pill {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #2563eb;
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+}
+
+.rvm-cal-events-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.rvm-cal-chip {
+  border-radius: 0.78rem;
+  padding: 6px 9px;
+  font-size: 11.5px;
+  line-height: 1.25;
+}
+
+.rvm-cal-chip.c-purple { background: var(--mob-cal-purple); color: #fff; }
+.rvm-cal-chip.c-indigo { background: var(--mob-cal-indigo); color: #fff; }
+.rvm-cal-chip.c-lilac { background: var(--mob-cal-lilac); color: #1c1b22; }
+.rvm-cal-chip.c-blue { background: var(--mob-cal-blue); color: #fff; }
+.rvm-cal-chip.c-gold { background: var(--mob-cal-gold); color: #1c1b22; }
+
+.rvm-cal-chip-title {
+  margin: 0;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rvm-cal-chip-sub {
+  margin: 1px 0 0;
+  font-size: 10px;
+  opacity: 0.9;
+}
+
+.rvm-resize-handle {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 20;
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-right: 3px solid var(--mob-widget-muted);
+  border-bottom: 3px solid var(--mob-widget-muted);
+  border-radius: 2px;
+  background: transparent;
+  cursor: se-resize;
+}
+
+/* Indicadores de Página & Dock Fixo */
+.rvm-page-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 4px 0;
+  flex-shrink: 0;
+}
+
+.rvm-page-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 0;
+  padding: 0;
+  background: rgba(255, 255, 255, 0.35);
+  cursor: pointer;
+}
+
+.rvm-page-dot.is-active {
+  background: #fff;
+  transform: scale(1.15);
+}
+
+.rvm-dock {
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+  height: 66px;
+  padding: 0 8px 4px;
+  flex-shrink: 0;
+}
+
+.rvm-dock-slot {
+  position: relative;
+  width: 54px;
+  height: 54px;
+  border-radius: 1.1rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.rvm-dock-slot.is-hi {
+  background: rgba(255, 255, 255, 0.22);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.7);
+}
+
+.rvm-dock-btn {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  width: 48px;
+  height: 48px;
+  cursor: pointer;
+}
+
+/* Barra de Navegação Android */
+.rvm-navbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  height: 42px;
+  padding: 0 36px;
+  flex-shrink: 0;
+  background: rgba(0, 0, 0, 0.24);
+}
+
+.rvm-nav-btn {
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.9);
+  width: 42px;
+  height: 36px;
+  font-size: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+/* Overlays: Pasta Aberta, Busca, Gaveta, Runner DAV, Zona de Remoção */
+.rvm-overlay-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.rvm-folder-modal {
+  position: relative;
+  z-index: 31;
+  width: calc(100% - 40px);
+  max-height: 70%;
+  margin-top: 22%;
+  border-radius: 1.5rem;
+  background: rgba(245, 246, 248, 0.96);
+  color: #1e293b;
+  padding: 16px;
+  box-shadow: 0 20px 45px rgba(0, 0, 0, 0.45);
+  overflow-y: auto;
+}
+
+.rvm-folder-title-input {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 700;
+  color: #0f172a;
+  margin-bottom: 14px;
+  outline: none;
+}
+
+.rvm-folder-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px 10px;
+}
+
+.rvm-folder-app-btn {
+  border: 0;
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  width: 100%;
+  padding: 2px;
+}
+
+.rvm-folder-app-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #1e293b;
+  width: 100%;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rvm-search-results {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  top: 52px;
+  z-index: 28;
+  border-radius: 1rem;
+  background: #ffffff;
+  color: #1e293b;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+  max-height: 60%;
+  overflow-y: auto;
+}
+
+.rvm-search-row {
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid #f1f5f9;
+  background: #fff;
+  color: #0f172a;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.rvm-search-row:hover {
+  background: #f8fafc;
+}
+
+.rvm-drawer {
+  position: absolute;
+  inset: 0;
+  z-index: 32;
+  background: rgba(7, 11, 18, 0.95);
+  backdrop-filter: blur(14px);
+  display: flex;
+  flex-direction: column;
+  padding: 14px;
+}
+
+.rvm-drawer-grid {
+  flex: 1;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px 8px;
+  align-content: start;
+  padding-top: 12px;
+}
+
+.rvm-remove-zone {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 45;
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.88);
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 700;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  pointer-events: none;
+}
+
+.rvm-remove-zone.is-hot {
+  background: var(--mob-danger);
+  border-color: #fecaca;
+}
+
+.rvm-drag-ghost {
+  position: fixed;
+  z-index: 999;
+  width: 54px;
+  height: 54px;
+  transform: translate(-50%, -70%) scale(1.08);
+  pointer-events: none;
+  filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.55));
+}
+
+/* Janela Interna de Micro-Função Atômica DAV */
+.rvm-runner-window {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  background: #0b1220;
+  color: #f8fafc;
+  display: flex;
+  flex-direction: column;
+}
+
+.rvm-runner-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--mob-border);
+  background: #111827;
+}
+
+.rvm-runner-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px;
+  touch-action: pan-y;
+}
+
+.rvm-field {
+  margin-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.rvm-field label {
+  font-size: 11.5px;
+  color: var(--mob-muted);
+  font-weight: 600;
+}
+
+.rvm-field input,
+.rvm-field select,
+.rvm-field textarea {
+  border: 1px solid var(--mob-border);
+  border-radius: 8px;
+  background: #161f2e;
+  color: #f8fafc;
+  padding: 8px 10px;
+  font-size: 13px;
+  outline: none;
+}
+
+.rvm-btn-primary {
+  border: 0;
+  border-radius: 10px;
+  background: #2563eb;
+  color: #fff;
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  width: 100%;
+}
+
+.rvm-btn-primary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.rvm-btn-secondary {
+  border: 1px solid var(--mob-border);
+  border-radius: 10px;
+  background: var(--mob-surface-2);
+  color: #e2e8f0;
+  padding: 8px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.rvm-card-box {
+  border: 1px solid var(--mob-border);
+  border-radius: 12px;
+  background: #111827;
+  padding: 12px;
+  margin-bottom: 10px;
+}
+
+.rvm-alert-ok {
+  border: 1px solid #16a34a;
+  background: rgba(22, 163, 74, 0.14);
+  color: #bbf7d0;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 12.5px;
+  margin-top: 10px;
+}
+
+.rvm-alert-err {
+  border: 1px solid #dc2626;
+  background: rgba(220, 38, 38, 0.16);
+  color: #fecaca;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 12.5px;
+  margin-top: 10px;
+}
+
+/* Painel Lateral JSON (Exclusivo Admin Técnico) */
+.rvm-json-aside {
+  width: min(440px, 38vw);
+  flex-shrink: 0;
+  border-left: 1px solid var(--mob-border);
+  background: var(--mob-surface);
+  color: var(--mob-fg);
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.rvm-json-aside.is-modal {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  z-index: 60;
+  border-left: 0;
+}
+
+.rvm-json-textarea {
+  flex: 1;
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--mob-border);
+  background: var(--mob-bg);
+  color: #dbeafe;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.45;
+  padding: 12px;
+  resize: none;
+  outline: none;
+}
+
+.rvm-lock-screen {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: radial-gradient(circle at top, #132540, #070b12 65%);
+}
+
+.rvm-lock-card {
+  max-width: 420px;
+  width: 100%;
+  border: 1px solid var(--mob-border);
+  border-radius: 18px;
+  background: rgba(18, 24, 32, 0.92);
+  padding: 24px;
+  text-align: center;
+}

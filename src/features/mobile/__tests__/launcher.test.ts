@@ -1,0 +1,182 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import type { CanonicalCapabilityKey } from '../../../contracts/canonicalPublisherContract';
+import type { ActionActorContext } from '../../../core/actions';
+import {
+  applyLauncherDrop,
+  createDefaultRvmLauncherConfig,
+  parseLauncherConfig,
+  reconcileLauncherWithCapabilities,
+  type LauncherConfig,
+  type LauncherFolderItem,
+} from '../launcher';
+
+function makeActor(overrides: Partial<ActionActorContext> = {}): ActionActorContext {
+  return {
+    isAdmin: false,
+    actorPublisherId: 'pub-50',
+    actorCongregationId: 'cong-1',
+    actorFieldGroupId: 'grp-1',
+    capabilities: new Set<CanonicalCapabilityKey>(),
+    ...overrides,
+  };
+}
+
+describe('Onda 1 · Bloco 1C — UI 3 Launcher Android Dirigida por JSON', () => {
+  it('valida manifesto JSON padrão RVM e rejeita JSON inválido com mensagem clara', () => {
+    const def = createDefaultRvmLauncherConfig();
+    const parsed = parseLauncherConfig(JSON.parse(JSON.stringify(def)));
+    assert.equal(parsed.columns, 5);
+    assert.equal(parsed.rows, 5);
+    assert.ok(parsed.apps.length >= 15);
+    assert.equal(parsed.events.length, 0); // zero dado pessoal hardcoded
+
+    assert.throws(() => parseLauncherConfig({ columns: 99, apps: [], pages: [] }), /columns/);
+    assert.throws(() => parseLauncherConfig({ columns: 5, rows: 5, apps: [], pages: [] }), /apps/);
+  });
+
+  it('dinâmica Android completa: soltar app sobre app cria pasta; arrastar para fora dissolve pasta <= 1 app', () => {
+    const cfg: LauncherConfig = {
+      schemaVersion: '1.0',
+      columns: 5,
+      rows: 5,
+      locale: 'pt-BR',
+      wallpaper: 'gradient:ocean',
+      search: { enabled: true },
+      apps: [
+        { id: 'a1', name: 'Partes', actionId: 'self.queryMyAssignments', icon: { symbol: 'P', bg: '#2563eb' } },
+        { id: 'a2', name: 'S-4', actionId: 'report.submitS4', icon: { symbol: 'S4', bg: '#7c3aed' } },
+        { id: 'a3', name: 'Ausência', actionId: 'absence.upsert', icon: { symbol: 'A', bg: '#ea580c' } },
+      ],
+      pages: [
+        {
+          id: 'p1',
+          items: [
+            { type: 'app', id: 'i1', x: 0, y: 0, appId: 'a1' },
+            { type: 'app', id: 'i2', x: 1, y: 0, appId: 'a2' },
+            { type: 'app', id: 'i3', x: 2, y: 0, appId: 'a3' },
+          ],
+        },
+      ],
+      dock: [],
+      events: [],
+    };
+
+    // 1. Soltar a1 sobre a2 -> cria pasta aberta com [a2, a1]
+    const merged = applyLauncherDrop(
+      cfg,
+      { source: 'home', pageIndex: 0, itemId: 'i1', appId: 'a1', originX: 0, originY: 0 },
+      { kind: 'merge', pageIndex: 0, itemId: 'i2' },
+      null
+    );
+    assert.equal(merged.changed, true);
+    assert.ok(merged.nextOpenFolderId);
+    const createdFolder = merged.config.pages[0].items.find(
+      (i): i is LauncherFolderItem => i.type === 'folder' && i.id === merged.nextOpenFolderId
+    );
+    assert.ok(createdFolder);
+    assert.deepEqual(createdFolder.apps, ['a2', 'a1']);
+
+    // 2. Arrastar a3 para dentro da pasta existente (folder-add)
+    const added = applyLauncherDrop(
+      merged.config,
+      { source: 'home', pageIndex: 0, itemId: 'i3', appId: 'a3', originX: 2, originY: 0 },
+      { kind: 'folder-add', pageIndex: 0, folderId: createdFolder.id },
+      null
+    );
+    const folderWith3 = added.config.pages[0].items.find(
+      (i): i is LauncherFolderItem => i.type === 'folder' && i.id === createdFolder.id
+    )!;
+    assert.deepEqual(folderWith3.apps, ['a2', 'a1', 'a3']);
+
+    // 3. Reordenar dentro da pasta aberta (mover a3 do índice 2 para 0)
+    const reordered = applyLauncherDrop(
+      added.config,
+      { source: 'folder', pageIndex: 0, folderId: createdFolder.id, appId: 'a3', folderIndex: 2 },
+      { kind: 'open-folder', index: 0 },
+      createdFolder.id
+    );
+    const folderReordered = reordered.config.pages[0].items.find(
+      (i): i is LauncherFolderItem => i.type === 'folder' && i.id === createdFolder.id
+    )!;
+    assert.deepEqual(folderReordered.apps, ['a3', 'a2', 'a1']);
+
+    // 4. Arrastar a3 para o Dock
+    const toDock = applyLauncherDrop(
+      reordered.config,
+      { source: 'folder', pageIndex: 0, folderId: createdFolder.id, appId: 'a3', folderIndex: 0 },
+      { kind: 'dock', index: 0 },
+      createdFolder.id
+    );
+    assert.equal(toDock.config.dock.length, 1);
+    assert.equal(toDock.config.dock[0].appId, 'a3');
+
+    // 5. Arrastar a2 para fora da pasta (para célula livre 4,4) -> resta só a1 => dissolve pasta automaticamente!
+    const dissolved = applyLauncherDrop(
+      toDock.config,
+      { source: 'folder', pageIndex: 0, folderId: createdFolder.id, appId: 'a2', folderIndex: 0 },
+      { kind: 'cell', pageIndex: 0, x: 4, y: 4 },
+      createdFolder.id
+    );
+    assert.equal(dissolved.nextOpenFolderId, null);
+    assert.equal(
+      dissolved.config.pages[0].items.some((i) => i.type === 'folder'),
+      false,
+      'Pasta com apenas 1 app deve se dissolver automaticamente'
+    );
+    assert.ok(dissolved.config.pages[0].items.some((i) => i.type === 'app' && i.appId === 'a1'));
+    assert.ok(dissolved.config.pages[0].items.some((i) => i.type === 'app' && i.appId === 'a2' && i.x === 4 && i.y === 4));
+
+    // 6. Criar nova página ao arrastar para borda direita (`new-page`)
+    const movedItem = dissolved.config.pages[0].items.find((i) => i.type === 'app' && i.appId === 'a2')!;
+    const newPage = applyLauncherDrop(
+      dissolved.config,
+      { source: 'home', pageIndex: 0, itemId: movedItem.id, appId: 'a2', originX: 4, originY: 4 },
+      { kind: 'new-page' },
+      null
+    );
+    assert.equal(newPage.config.pages.length, 2);
+    assert.equal(newPage.nextPageIndex, 1);
+  });
+
+  it('Reconciliador DAV: bloqueia sem governance.ui.mobile e filtra apps/pastas por Nível 2 fail-closed', () => {
+    const def = createDefaultRvmLauncherConfig();
+
+    // Sem governance.ui.mobile -> bloqueado no Nível 1
+    const noUiGate = reconcileLauncherWithCapabilities(
+      def,
+      makeActor({ capabilities: new Set<CanonicalCapabilityKey>(['attendance.enter', 'congregation.admin']) })
+    );
+    assert.equal(noUiGate.uiAllowed, false);
+    assert.equal(noUiGate.config.apps.length, 0);
+
+    // Publicador comum com governance.ui.mobile -> vê Minhas Partes, Ausências e S-4; NÃO vê Governança, Assistência S-88 nem Fechar S-1
+    const regularPub = reconcileLauncherWithCapabilities(
+      def,
+      makeActor({ capabilities: new Set<CanonicalCapabilityKey>(['governance.ui.mobile']) })
+    );
+    assert.equal(regularPub.uiAllowed, true);
+    const pubAppIds = new Set(regularPub.config.apps.map((a) => a.id));
+    assert.equal(pubAppIds.has('my-assignments'), true);
+    assert.equal(pubAppIds.has('submit-s4'), true);
+    assert.equal(pubAppIds.has('register-absence'), true);
+    assert.equal(pubAppIds.has('record-attendance'), false);
+    assert.equal(pubAppIds.has('close-month'), false);
+    assert.equal(pubAppIds.has('gov-set-ui'), false);
+    assert.equal(pubAppIds.has('gov-json'), false);
+    // Pasta de Governança (vazia) foi eliminada do grid
+    assert.equal(
+      regularPub.config.pages[0].items.some((i) => i.id === 'f-gov'),
+      false
+    );
+
+    // Novo privilégio concedido (attendance.enter) é injetado automaticamente no layout salvo sem perder personalização
+    const withAttendance = reconcileLauncherWithCapabilities(
+      regularPub.config,
+      makeActor({ capabilities: new Set<CanonicalCapabilityKey>(['governance.ui.mobile', 'attendance.enter']) })
+    );
+    assert.equal(withAttendance.uiAllowed, true);
+    assert.ok(withAttendance.addedAppIds.includes('record-attendance'));
+    assert.ok(withAttendance.addedAppIds.includes('s88-summary'));
+  });
+});
