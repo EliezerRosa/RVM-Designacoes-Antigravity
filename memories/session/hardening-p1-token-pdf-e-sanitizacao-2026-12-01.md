@@ -15,7 +15,14 @@
   - Mantida injeção de `VITE_PRINT_SECRET` e removidas 3 variáveis ociosas (`ZAPI_*`, que não existem nos secrets do repositório pois o bot invoca a Edge Function `send-whatsapp`).
 - **[`src/lib/supabase.ts`](../../src/lib/supabase.ts)** e 4 scripts `scripts/test_*.ts`:
   - Removidos todos os fallbacks literais do token de automação (`0` ocorrências restantes em todo o código rastreado).
-- **Ação coordenada pendente (P1/P2 pós-push)**: rotacionar simultaneamente o valor de `VITE_PRINT_SECRET` (GitHub Secrets + Vercel Production + `app_settings` se compartilhado) e disparar um `workflow_dispatch` de `Status PDF Bot (Cron)` para validar a entrega em produção com o novo segredo.
+- **Rotação coordenada & validação P2 em produção (CONCLUÍDAS — 2026-12-01 19:32 BRT)**:
+  - Gerados dois novos segredos aleatórios distintos de 24 bytes em memória (separando definitivamente `VITE_PRINT_SECRET` das rotas de impressão e `BOT_TOKEN`/`VITE_BOT_TOKEN` do `AutomationWorker`).
+  - Atualizados de forma atômica: **Vercel** (`VITE_PRINT_SECRET` + 3 alvos de `VITE_BOT_TOKEN`), **Supabase** (`public.app_settings` chave `automation_bot_token`, provado via RPC `verify_automation_bot_token` com `new_ok: true` e `old_ok: false`), **GitHub Repository Secrets** (`VITE_PRINT_SECRET`, `BOT_TOKEN`, `WORKER_URL`) e `.env.local` (gitignored).
+  - Redeploy de produção Vercel **`dpl_BM9J8srggAyyNgRLZuuJSvGo6K14`** (`READY` em `https://rvm-designacoes-antigravity.vercel.app` no commit `5cce17d`).
+  - **Prova ao vivo P2 (Puppeteer contra produção)**:
+    - Teste negativo (literal antigo): `hasRoot: false`, `hasUnauthorized: true` (bloqueado em produção).
+    - Teste positivo (novo `VITE_PRINT_SECRET` rotacionado): `hasRoot: true`, `14` links `wa.me` renderizados, PDF A4 válido de **`169.990 bytes`**.
+  - **Prova ao vivo GitHub Actions**: `workflow_dispatch` de `Status PDF Bot (Cron)` (run **`#46760050641`**, 34s) concluído com **`success`**, `VITE_PRINT_SECRET: ***` injetado corretamente, variáveis `ZAPI_*` ociosas ausentes e zero tokens/telefones expostos nos logs públicos.
 
 ---
 
