@@ -97,6 +97,71 @@ export const RVM_DEFAULT_APPS: LauncherAppDef[] = [
     icon: { symbol: '🛒', bg: '#0f766e' },
   },
 
+  // Pasta: Territórios S-13 (Onda 3 · M7)
+  {
+    id: 'territory-mine',
+    name: 'Meus Terr.',
+    actionId: 'territory.listMyRecords',
+    description: 'Consultar territórios designados a você e seus prazos',
+    icon: { symbol: '🗺', bg: '#0f766e' },
+  },
+  {
+    id: 'territory-available',
+    name: 'Terr. Livres',
+    actionId: 'territory.listAvailable',
+    description: 'Consultar territórios disponíveis para pedir',
+    icon: { symbol: '📍', bg: '#16a34a' },
+  },
+  {
+    id: 'territory-request',
+    name: 'Pedir Terr.',
+    actionId: 'territory.request',
+    description: 'Pedir um território para pregar',
+    icon: { symbol: '✋', bg: '#2563eb' },
+  },
+  {
+    id: 'territory-return',
+    name: 'Devolver',
+    actionId: 'territory.return',
+    description: 'Devolver território concluído',
+    icon: { symbol: '↩', bg: '#d97706' },
+  },
+  {
+    id: 'territory-dnc',
+    name: 'Não Visitar',
+    actionId: 'territory.markDoNotCall',
+    description: 'Marcar endereço como "Não Visitar"',
+    icon: { symbol: '⛔', bg: '#dc2626' },
+  },
+  {
+    id: 'territory-requests',
+    name: 'Pedidos',
+    actionId: 'territory.listRequests',
+    description: 'Consultar pedidos de território',
+    icon: { symbol: '📨', bg: '#ca8a04' },
+  },
+  {
+    id: 'territory-approve',
+    name: 'Decidir Pedido',
+    actionId: 'territory.approveRequest',
+    description: 'Aprovar ou rejeitar pedido de território',
+    icon: { symbol: '✔', bg: '#7c3aed' },
+  },
+  {
+    id: 'territory-checkout',
+    name: 'Designar Terr.',
+    actionId: 'territory.checkout',
+    description: 'Designar território a um publicador',
+    icon: { symbol: '📌', bg: '#1d4ed8' },
+  },
+  {
+    id: 'territory-s13',
+    name: 'S-13',
+    actionId: 'territory.renderS13',
+    description: 'Registro de Designação de Território (S-13) e vencidos',
+    icon: { symbol: 'S13', bg: '#334155' },
+  },
+
   // Pasta: Secretaria & Campo
   {
     id: 'submit-s4',
@@ -292,6 +357,24 @@ export function createDefaultRvmLauncherConfig(): LauncherConfig {
             x: 4,
             y: 0,
             apps: ['gov-list-ui', 'gov-set-ui', 'gov-json', 'open-classic-rvm'],
+          },
+          {
+            type: 'folder',
+            id: 'f-territorios',
+            name: 'Territórios',
+            x: 0,
+            y: 4,
+            apps: [
+              'territory-mine',
+              'territory-available',
+              'territory-request',
+              'territory-return',
+              'territory-dnc',
+              'territory-requests',
+              'territory-approve',
+              'territory-checkout',
+              'territory-s13',
+            ],
           },
           {
             type: 'app',

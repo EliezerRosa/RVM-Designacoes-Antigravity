@@ -581,6 +581,26 @@ export function parseL0Grammar(rawText: string): L0ParseResult {
     };
   }
 
+  // 1g. Territórios S-13 (Onda 3 — Portão DAV)
+  if (/\b(pedidos?\s+de\s+territorio|fila\s+de\s+pedidos?\s+de\s+territorio|quem\s+pediu\s+territorio)\b/.test(norm)) {
+    return { intentId: 'territory-list-requests', slots, confidence: 0.96, resolvedBy: 'l0-grammar', rawText };
+  }
+  if (/\b(resumo\s+(?:do\s+)?s\s*-?\s*13|registro\s+(?:de\s+)?territorios?|s\s*-?\s*13|territorios?\s+vencidos?)\b/.test(norm)) {
+    return { intentId: 'territory-s13-summary', slots, confidence: 0.96, resolvedBy: 'l0-grammar', rawText };
+  }
+  if (/\b(devolver|devolvi|devolvo|terminei|concluir|conclui)\b.*\bterritorio\b/.test(norm)) {
+    return { intentId: 'territory-return', slots, confidence: 0.96, resolvedBy: 'l0-grammar', rawText };
+  }
+  if (/\b(pedir|pedido|solicitar|quero|preciso\s+de)\b.*\bterritorio\b/.test(norm) && !/\bpedidos?\s+de\s+territorio\b/.test(norm)) {
+    return { intentId: 'territory-request', slots, confidence: 0.96, resolvedBy: 'l0-grammar', rawText };
+  }
+  if (/\b(meus?\s+territorios?|qual\s+territorio\s+(?:eu\s+)?(?:estou|tenho)|prazo\s+do\s+meu\s+territorio)\b/.test(norm)) {
+    return { intentId: 'territory-list-my', slots, confidence: 0.96, resolvedBy: 'l0-grammar', rawText };
+  }
+  if (/\b(territorios?\s+(?:disponiveis|livres)|quais\s+territorios|ver\s+territorios)\b/.test(norm)) {
+    return { intentId: 'territory-list-available', slots, confidence: 0.96, resolvedBy: 'l0-grammar', rawText };
+  }
+
   // 2. Confirmar / Recusar própria designação (antes de Ausência para frases específicas de parte/designação)
   if (/\b(confirmar|confirmo|aceitar|aceito)\b.*\b(minha\s+)?(designac(?:ao|oes)|parte|s\s*-?\s*89|escalacao)\b/.test(norm)) {
     return {

@@ -24,6 +24,7 @@ import {
 import { directoryPort, type DirectoryPortInterface } from '../ports/directoryPort';
 import { secretariatPort, type SecretariatPortInterface } from '../ports/secretariatPort';
 import { schedulesPort, type SchedulesPortInterface } from '../ports/schedulesPort';
+import { territoriesPort, type TerritoriesPortInterface } from '../ports/territoriesPort';
 import { resolveDefaultPendingReportPeriod, type MeetingAttendanceType } from '../../../core/secretariat';
 import type { SupportScheduleTypeCode } from '../../../core/schedules';
 import type { UiShellKey } from '../../../core/directory/capabilityResolver';
@@ -75,6 +76,7 @@ export interface CardPlannerPorts {
   directory?: Partial<DirectoryPortInterface>;
   secretariat?: Partial<SecretariatPortInterface>;
   schedules?: Partial<SchedulesPortInterface>;
+  territories?: Partial<TerritoriesPortInterface>;
 }
 
 function parseUiShellFromText(rawText: string): UiShellKey | null {
@@ -525,6 +527,26 @@ export async function planTurn(
                 : null,
             bibleStudies: Number(action.params.bibleStudies || 0),
             isAuxiliaryPioneer: Boolean(action.params.isAuxiliaryPioneer),
+          },
+          actor
+        );
+      } else if (action.intentId === 'territory-request') {
+        const reqFn = ports.territories?.requestTerritory || territoriesPort.requestTerritory;
+        const actor = buildActorContextFromGate(gate, userContext.publisherId);
+        execResult = await reqFn(
+          {
+            territoryId: action.params.territoryId ? String(action.params.territoryId) : null,
+            territoryNumber: action.params.territoryNumber ? String(action.params.territoryNumber) : null,
+          },
+          actor
+        );
+      } else if (action.intentId === 'territory-return') {
+        const retFn = ports.territories?.returnTerritory || territoriesPort.returnTerritory;
+        const actor = buildActorContextFromGate(gate, userContext.publisherId);
+        execResult = await retFn(
+          {
+            territoryId: String(action.params.territoryId || ''),
+            territoryNumber: String(action.params.territoryNumber || ''),
           },
           actor
         );
@@ -2463,6 +2485,284 @@ export async function planTurn(
       },
       updatedContext,
       spokenText: summaryText,
+    };
+  }
+
+  if (nlu.intentId === 'territory-list-available') {
+    const fn = ports.territories?.listAvailable || territoriesPort.listAvailable;
+    const actor = buildActorContextFromGate(gate, userContext.publisherId);
+    const res = await fn(actor);
+    if (!res.ok) {
+      return {
+        message: {
+          id: messageId,
+          sender: 'assistant',
+          text: res.error || 'Sem permissão para consultar territórios.',
+          timestamp: now,
+          intentId: nlu.intentId,
+          cardType: 'micro-panel',
+          cardData: { status: 'error', title: 'Territórios', description: res.error },
+        },
+        updatedContext,
+        spokenText: res.error || 'Sem permissão.',
+      };
+    }
+    const items = res.rows.slice(0, 12).map((t) => ({
+      title: `Território ${t.number}${t.neighborhoodName ? ` · ${t.neighborhoodName}` : ''}`,
+      subtitle: t.lastCompletedAt ? `Último trabalho: ${formatDateBr(t.lastCompletedAt)}` : 'Nunca trabalhado',
+      badge: t.doNotCallCount > 0 ? `${t.doNotCallCount} não visitar` : 'Livre',
+      badgeColor: '#16a34a',
+    }));
+    const summaryText =
+      res.rows.length > 0
+        ? `Há ${res.rows.length} território(s) disponível(is); mostrando os mais antigos primeiro.`
+        : 'No momento não há territórios disponíveis.';
+    return {
+      message: {
+        id: messageId,
+        sender: 'assistant',
+        text: summaryText,
+        timestamp: now,
+        intentId: nlu.intentId,
+        cardType: 'micro-panel',
+        cardData: { title: 'Territórios Disponíveis (S-13)', subtitle: 'Portão DAV', items },
+      },
+      updatedContext,
+      spokenText: summaryText,
+    };
+  }
+
+  if (nlu.intentId === 'territory-list-my') {
+    const fn = ports.territories?.listMine || territoriesPort.listMine;
+    const actor = buildActorContextFromGate(gate, userContext.publisherId);
+    const res = await fn(actor);
+    if (!res.ok) {
+      return {
+        message: {
+          id: messageId,
+          sender: 'assistant',
+          text: res.error || 'Não foi possível listar seus territórios.',
+          timestamp: now,
+          intentId: nlu.intentId,
+        },
+        updatedContext,
+        spokenText: res.error || 'Falha ao listar territórios.',
+      };
+    }
+    const items = res.rows.map((r) => ({
+      title: `Território ${r.number}${r.neighborhoodName ? ` · ${r.neighborhoodName}` : ''}`,
+      subtitle: `Retirado em ${formatDateBr(r.checkedOutAt)} · prazo ${formatDateBr(r.dueAt)}`,
+      badge: r.status === 'overdue' ? 'Vencido' : `${r.daysUntilDue} dia(s)`,
+      badgeColor: r.status === 'overdue' ? '#dc2626' : '#2563eb',
+    }));
+    const summaryText =
+      items.length > 0
+        ? `Você está com ${items.length} território(s) designado(s).`
+        : 'Você não possui nenhum território designado no momento.';
+    return {
+      message: {
+        id: messageId,
+        sender: 'assistant',
+        text: summaryText,
+        timestamp: now,
+        intentId: nlu.intentId,
+        cardType: 'micro-panel',
+        cardData: { title: 'Meus Territórios', subtitle: 'Prazos S-13', items },
+      },
+      updatedContext,
+      spokenText: summaryText,
+    };
+  }
+
+  if (nlu.intentId === 'territory-list-requests') {
+    const fn = ports.territories?.listPendingRequests || territoriesPort.listPendingRequests;
+    const actor = buildActorContextFromGate(gate, userContext.publisherId);
+    const res = await fn(actor);
+    if (!res.ok) {
+      return {
+        message: {
+          id: messageId,
+          sender: 'assistant',
+          text: res.error || 'Sem permissão para pedidos de território.',
+          timestamp: now,
+          intentId: nlu.intentId,
+        },
+        updatedContext,
+        spokenText: res.error || 'Sem permissão.',
+      };
+    }
+    const items = res.rows.slice(0, 12).map((r) => ({
+      title: `${r.publisherName || r.publisherId} → ${r.territoryNumber ? `Território ${r.territoryNumber}` : 'Qualquer território'}`,
+      subtitle: `Pedido em ${formatDateBr(r.requestedAt.slice(0, 10))}${r.notes ? ` · ${r.notes}` : ''}`,
+      badge: 'Pendente',
+      badgeColor: '#ca8a04',
+    }));
+    const summaryText =
+      items.length > 0 ? `Há ${items.length} pedido(s) de território aguardando decisão.` : 'Nenhum pedido de território pendente.';
+    return {
+      message: {
+        id: messageId,
+        sender: 'assistant',
+        text: summaryText,
+        timestamp: now,
+        intentId: nlu.intentId,
+        cardType: 'micro-panel',
+        cardData: { title: 'Pedidos de Território', subtitle: 'Fila do Servo de Territórios', items },
+      },
+      updatedContext,
+      spokenText: summaryText,
+    };
+  }
+
+  if (nlu.intentId === 'territory-s13-summary') {
+    const fn = ports.territories?.getS13Summary || territoriesPort.getS13Summary;
+    const actor = buildActorContextFromGate(gate, userContext.publisherId);
+    const res = await fn(actor);
+    if (!res.ok || !res.summary) {
+      return {
+        message: {
+          id: messageId,
+          sender: 'assistant',
+          text: res.error || 'Sem permissão para o Registro S-13.',
+          timestamp: now,
+          intentId: nlu.intentId,
+        },
+        updatedContext,
+        spokenText: res.error || 'Sem permissão.',
+      };
+    }
+    const s = res.summary;
+    const summaryText = `S-13 ${res.serviceYear ? `(ano de serviço ${res.serviceYear - 1}/${res.serviceYear})` : ''}: ${s.total} territórios — ${s.available} disponíveis, ${s.checkedOut} em uso, ${s.overdue} vencidos e ${s.neverWorked} nunca trabalhados.`;
+    return {
+      message: {
+        id: messageId,
+        sender: 'assistant',
+        text: summaryText,
+        timestamp: now,
+        intentId: nlu.intentId,
+        cardType: 'micro-panel',
+        cardData: {
+          status: s.overdue > 0 ? 'error' : 'success',
+          title: 'Registro de Territórios (S-13)',
+          description: summaryText,
+        },
+      },
+      updatedContext,
+      spokenText: summaryText,
+    };
+  }
+
+  if (nlu.intentId === 'territory-request') {
+    const norm = normText(nlu.rawText);
+    const numMatch = norm.match(/territorio\s*(?:numero|n[o°]?)?\s*(\d{1,3})/);
+    const territoryNumber = numMatch ? numMatch[1] : null;
+    let territoryId: string | null = null;
+
+    if (territoryNumber) {
+      const listFn = ports.territories?.listAvailable || territoriesPort.listAvailable;
+      const actorForList = buildActorContextFromGate(gate, userContext.publisherId);
+      const avail = await listFn(actorForList);
+      const found = avail.ok ? avail.rows.find((t) => t.number === territoryNumber) : undefined;
+      if (!found) {
+        const text = `O território ${territoryNumber} não está disponível no momento. Peça "territórios disponíveis" para ver a lista.`;
+        return {
+          message: { id: messageId, sender: 'assistant', text, timestamp: now, intentId: nlu.intentId },
+          updatedContext,
+          spokenText: text,
+        };
+      }
+      territoryId = found.id;
+    }
+
+    const label = territoryNumber ? `o território ${territoryNumber}` : 'um território (o Servo de Territórios escolherá)';
+    return {
+      message: {
+        id: messageId,
+        sender: 'assistant',
+        text: `Deseja pedir ${label}?`,
+        timestamp: now,
+        intentId: nlu.intentId,
+        cardType: 'action-preview',
+        cardData: {
+          title: 'Pedir Território',
+          description: `Pedido de ${label} em seu nome.`,
+          requiresConfirmation: true,
+          actionType: 'UPDATE_PUBLISHER',
+        },
+      },
+      updatedContext: {
+        ...updatedContext,
+        pendingAction: {
+          intentId: nlu.intentId,
+          title: 'Pedir Território',
+          description: `Pedido de ${label}.`,
+          params: { territoryId, territoryNumber },
+          requiresConfirmation: true,
+        },
+      },
+      spokenText: `Confirmar o pedido de ${label}?`,
+    };
+  }
+
+  if (nlu.intentId === 'territory-return') {
+    const norm = normText(nlu.rawText);
+    const numMatch = norm.match(/territorio\s*(?:numero|n[o°]?)?\s*(\d{1,3})/);
+    const wantedNumber = numMatch ? numMatch[1] : null;
+    const listFn = ports.territories?.listMine || territoriesPort.listMine;
+    const actor = buildActorContextFromGate(gate, userContext.publisherId);
+    const mine = await listFn(actor);
+    if (!mine.ok) {
+      return {
+        message: {
+          id: messageId,
+          sender: 'assistant',
+          text: mine.error || 'Não foi possível consultar seus territórios.',
+          timestamp: now,
+          intentId: nlu.intentId,
+        },
+        updatedContext,
+        spokenText: mine.error || 'Falha ao consultar territórios.',
+      };
+    }
+    const open = mine.rows.filter((r) => r.status !== 'returned');
+    const target = wantedNumber ? open.find((r) => r.number === wantedNumber) : open.length === 1 ? open[0] : undefined;
+    if (!target) {
+      const text =
+        open.length === 0
+          ? 'Você não possui território designado para devolver.'
+          : `Você está com ${open.length} territórios (${open.map((r) => r.number).join(', ')}). Diga qual deseja devolver, por exemplo: "devolver o território ${open[0].number}".`;
+      return {
+        message: { id: messageId, sender: 'assistant', text, timestamp: now, intentId: nlu.intentId },
+        updatedContext,
+        spokenText: text,
+      };
+    }
+    return {
+      message: {
+        id: messageId,
+        sender: 'assistant',
+        text: `Deseja devolver o território ${target.number} como concluído?`,
+        timestamp: now,
+        intentId: nlu.intentId,
+        cardType: 'action-preview',
+        cardData: {
+          title: `Devolver Território ${target.number}`,
+          description: `Retirado em ${formatDateBr(target.checkedOutAt)} · prazo ${formatDateBr(target.dueAt)}.`,
+          requiresConfirmation: true,
+          actionType: 'UPDATE_PUBLISHER',
+        },
+      },
+      updatedContext: {
+        ...updatedContext,
+        pendingAction: {
+          intentId: nlu.intentId,
+          title: `Devolver Território ${target.number}`,
+          description: `Devolução do território ${target.number}.`,
+          params: { territoryId: target.territoryId, territoryNumber: target.number },
+          requiresConfirmation: true,
+        },
+      },
+      spokenText: `Confirmar a devolução do território ${target.number}?`,
     };
   }
 

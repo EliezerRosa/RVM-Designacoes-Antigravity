@@ -24,6 +24,15 @@ import {
   runReportSubmitS4,
   runSupportAssignSlot,
   runSupportListSlots,
+  runTerritoryApproveRequest,
+  runTerritoryCheckout,
+  runTerritoryListAvailable,
+  runTerritoryListMyRecords,
+  runTerritoryListRequests,
+  runTerritoryMarkDoNotCall,
+  runTerritoryRenderS13,
+  runTerritoryRequest,
+  runTerritoryReturn,
   runWeekendListPrograms,
   runWeekendUpsertProgram,
   type ActionActorContext,
@@ -76,8 +85,8 @@ function supportTypeForAction(actionId?: string): 'av_sound' | 'attendants' | 'c
   return null;
 }
 
-function triggerIcsDownload(filename: string, content: string): void {
-  const blob = new Blob([content], { type: 'text/calendar;charset=utf-8' });
+function triggerFileDownload(filename: string, content: string, mime: string): void {
+  const blob = new Blob([content], { type: mime });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -86,6 +95,10 @@ function triggerIcsDownload(filename: string, content: string): void {
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
+}
+
+function triggerIcsDownload(filename: string, content: string): void {
+  triggerFileDownload(filename, content, 'text/calendar;charset=utf-8');
 }
 
 interface ActionRunnerSheetProps {
@@ -165,6 +178,72 @@ export function ActionRunnerSheet({
 
   const [icsExport, setIcsExport] = useState<{ filename: string; icsContent: string; count: number } | null>(null);
 
+  // Estados Onda 3 (M7 — Territórios S-13)
+  const [territoryOptions, setTerritoryOptions] = useState<Array<{ id: string; label: string }>>([]);
+  const [selectedTerritoryId, setSelectedTerritoryId] = useState('');
+  const [requestOptions, setRequestOptions] = useState<Array<{ id: string; label: string; territoryId: string | null }>>([]);
+  const [selectedRequestId, setSelectedRequestId] = useState('');
+  const [approveRequest, setApproveRequest] = useState(true);
+  const [dueDays, setDueDays] = useState('120');
+  const [dncStreet, setDncStreet] = useState('');
+  const [dncNumber, setDncNumber] = useState('');
+  const [dncReason, setDncReason] = useState('');
+  const [dncFlag, setDncFlag] = useState(true);
+  const [s13Export, setS13Export] = useState<{ filename: string; csvContent: string } | null>(null);
+
+  useEffect(() => {
+    const id = spec?.actionId;
+    if (!id) return;
+    let cancelled = false;
+    const loadOptions = async () => {
+      if (id === 'territory.request' || id === 'territory.checkout') {
+        const res = await runTerritoryListAvailable({ includeCheckedOut: false }, actor, { shell: 'mobile' });
+        if (!cancelled && res.ok) {
+          const opts = (res.data || []).map((t) => ({
+            id: t.id,
+            label: `Território ${t.number}${t.neighborhoodName ? ` · ${t.neighborhoodName}` : ''}`,
+          }));
+          setTerritoryOptions(opts);
+          setSelectedTerritoryId((prev) => prev || (id === 'territory.checkout' ? opts[0]?.id || '' : ''));
+        }
+      } else if (id === 'territory.return' || id === 'territory.markDoNotCall') {
+        const res = await runTerritoryListMyRecords({ includeReturned: false }, actor, { shell: 'mobile' });
+        if (!cancelled && res.ok) {
+          const opts = (res.data || []).map((r) => ({
+            id: r.territoryId,
+            label: `Território ${r.number}${r.neighborhoodName ? ` · ${r.neighborhoodName}` : ''}`,
+          }));
+          setTerritoryOptions(opts);
+          setSelectedTerritoryId((prev) => prev || opts[0]?.id || '');
+        }
+      } else if (id === 'territory.approveRequest') {
+        const res = await runTerritoryListRequests({ status: 'pending' }, actor, { shell: 'mobile' });
+        if (!cancelled && res.ok) {
+          const opts = (res.data || []).map((r) => ({
+            id: r.id,
+            territoryId: r.territoryId,
+            label: `${r.publisherName || r.publisherId} → ${r.territoryNumber ? `Território ${r.territoryNumber}` : 'qualquer território'}`,
+          }));
+          setRequestOptions(opts);
+          setSelectedRequestId((prev) => prev || opts[0]?.id || '');
+          const avail = await runTerritoryListAvailable({ includeCheckedOut: false }, actor, { shell: 'mobile' });
+          if (!cancelled && avail.ok) {
+            setTerritoryOptions(
+              (avail.data || []).map((t) => ({
+                id: t.id,
+                label: `Território ${t.number}${t.neighborhoodName ? ` · ${t.neighborhoodName}` : ''}`,
+              }))
+            );
+          }
+        }
+      }
+    };
+    void loadOptions();
+    return () => {
+      cancelled = true;
+    };
+  }, [actor, spec?.actionId]);
+
   useEffect(() => {
     const st = supportTypeForAction(spec?.actionId);
     if (st) {
@@ -173,15 +252,85 @@ export function ActionRunnerSheet({
   }, [spec?.actionId]);
 
   useEffect(() => {
-    if (!spec || (spec.kind !== 'query' && spec.actionId !== 'calendar.exportIcs')) return;
+    if (!spec || (spec.kind !== 'query' && spec.actionId !== 'calendar.exportIcs' && spec.actionId !== 'territory.renderS13')) return;
     let cancelled = false;
 
     const loadQuery = async () => {
       setBusy(true);
       setFeedback(null);
       setIcsExport(null);
+      setS13Export(null);
       try {
-        if (spec.actionId === 'self.queryMyAssignments') {
+        if (spec.actionId === 'territory.listAvailable') {
+          const res = await runTerritoryListAvailable({ includeCheckedOut: false }, actor, { shell: 'mobile' });
+          if (!cancelled) {
+            if (!res.ok) setFeedback({ ok: false, text: res.error || 'Sem permissão para territórios.' });
+            else {
+              setQueryRows(
+                (res.data || []).slice(0, 48).map((t) => ({
+                  title: `Território ${t.number}${t.neighborhoodName ? ` · ${t.neighborhoodName}` : ''}`,
+                  subtitle: t.lastCompletedAt ? `Último trabalho: ${t.lastCompletedAt}` : 'Nunca trabalhado',
+                  badge: t.doNotCallCount > 0 ? `${t.doNotCallCount} não visitar` : 'Livre',
+                }))
+              );
+            }
+          }
+        } else if (spec.actionId === 'territory.listMyRecords') {
+          const res = await runTerritoryListMyRecords({ includeReturned: false }, actor, { shell: 'mobile' });
+          if (!cancelled) {
+            if (!res.ok) setFeedback({ ok: false, text: res.error || 'Não foi possível listar seus territórios.' });
+            else {
+              setQueryRows(
+                (res.data || []).map((r) => ({
+                  title: `Território ${r.number}${r.neighborhoodName ? ` · ${r.neighborhoodName}` : ''}`,
+                  subtitle: `Retirado em ${r.checkedOutAt} · prazo ${r.dueAt}`,
+                  badge: r.status === 'overdue' ? 'Vencido' : `${r.daysUntilDue} dia(s)`,
+                }))
+              );
+            }
+          }
+        } else if (spec.actionId === 'territory.listRequests') {
+          const res = await runTerritoryListRequests({ status: 'pending' }, actor, { shell: 'mobile' });
+          if (!cancelled) {
+            if (!res.ok) setFeedback({ ok: false, text: res.error || 'Sem permissão para pedidos.' });
+            else {
+              setQueryRows(
+                (res.data || []).map((r) => ({
+                  title: `${r.publisherName || r.publisherId} → ${r.territoryNumber ? `Território ${r.territoryNumber}` : 'qualquer território'}`,
+                  subtitle: `Pedido em ${r.requestedAt.slice(0, 10)}${r.notes ? ` · ${r.notes}` : ''}`,
+                  badge: 'Pendente',
+                }))
+              );
+            }
+          }
+        } else if (spec.actionId === 'territory.renderS13') {
+          const res = await runTerritoryRenderS13({}, actor, { shell: 'mobile' });
+          if (!cancelled) {
+            if (!res.ok || !res.data) setFeedback({ ok: false, text: res.error || 'Sem permissão para o Registro S-13.' });
+            else {
+              const { report, csvContent, filename } = res.data;
+              const s = report.summary;
+              setS13Export({ filename, csvContent });
+              setFeedback({
+                ok: s.overdue === 0,
+                text: `Ano de serviço ${report.serviceYear - 1}/${report.serviceYear}: ${s.total} territórios · ${s.available} livres · ${s.checkedOut} em uso · ${s.overdue} vencidos · ${s.neverWorked} nunca trabalhados.`,
+              });
+              setQueryRows(
+                report.rows
+                  .filter((row) => row.assignments.some((a) => !a.returnedAt))
+                  .slice(0, 30)
+                  .map((row) => {
+                    const open = row.assignments.find((a) => !a.returnedAt);
+                    return {
+                      title: `Território ${row.number}${row.neighborhoodName ? ` · ${row.neighborhoodName}` : ''}`,
+                      subtitle: open ? `${open.publisherName || 'Publicador'} · prazo ${open.dueAt}` : '',
+                      badge: open && open.dueAt < todayIso ? 'Vencido' : 'Em uso',
+                    };
+                  })
+              );
+            }
+          }
+        } else if (spec.actionId === 'self.queryMyAssignments') {
           if (!cancelled) {
             setQueryRows(
               upcomingEvents.map((e) => ({
@@ -544,6 +693,92 @@ export function ActionRunnerSheet({
               : res.error || 'Falha ao escalar turno de Testemunho Público.',
         });
         if (res.ok) onDataMutated?.();
+      } else if (spec.actionId === 'territory.request') {
+        const res = await runTerritoryRequest(
+          { territoryId: selectedTerritoryId || null },
+          actor,
+          { shell: 'mobile', confirmed: true }
+        );
+        setFeedback({
+          ok: res.ok,
+          text:
+            res.ok && res.data
+              ? `Pedido ${res.data.territoryNumber ? `do território ${res.data.territoryNumber}` : 'de território'} registrado e enviado à fila de aprovação.`
+              : res.error || 'Falha ao pedir território.',
+        });
+      } else if (spec.actionId === 'territory.return') {
+        const res = await runTerritoryReturn(
+          { territoryId: selectedTerritoryId, completed: true },
+          actor,
+          { shell: 'mobile', confirmed: true }
+        );
+        setFeedback({
+          ok: res.ok,
+          text:
+            res.ok && res.data
+              ? `Território ${res.data.territoryNumber} devolvido como concluído em ${res.data.returnedAt}.`
+              : res.error || 'Falha ao devolver território.',
+        });
+      } else if (spec.actionId === 'territory.markDoNotCall') {
+        const res = await runTerritoryMarkDoNotCall(
+          {
+            territoryId: selectedTerritoryId,
+            street: dncStreet,
+            houseNumber: dncNumber.trim() || null,
+            reason: dncReason.trim() || undefined,
+            doNotCall: dncFlag,
+          },
+          actor,
+          { shell: 'mobile', confirmed: true }
+        );
+        setFeedback({
+          ok: res.ok,
+          text:
+            res.ok && res.data
+              ? res.data.doNotCall
+                ? `Endereço marcado como "Não Visitar"${res.data.reviewAt ? ` (revisão em ${res.data.reviewAt})` : ''}.`
+                : 'Marcação "Não Visitar" removida.'
+              : res.error || 'Falha ao atualizar o endereço.',
+        });
+      } else if (spec.actionId === 'territory.checkout') {
+        const res = await runTerritoryCheckout(
+          {
+            territoryId: selectedTerritoryId,
+            publisherId: targetPubId.trim(),
+            dueDays: Number(dueDays) || 120,
+          },
+          actor,
+          { shell: 'mobile', confirmed: true }
+        );
+        setFeedback({
+          ok: res.ok,
+          text:
+            res.ok && res.data
+              ? `Território ${res.data.territoryNumber} designado a ${res.data.publisherName} (prazo ${res.data.dueAt}).`
+              : res.error || 'Falha ao designar território.',
+        });
+      } else if (spec.actionId === 'territory.approveRequest') {
+        const picked = requestOptions.find((r) => r.id === selectedRequestId);
+        const res = await runTerritoryApproveRequest(
+          {
+            requestId: selectedRequestId,
+            approve: approveRequest,
+            territoryId: picked?.territoryId || selectedTerritoryId || null,
+            dueDays: Number(dueDays) || 120,
+          },
+          actor,
+          { shell: 'mobile', confirmed: true }
+        );
+        setFeedback({
+          ok: res.ok,
+          text:
+            res.ok && res.data
+              ? res.data.status === 'approved'
+                ? `Pedido aprovado${res.data.dueAt ? ` (prazo ${res.data.dueAt})` : ''}.`
+                : 'Pedido rejeitado.'
+              : res.error || 'Falha ao decidir pedido.',
+        });
+        if (res.ok) onDataMutated?.();
       } else {
         setFeedback({
           ok: false,
@@ -582,8 +817,19 @@ export function ActionRunnerSheet({
       </div>
 
       <div className="rvm-runner-body">
-        {spec?.kind === 'query' || spec?.actionId === 'calendar.exportIcs' ? (
+        {spec?.kind === 'query' || spec?.actionId === 'calendar.exportIcs' || spec?.actionId === 'territory.renderS13' ? (
           <>
+            {spec?.actionId === 'territory.renderS13' && s13Export ? (
+              <div className="rvm-card-box" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <button
+                  type="button"
+                  className="rvm-btn-primary"
+                  onClick={() => triggerFileDownload(s13Export.filename, s13Export.csvContent, 'text/csv;charset=utf-8')}
+                >
+                  ⬇ Baixar {s13Export.filename}
+                </button>
+              </div>
+            ) : null}
             {busy ? <p style={{ fontSize: 12.5, color: 'var(--mob-muted)' }}>Consultando Portão DAV…</p> : null}
             {feedback ? (
               <div className={feedback.ok ? 'rvm-alert-ok' : 'rvm-alert-err'}>{feedback.text}</div>
@@ -940,6 +1186,94 @@ export function ActionRunnerSheet({
                       placeholder="Ex.: 12, 34"
                     />
                   </div>
+                </>
+              )}
+
+              {(spec?.actionId === 'territory.request' ||
+                spec?.actionId === 'territory.return' ||
+                spec?.actionId === 'territory.markDoNotCall' ||
+                spec?.actionId === 'territory.checkout') && (
+                <div className="rvm-field">
+                  <label>
+                    Território{spec.actionId === 'territory.request' ? ' (opcional — vazio = qualquer)' : ''}
+                  </label>
+                  <select value={selectedTerritoryId} onChange={(e) => setSelectedTerritoryId(e.target.value)}>
+                    {spec.actionId === 'territory.request' ? <option value="">Qualquer território</option> : null}
+                    {territoryOptions.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {spec?.actionId === 'territory.markDoNotCall' && (
+                <>
+                  <div className="rvm-field">
+                    <label>Rua</label>
+                    <input value={dncStreet} onChange={(e) => setDncStreet(e.target.value)} placeholder="Nome da rua" />
+                  </div>
+                  <div className="rvm-field">
+                    <label>Número (opcional)</label>
+                    <input value={dncNumber} onChange={(e) => setDncNumber(e.target.value)} placeholder="Ex.: 120" />
+                  </div>
+                  <div className="rvm-field">
+                    <label>Motivo (opcional)</label>
+                    <input value={dncReason} onChange={(e) => setDncReason(e.target.value)} placeholder="Pedido do morador..." />
+                  </div>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, marginBottom: 10 }}>
+                    <input type="checkbox" checked={dncFlag} onChange={(e) => setDncFlag(e.target.checked)} />
+                    Marcar como "Não Visitar" (desmarque para remover — exclusivo do Servo de Territórios)
+                  </label>
+                </>
+              )}
+
+              {spec?.actionId === 'territory.checkout' && (
+                <>
+                  <div className="rvm-field">
+                    <label>ID do Publicador</label>
+                    <input value={targetPubId} onChange={(e) => setTargetPubId(e.target.value)} placeholder="Ex.: 23" />
+                  </div>
+                  <div className="rvm-field">
+                    <label>Prazo de devolução (dias)</label>
+                    <input type="number" min={1} max={365} value={dueDays} onChange={(e) => setDueDays(e.target.value)} />
+                  </div>
+                </>
+              )}
+
+              {spec?.actionId === 'territory.approveRequest' && (
+                <>
+                  <div className="rvm-field">
+                    <label>Pedido pendente</label>
+                    <select value={selectedRequestId} onChange={(e) => setSelectedRequestId(e.target.value)}>
+                      {requestOptions.length === 0 ? <option value="">Nenhum pedido pendente</option> : null}
+                      {requestOptions.map((o) => (
+                        <option key={o.id} value={o.id}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="rvm-field">
+                    <label>Território (obrigatório se o pedido for genérico)</label>
+                    <select value={selectedTerritoryId} onChange={(e) => setSelectedTerritoryId(e.target.value)}>
+                      <option value="">Conforme o pedido</option>
+                      {territoryOptions.map((o) => (
+                        <option key={o.id} value={o.id}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="rvm-field">
+                    <label>Prazo de devolução (dias)</label>
+                    <input type="number" min={1} max={365} value={dueDays} onChange={(e) => setDueDays(e.target.value)} />
+                  </div>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, marginBottom: 10 }}>
+                    <input type="checkbox" checked={approveRequest} onChange={(e) => setApproveRequest(e.target.checked)} />
+                    Aprovar (desmarque para rejeitar)
+                  </label>
                 </>
               )}
 
