@@ -77,9 +77,10 @@ invariants:
 - Na UI manual (`applyEngineRules=false`) não há texto da apostila, Q2/Q3 nem gates de parte/seção — só elegibilidade estrutural.
 - Propostas manuais (`is_manual_override`) e partes DESIGNADA/APROVADA não são regeneradas sem pedido explícito.
 
-## M-12. Memória de Recusa é semanal e vale para toda a semana (decisão 2026-10-09)
+## M-12. Memória de Recusa é semanal e vale para toda a semana (decisão 2026-10-09; ajuste UI 2026-11-30)
 - Quem **recusou** (`refusal_logs` da semana: portal, Z-API, agente) ou **foi substituído** (`substituted_publisher_name`
-  em qualquer parte da semana) fica inelegível para QUALQUER parte daquela semana — motor, dropdown, painel, reatribuição e sugestão de substituto.
+  em qualquer parte da semana) fica inelegível para QUALQUER parte daquela semana no **motor** (geração, reatribuição automática e sugestão de substituto no painel).
+- **Exceção de override manual na aba Apostila (decisão 2026-11-30, alinhada a M-11)**: no dropdown manual da aba Apostila (`PublisherSelect`), o publicador barrado exclusivamente pela Memória de Recusa permanece selecionável **no fim da lista com aviso explícito** (`optgroup` "Recusou / trocado nesta semana — forçar redesignação"), desde que estruturalmente elegível e sem outra parte ativa na mesma semana; o motor continua pulando-o integralmente.
 - Fora da semana a recusa é neutra: nem crédito (M-6) nem penalidade.
 - Aplicação: `getRankedEligibleForPart` lê substituições de `allWeekParts` e recebe recusas via `excludedPublisherNames` (`refusalMemoryService`).
 - Troca manual em semana NÃO publicada não grava `substituted_publisher_name` (é remanejo, não ausência) — não gera exclusão.

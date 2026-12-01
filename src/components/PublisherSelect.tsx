@@ -35,6 +35,7 @@ interface PublisherSelectProps {
 import { getModalidadeFromTipo } from '../constants/mappings';
 import { partsToHistoryRecords } from '../services/historyAdapter';
 import { loadRefusedNamesForWeek } from '../services/refusalMemoryService';
+import { splitDropdownCandidates } from './publisherSelectHelper';
 import { formatWeekFromDate, toLocalISODate } from '../utils/dateUtils';
 import { loadAvSchedule, findAvAssignmentForPublisher, type AvAssignment } from '../services/avScheduleService';
 
@@ -90,10 +91,9 @@ export const PublisherSelect = ({ part, publishers, value, displayName, onChange
         }).allCandidates;
     }, [part, publishers, weekPartsSnapshot, historyRecords, ignoreEngineRules, refusedThisWeek]);
 
-    const visibleOptions = useMemo(() => sortedOptions.filter(o => o.eligible), [sortedOptions]);
-    const selectedIneligibleOption = useMemo(
-        () => sortedOptions.find(o => o.publisher.id === value && !o.eligible),
-        [sortedOptions, value]
+    const { visibleOptions, refusedOverrideOptions, selectedIneligibleOption } = useMemo(
+        () => splitDropdownCandidates(sortedOptions, part, weekPartsSnapshot, value),
+        [sortedOptions, part, weekPartsSnapshot, value]
     );
 
     // Determinar o valor efetivo - tentar encontrar ID pelo nome se não temos ID
@@ -561,6 +561,7 @@ export const PublisherSelect = ({ part, publishers, value, displayName, onChange
     const hasRenderedSelectedOption = Boolean(selectValue) && (
         showUnmatchedName ||
         visibleOptions.some(({ publisher }) => publisher.id === selectValue) ||
+        refusedOverrideOptions.some(({ publisher }) => publisher.id === selectValue) ||
         selectedIneligibleOption?.publisher.id === selectValue
     );
 
@@ -641,6 +642,20 @@ export const PublisherSelect = ({ part, publishers, value, displayName, onChange
                         </option>
                     );
                 })}
+                {refusedOverrideOptions.length > 0 && (
+                    <optgroup label="⚠️ Recusou / trocado nesta semana (forçar redesignação)">
+                        {refusedOverrideOptions.map(({ publisher: p, reason }) => (
+                            <option
+                                key={`refused-${p.id}`}
+                                value={p.id}
+                                style={{ color: '#b91c1c', fontStyle: 'italic' }}
+                                title={`⚠️ ${reason || 'Recusou ou foi substituído nesta semana'}. O motor continua pulando este publicador; selecione apenas para forçar a redesignação manualmente.`}
+                            >
+                                ⚠️ {p.name} (recusou/trocado — forçar)
+                            </option>
+                        ))}
+                    </optgroup>
+                )}
             </select>
 
             {textualConstraintSummary.active && (
