@@ -251,6 +251,21 @@ export const RVM_DEFAULT_APPS: LauncherAppDef[] = [
     description: 'Gerenciar destinatários de alertas por área',
     icon: { symbol: '🔔', bg: '#ca8a04' },
   },
+  // Onda 4 · M3 (7 Estados) & M5 (Mensageria Unificada / FinOps IA)
+  {
+    id: 'week-7-states',
+    name: '7 Estados',
+    actionId: 'assignment.getWeekBoard',
+    description: 'Quadro semanal de 7 estados derivados e conflitos de designação',
+    icon: { symbol: '7S', bg: '#0284c7' },
+  },
+  {
+    id: 'msg-timeline',
+    name: 'Mensagens',
+    actionId: 'messaging.getTimeline',
+    description: 'Timeline unificada de convites, lembretes e confirmações',
+    icon: { symbol: '✉', bg: '#0d9488' },
+  },
 
   // Pasta: Governança Técnica (somente Admin Técnico V-6)
   {
@@ -266,6 +281,20 @@ export const RVM_DEFAULT_APPS: LauncherAppDef[] = [
     actionId: 'governance.setUiAccess',
     description: 'Conceder ou revogar acesso de entrada a uma UI (V-6)',
     icon: { symbol: '🔑', bg: '#0f172a' },
+  },
+  {
+    id: 'gov-finops',
+    name: 'FinOps IA',
+    actionId: 'ai.getFinOpsSummary',
+    description: 'Monitorar gasto mensal de IA, camadas L0–L5 e kill-switch',
+    icon: { symbol: '$', bg: '#0f766e' },
+  },
+  {
+    id: 'gov-budget',
+    name: 'Teto IA',
+    actionId: 'ai.setBudgetPolicy',
+    description: 'Definir orçamento mensal de IA e limiares de kill-switch',
+    icon: { symbol: '⚖', bg: '#475569' },
   },
   {
     id: 'gov-json',
@@ -339,6 +368,8 @@ export function createDefaultRvmLauncherConfig(): LauncherConfig {
             y: 0,
             apps: [
               'midweek-query',
+              'week-7-states',
+              'msg-timeline',
               'weekend-list',
               'support-list',
               'support-av',
@@ -356,7 +387,7 @@ export function createDefaultRvmLauncherConfig(): LauncherConfig {
             name: 'Governança',
             x: 4,
             y: 0,
-            apps: ['gov-list-ui', 'gov-set-ui', 'gov-json', 'open-classic-rvm'],
+            apps: ['gov-list-ui', 'gov-set-ui', 'gov-finops', 'gov-budget', 'gov-json', 'open-classic-rvm'],
           },
           {
             type: 'folder',

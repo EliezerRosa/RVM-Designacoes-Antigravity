@@ -6,3 +6,4 @@ export * from './directoryHandlers';
 export * from './secretariatHandlers';
 export * from './schedulesHandlers';
 export * from './territoriesHandlers';
+export * from './lifecycleMessagingHandlers';

@@ -727,6 +727,52 @@ export const CONVERSA_INTENTS: readonly IntentContract[] = [
       'registro de territórios',
     ],
   },
+  // --- CICLO DE VIDA M3 & MENSAGERIA / FINOPS IA M5 (Onda 4 — Portão DAV) ---
+  {
+    intentId: 'assignment-week-board',
+    title: 'Consultar quadro semanal dos 7 estados derivados das designações',
+    category: 'query',
+    actionType: 'QUERY_WEEK_ASSIGNMENTS',
+    atomicActionId: 'assignment.getWeekBoard',
+    slots: ['weekId'],
+    cardType: 'micro-panel',
+    risk: 'low',
+    examplePhrases: [
+      'quadro de 7 estados da semana',
+      'status derivado das designações',
+      'ver conflitos e estados da semana',
+    ],
+  },
+  {
+    intentId: 'messaging-timeline',
+    title: 'Consultar timeline unificada de mensagens e respostas',
+    category: 'query',
+    actionType: 'FETCH_DATA',
+    atomicActionId: 'messaging.getTimeline',
+    slots: [],
+    cardType: 'micro-panel',
+    risk: 'low',
+    examplePhrases: [
+      'timeline de mensagens',
+      'histórico de envios e respostas',
+      'ver minhas mensagens recentes',
+    ],
+  },
+  {
+    intentId: 'ai-finops-summary',
+    title: 'Consultar painel FinOps de IA (custo mensal, camadas e kill-switch)',
+    category: 'query',
+    actionType: 'MANAGE_PERMISSIONS',
+    atomicActionId: 'ai.getFinOpsSummary',
+    slots: ['month'],
+    cardType: 'micro-panel',
+    risk: 'low',
+    examplePhrases: [
+      'resumo finops de ia',
+      'custo de ia deste mês',
+      'status do kill switch de ia',
+    ],
+  },
 ] as const;
 
 export type ConversaIntentId = (typeof CONVERSA_INTENTS)[number]['intentId'];

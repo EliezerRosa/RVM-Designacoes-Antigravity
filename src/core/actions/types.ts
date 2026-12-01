@@ -29,6 +29,7 @@ export interface AtomicActionSpec {
         | 'reports'
         | 'territories'
         | 'calendar'
+        | 'messaging'
         | 'self';
     readonly kind: ActionKind;
     /** Capability necessária no Nível 2. `'self'` indica operação pessoal autenticada. */

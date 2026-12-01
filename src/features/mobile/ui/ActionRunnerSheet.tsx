@@ -10,6 +10,9 @@ import { useEffect, useState } from 'react';
 import {
   getAtomicActionSpec,
   runAbsenceUpsert,
+  runAiGetFinOpsSummary,
+  runAiSetBudgetPolicy,
+  runAssignmentGetWeekBoard,
   runAttendanceGetS88Summary,
   runAttendanceRecordMeeting,
   runCalendarExportIcs,
@@ -18,6 +21,7 @@ import {
   runDirectoryUpsertEmergencyContact,
   runGovernanceListUiAccess,
   runGovernanceSetUiAccess,
+  runMessagingGetTimeline,
   runPwAssignShift,
   runReportCloseMonth,
   runReportListMissing,
@@ -37,6 +41,10 @@ import {
   runWeekendUpsertProgram,
   type ActionActorContext,
 } from '../../../core/actions';
+import {
+  getStateDisplayMeta,
+  type AssignmentDerivedState,
+} from '../../../core/lifecycle';
 import type { SupportScheduleTypeCode } from '../../../core/schedules';
 import {
   resolveDefaultPendingReportPeriod,
@@ -191,6 +199,13 @@ export function ActionRunnerSheet({
   const [dncFlag, setDncFlag] = useState(true);
   const [s13Export, setS13Export] = useState<{ filename: string; csvContent: string } | null>(null);
 
+  // Estados Onda 4 (M5 — Política de Orçamento / Kill-Switch FinOps IA)
+  const [monthlyBudgetUsd, setMonthlyBudgetUsd] = useState('3.00');
+  const [warnThresholdPct, setWarnThresholdPct] = useState('80');
+  const [hardStopPct, setHardStopPct] = useState('100');
+  const [l2ShadowMode, setL2ShadowMode] = useState(true);
+  const [l3Enabled, setL3Enabled] = useState(true);
+
   useEffect(() => {
     const id = spec?.actionId;
     if (!id) return;
@@ -328,6 +343,75 @@ export function ActionRunnerSheet({
                     };
                   })
               );
+            }
+          }
+        } else if (spec.actionId === 'assignment.getWeekBoard') {
+          const res = await runAssignmentGetWeekBoard({}, actor, { shell: 'mobile' });
+          if (!cancelled) {
+            if (!res.ok || !res.data) {
+              setFeedback({ ok: false, text: res.error || 'Sem permissão para o quadro semanal de 7 estados.' });
+            } else {
+              const board = res.data;
+              const summaryText = Object.entries(board.counts || {})
+                .map(([st, cnt]) => {
+                  const meta = getStateDisplayMeta(st as AssignmentDerivedState);
+                  return `${meta.icon} ${meta.shortLabelPt}: ${cnt}`;
+                })
+                .join(' · ');
+              setFeedback({
+                ok: (board.counts.DECLINED ?? 0) === 0 && (board.counts.CONFLICTING_ABSENCE ?? 0) === 0,
+                text: `${board.weekId || 'Semana'} (${board.total} parte(s))${summaryText ? ` — ${summaryText}` : ''}`,
+              });
+              setQueryRows(
+                board.rows.slice(0, 30).map((r) => {
+                  const meta = getStateDisplayMeta(r.derived_state);
+                  return {
+                    title: `${meta.icon} ${r.tipo_parte || r.part_title || 'Parte'} — ${r.publisher_name || 'Vaga'}`,
+                    subtitle: r.state_explanation_pt,
+                    badge: meta.shortLabelPt,
+                  };
+                })
+              );
+            }
+          }
+        } else if (spec.actionId === 'messaging.getTimeline') {
+          const res = await runMessagingGetTimeline({ limit: 25 }, actor, { shell: 'mobile' });
+          if (!cancelled) {
+            if (!res.ok || !res.data) {
+              setFeedback({ ok: false, text: res.error || 'Não foi possível consultar a timeline de mensagens.' });
+            } else {
+              setQueryRows(
+                res.data.items.map((item) => ({
+                  title: `[${item.channel}/${item.direction}] ${item.eventType}`,
+                  subtitle: `${item.eventAt.slice(0, 16).replace('T', ' ')} · ${item.summaryText || item.status} (${item.resolution})`,
+                  badge: item.status,
+                }))
+              );
+            }
+          }
+        } else if (spec.actionId === 'ai.getFinOpsSummary') {
+          const res = await runAiGetFinOpsSummary({}, actor, { shell: 'mobile' });
+          if (!cancelled) {
+            if (!res.ok || !res.data) {
+              setFeedback({ ok: false, text: res.error || 'Acesso restrito ao FinOps IA (Governança Técnica).' });
+            } else {
+              const s = res.data;
+              setFeedback({
+                ok: s.killSwitchLevel === 'normal',
+                text: `${s.monthYm}: US$ ${Number(s.spentUsd).toFixed(4)} / US$ ${Number(s.monthlyBudgetUsd).toFixed(2)} (${s.utilizationPct}%) · kill-switch: ${s.killSwitchLevel} · L0+L1: ${s.deterministicRatio}%`,
+              });
+              setQueryRows([
+                {
+                  title: `Orçamento Mensal (${s.monthYm})`,
+                  subtitle: `Aviso/L3-off: ${s.warnThresholdPct}% · Parada L2: ${s.hardStopPct}% · L2 sombra: ${s.l2ShadowMode ? 'sim' : 'não'}`,
+                  badge: s.killSwitchLevel,
+                },
+                ...s.byLayer.map((row) => ({
+                  title: `${row.layer} · ${row.model}`,
+                  subtitle: `${row.decisionCount} dec. · ${row.inputTokens + row.outputTokens} tok · ${row.avgLatencyMs}ms`,
+                  badge: `$${Number(row.costUsd).toFixed(4)}`,
+                })),
+              ]);
             }
           }
         } else if (spec.actionId === 'self.queryMyAssignments') {
@@ -779,6 +863,25 @@ export function ActionRunnerSheet({
               : res.error || 'Falha ao decidir pedido.',
         });
         if (res.ok) onDataMutated?.();
+      } else if (spec.actionId === 'ai.setBudgetPolicy') {
+        const res = await runAiSetBudgetPolicy(
+          {
+            monthlyBudgetUsd: Number(monthlyBudgetUsd),
+            warnThresholdPct: Number(warnThresholdPct),
+            hardStopPct: Number(hardStopPct),
+            l2ShadowMode,
+            l3Enabled,
+          },
+          actor,
+          { shell: 'mobile', confirmed: true }
+        );
+        setFeedback({
+          ok: res.ok,
+          text:
+            res.ok && res.data
+              ? `Política FinOps IA atualizada: teto US$ ${Number(res.data.monthlyBudgetUsd).toFixed(2)} (warn ${res.data.warnThresholdPct}% / hard ${res.data.hardStopPct}%).`
+              : res.error || 'Falha ao atualizar política de orçamento IA.',
+        });
       } else {
         setFeedback({
           ok: false,
@@ -1273,6 +1376,51 @@ export function ActionRunnerSheet({
                   <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, marginBottom: 10 }}>
                     <input type="checkbox" checked={approveRequest} onChange={(e) => setApproveRequest(e.target.checked)} />
                     Aprovar (desmarque para rejeitar)
+                  </label>
+                </>
+              )}
+
+              {spec?.actionId === 'ai.setBudgetPolicy' && (
+                <>
+                  <div className="rvm-field">
+                    <label>Teto mensal de IA (US$)</label>
+                    <input
+                      type="number"
+                      step="0.50"
+                      min={0}
+                      value={monthlyBudgetUsd}
+                      onChange={(e) => setMonthlyBudgetUsd(e.target.value)}
+                    />
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                    <div className="rvm-field">
+                      <label>Aviso / L3 off (%)</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={warnThresholdPct}
+                        onChange={(e) => setWarnThresholdPct(e.target.value)}
+                      />
+                    </div>
+                    <div className="rvm-field">
+                      <label>Parada L2 (%)</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={hardStopPct}
+                        onChange={(e) => setHardStopPct(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, marginBottom: 6 }}>
+                    <input type="checkbox" checked={l2ShadowMode} onChange={(e) => setL2ShadowMode(e.target.checked)} />
+                    Camada L2 em modo sombra (somente log)
+                  </label>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, marginBottom: 10 }}>
+                    <input type="checkbox" checked={l3Enabled} onChange={(e) => setL3Enabled(e.target.checked)} />
+                    Permitir L3 abaixo do teto de aviso
                   </label>
                 </>
               )}

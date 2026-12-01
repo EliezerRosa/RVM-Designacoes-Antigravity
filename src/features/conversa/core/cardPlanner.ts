@@ -25,6 +25,14 @@ import { directoryPort, type DirectoryPortInterface } from '../ports/directoryPo
 import { secretariatPort, type SecretariatPortInterface } from '../ports/secretariatPort';
 import { schedulesPort, type SchedulesPortInterface } from '../ports/schedulesPort';
 import { territoriesPort, type TerritoriesPortInterface } from '../ports/territoriesPort';
+import {
+  lifecycleMessagingPort,
+  type LifecycleMessagingPortInterface,
+} from '../ports/lifecycleMessagingPort';
+import {
+  getStateDisplayMeta,
+  type AssignmentDerivedState,
+} from '../../../core/lifecycle';
 import { resolveDefaultPendingReportPeriod, type MeetingAttendanceType } from '../../../core/secretariat';
 import type { SupportScheduleTypeCode } from '../../../core/schedules';
 import type { UiShellKey } from '../../../core/directory/capabilityResolver';
@@ -77,6 +85,7 @@ export interface CardPlannerPorts {
   secretariat?: Partial<SecretariatPortInterface>;
   schedules?: Partial<SchedulesPortInterface>;
   territories?: Partial<TerritoriesPortInterface>;
+  lifecycleMessaging?: Partial<LifecycleMessagingPortInterface>;
 }
 
 function parseUiShellFromText(rawText: string): UiShellKey | null {
@@ -2763,6 +2772,150 @@ export async function planTurn(
         },
       },
       spokenText: `Confirmar a devolução do território ${target.number}?`,
+    };
+  }
+
+  // --- ONDA 4: CICLO DE VIDA M3 (7 ESTADOS) & MENSAGERIA / FINOPS IA M5 ---
+  if (nlu.intentId === 'assignment-week-board') {
+    const fn = ports.lifecycleMessaging?.getWeekBoard || lifecycleMessagingPort.getWeekBoard;
+    const actor = buildActorContextFromGate(gate, userContext.publisherId);
+    const res = await fn({ weekId: nlu.slots.weekId ?? null }, actor);
+    if (!res.ok || !res.board) {
+      const text = res.error || 'Sem permissão para consultar o quadro semanal de 7 estados.';
+      return {
+        message: { id: messageId, sender: 'assistant', text, timestamp: now, intentId: nlu.intentId },
+        updatedContext,
+        spokenText: text,
+      };
+    }
+    const { board } = res;
+    const summaryPairs = Object.entries(board.counts || {})
+      .map(([st, cnt]) => {
+        const meta = getStateDisplayMeta(st as AssignmentDerivedState);
+        return `${meta.icon} ${meta.labelPt}: ${cnt}`;
+      })
+      .join(' · ');
+    const text =
+      board.total === 0
+        ? 'Nenhuma designação encontrada para o quadro semanal.'
+        : `Quadro de 7 estados (${board.weekId || 'próxima semana'} — ${board.total} parte(s)): ${summaryPairs}`;
+    return {
+      message: {
+        id: messageId,
+        sender: 'assistant',
+        text,
+        timestamp: now,
+        intentId: nlu.intentId,
+        cardType: 'micro-panel',
+        cardData: {
+          type: 'assignment-week-board',
+          title: `Quadro de 7 Estados · ${board.weekId || 'Semana'}`,
+          items: board.rows.slice(0, 20).map((r) => {
+            const meta = getStateDisplayMeta(r.derived_state);
+            return {
+              id: r.id,
+              title: `${meta.icon} ${r.tipo_parte || r.part_title || 'Parte'} — ${r.publisher_name || 'Sem designado'}`,
+              subtitle: `${meta.labelPt} · ${r.state_explanation_pt}`,
+              badge: meta.shortLabelPt,
+            };
+          }),
+        },
+      },
+      updatedContext,
+      spokenText: text,
+    };
+  }
+
+  if (nlu.intentId === 'messaging-timeline') {
+    const fn = ports.lifecycleMessaging?.getTimeline || lifecycleMessagingPort.getTimeline;
+    const actor = buildActorContextFromGate(gate, userContext.publisherId);
+    const res = await fn({ limit: 15 }, actor);
+    if (!res.ok || !res.timeline) {
+      const text = res.error || 'Não foi possível consultar a timeline de mensagens.';
+      return {
+        message: { id: messageId, sender: 'assistant', text, timestamp: now, intentId: nlu.intentId },
+        updatedContext,
+        spokenText: text,
+      };
+    }
+    const { timeline } = res;
+    const text =
+      timeline.total === 0
+        ? 'Nenhum registro recente na timeline unificada de mensagens.'
+        : `Timeline unificada (${timeline.scope === 'congregation' ? 'congregação' : 'suas mensagens'}): ${timeline.total} evento(s) recente(s).`;
+    return {
+      message: {
+        id: messageId,
+        sender: 'assistant',
+        text,
+        timestamp: now,
+        intentId: nlu.intentId,
+        cardType: 'micro-panel',
+        cardData: {
+          type: 'messaging-timeline',
+          title: 'Timeline Unificada de Mensagens',
+          items: timeline.items.slice(0, 15).map((item) => ({
+            id: item.eventId,
+            title: `[${item.channel}/${item.direction}] ${item.eventType}`,
+            subtitle: `${item.summaryText || item.status} · resolução: ${item.resolution}`,
+            badge: item.status,
+          })),
+        },
+      },
+      updatedContext,
+      spokenText: text,
+    };
+  }
+
+  if (nlu.intentId === 'ai-finops-summary') {
+    const fn = ports.lifecycleMessaging?.getFinOpsSummary || lifecycleMessagingPort.getFinOpsSummary;
+    const actor = buildActorContextFromGate(gate, userContext.publisherId);
+    const res = await fn(null, actor);
+    if (!res.ok || !res.summary) {
+      const text = res.error || 'Acesso restrito ao painel FinOps de IA (Governança Técnica).';
+      return {
+        message: { id: messageId, sender: 'assistant', text, timestamp: now, intentId: nlu.intentId },
+        updatedContext,
+        spokenText: text,
+      };
+    }
+    const s = res.summary;
+    const text = `FinOps IA (${s.monthYm}): gasto US$ ${Number(s.spentUsd).toFixed(4)} / US$ ${Number(s.monthlyBudgetUsd).toFixed(2)} (${s.utilizationPct}%) · kill-switch: ${s.killSwitchLevel} · determinístico (L0+L1): ${s.deterministicRatio}% (${s.totalDecisions} decisões).`;
+    return {
+      message: {
+        id: messageId,
+        sender: 'assistant',
+        text,
+        timestamp: now,
+        intentId: nlu.intentId,
+        cardType: 'micro-panel',
+        cardData: {
+          type: 'ai-finops-summary',
+          title: `FinOps IA · ${s.monthYm}`,
+          items: [
+            {
+              id: 'budget',
+              title: `Orçamento: US$ ${Number(s.spentUsd).toFixed(4)} / US$ ${Number(s.monthlyBudgetUsd).toFixed(2)}`,
+              subtitle: `Uso: ${s.utilizationPct}% · Kill-switch: ${s.killSwitchLevel}`,
+              badge: `${s.utilizationPct}%`,
+            },
+            {
+              id: 'deterministic',
+              title: `Taxa determinística (L0 + L1): ${s.deterministicRatio}%`,
+              subtitle: `L2 modo sombra: ${s.l2ShadowMode ? 'ativo' : 'desligado'} · L3 habilitada: ${s.l3Enabled ? 'sim' : 'não'}`,
+              badge: `${s.totalDecisions} dec.`,
+            },
+            ...s.byLayer.map((row, idx) => ({
+              id: `layer-${idx}`,
+              title: `${row.layer} · ${row.model}`,
+              subtitle: `${row.decisionCount} decisões · ${row.inputTokens + row.outputTokens} tokens · ${row.avgLatencyMs}ms`,
+              badge: `$${Number(row.costUsd).toFixed(4)}`,
+            })),
+          ],
+        },
+      },
+      updatedContext,
+      spokenText: text,
     };
   }
 

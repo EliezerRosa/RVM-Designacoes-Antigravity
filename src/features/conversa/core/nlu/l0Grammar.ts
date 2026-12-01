@@ -318,6 +318,13 @@ function extractPotentialPersonName(norm: string): string | undefined {
       'fila',
       'grupo',
       'grupos',
+      'ia',
+      'finops',
+      'mensagens',
+      'envios',
+      'estados',
+      'territorio',
+      'territorios',
       'ui',
       'uis',
     ];
@@ -599,6 +606,17 @@ export function parseL0Grammar(rawText: string): L0ParseResult {
   }
   if (/\b(territorios?\s+(?:disponiveis|livres)|quais\s+territorios|ver\s+territorios)\b/.test(norm)) {
     return { intentId: 'territory-list-available', slots, confidence: 0.96, resolvedBy: 'l0-grammar', rawText };
+  }
+
+  // 1h. Ciclo de Vida M3 (7 Estados) & Mensageria / FinOps IA M5 (Onda 4 — Portão DAV)
+  if (/\b(finops\s+(?:de\s+)?ia|custo\s+(?:de\s+)?ia|orcamento\s+(?:de\s+)?ia|kill\s*-?\s*switch\s+(?:de\s+)?ia|gasto\s+(?:de\s+)?ia)\b/.test(norm)) {
+    return { intentId: 'ai-finops-summary', slots, confidence: 0.97, resolvedBy: 'l0-grammar', rawText };
+  }
+  if (/\b(timeline\s+(?:de\s+)?mensagens|historico\s+de\s+(?:mensagens|envios)|minhas?\s+mensagens\s+recentes|mensagens\s+unificadas)\b/.test(norm)) {
+    return { intentId: 'messaging-timeline', slots, confidence: 0.96, resolvedBy: 'l0-grammar', rawText };
+  }
+  if (/\b(quadro\s+(?:de\s+|dos\s+)?7\s+estados|7\s+estados\s+das?\s+designac|estados?\s+derivados?|conflitos?\s+e\s+estados?\s+da\s+semana)\b/.test(norm)) {
+    return { intentId: 'assignment-week-board', slots, confidence: 0.96, resolvedBy: 'l0-grammar', rawText };
   }
 
   // 2. Confirmar / Recusar própria designação (antes de Ausência para frases específicas de parte/designação)
