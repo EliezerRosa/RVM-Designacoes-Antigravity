@@ -6,7 +6,7 @@ const supabaseUrl = process.env.VITE_SUPABASE_URL!;
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
 const supabase = createClient(supabaseUrl, supabaseKey);
 
-const TEST_PHONE = '5500900000000';
+const TEST_PHONE = process.env.TEST_PHONE || '5500900000000';
 
 async function run() {
     console.log('🔄 Iniciando script de testes do Z-API...');

@@ -11,7 +11,7 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
 
 const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY || '';
 const TARGET_MODEL = process.env.SELECTED_MODEL || 'anthropic/claude-sonnet-5.5';
-const ADMIN_PHONE = process.env.ADMIN_PHONE || '5500900000000'; // Defaulting to Eliezer Rosa's phone
+const ADMIN_PHONE = process.env.ADMIN_PHONE || ''; // Defaulting to Eliezer Rosa's phone
 
 async function runS38Sync() {
     console.log('[S38-Sync] Iniciando robô de sincronização S-38...');

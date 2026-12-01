@@ -4,11 +4,22 @@ import puppeteer from 'puppeteer';
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL;
 const SUPABASE_KEY = process.env.VITE_SUPABASE_SERVICE_ROLE_KEY;
 const APP_URL = process.env.APP_BASE_URL || 'https://rvm-designacoes-antigravity.vercel.app';
-const BOT_TOKEN = process.env.BOT_TOKEN || process.env.VITE_BOT_TOKEN || 'REDACTED_ROTATED_TOKEN';
+const PRINT_SECRET = process.env.VITE_PRINT_SECRET || process.env.BOT_TOKEN || process.env.VITE_BOT_TOKEN;
 
 if (!SUPABASE_URL || !SUPABASE_KEY) {
   console.error("Variáveis VITE_SUPABASE_URL e VITE_SUPABASE_SERVICE_ROLE_KEY são obrigatórias.");
   process.exit(1);
+}
+
+if (!PRINT_SECRET) {
+  console.error("Variável VITE_PRINT_SECRET é obrigatória (fallback literal removido por segurança).");
+  process.exit(1);
+}
+
+function maskPhone(phone: string): string {
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length < 6) return '***';
+  return `${digits.slice(0, 4)}****${digits.slice(-2)}`;
 }
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
@@ -55,7 +66,7 @@ async function sendPdf(phone: string, pdfBuffer: Buffer, caption: string, versio
     });
 
     if (error) {
-      console.error(`Erro ao enviar para ${phone}:`, error);
+      console.error(`Erro ao enviar para ${maskPhone(phone)}:`, error);
       const { error: logErr } = await supabase.from('zapi_dispatch_log').insert({
           dispatch_type: 'STATUS_BOARD',
           recipient_phone: phone,
@@ -63,7 +74,7 @@ async function sendPdf(phone: string, pdfBuffer: Buffer, caption: string, versio
       });
       if (logErr) console.error(`Falha gravíssima ao logar erro no BD:`, logErr);
     } else {
-      console.log(`Enviado com sucesso para ${phone}:`, data);
+      console.log(`Enviado com sucesso para ${maskPhone(phone)} (messageId=${data?.messageId || 'n/a'}).`);
       const { error: logErr } = await supabase.from('zapi_dispatch_log').insert({
           dispatch_type: 'STATUS_BOARD',
           recipient_phone: phone,
@@ -73,7 +84,7 @@ async function sendPdf(phone: string, pdfBuffer: Buffer, caption: string, versio
       if (logErr) console.error(`Falha gravíssima ao logar SUCESSO no BD:`, logErr);
     }
   } catch (err: any) {
-    console.error(`Exceção ao enviar para ${phone}:`, err);
+    console.error(`Exceção ao enviar para ${maskPhone(phone)}:`, err);
     const { error: logErr } = await supabase.from('zapi_dispatch_log').insert({
         dispatch_type: 'STATUS_BOARD',
         recipient_phone: phone,
@@ -283,8 +294,8 @@ async function main() {
   const page = await browser.newPage();
   page.on('console', msg => console.log('PAGE LOG:', msg.text()));
   
-  const targetUrl = `${APP_URL}/?portal=status-pdf-print&weekId=${combinedWeeks}&token=${BOT_TOKEN}`;
-  console.log(`URL do PDF: ${targetUrl}`);
+  const targetUrl = `${APP_URL}/?portal=status-pdf-print&weekId=${combinedWeeks}&token=${encodeURIComponent(PRINT_SECRET)}`;
+  console.log(`URL do PDF: ${APP_URL}/?portal=status-pdf-print&weekId=${combinedWeeks}&token=[REDACTED]`);
   await page.goto(targetUrl, { waitUntil: 'networkidle0', timeout: 30000 });
   
   try {

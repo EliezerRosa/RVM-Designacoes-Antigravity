@@ -11,7 +11,7 @@ const supabaseUrl = process.env.VITE_SUPABASE_URL || 'https://pevstuyzlewvjidjkm
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SUPABASE_ANON_KEY!;
 const supabase = createClient(supabaseUrl, supabaseKey);
 
-const TEST_PHONE = '5500900000000'; // Telefone de teste
+const TEST_PHONE = process.env.TEST_PHONE || '5500900000000'; // Telefone de teste
 
 async function runE2ETests() {
     console.log('════════════════════════════════════════════════════════════════════');

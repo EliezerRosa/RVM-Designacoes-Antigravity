@@ -25,7 +25,7 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
 const PART_ID     = '1f94dedf-4be6-4b3f-8c4e-dd3f88f1bdae';
 const PUB_ID      = '3';
 const PUB_NAME    = 'Eliezer Rosa';
-const PUB_PHONE   = '00900000000';
+const PUB_PHONE   = process.env.TEST_PHONE || '5500900000000';
 const PUB_PHONE_2 = '27981470002';
 const WEEK_ID     = '2026-10-12';
 

@@ -12,7 +12,7 @@ const supabaseUrl = process.env.VITE_SUPABASE_URL || 'https://pevstuyzlewvjidjkm
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SUPABASE_ANON_KEY!;
 const supabase = createClient(supabaseUrl, supabaseKey);
 
-const TEST_PHONE = '5500900000000'; // Eliezer Rosa
+const TEST_PHONE = process.env.TEST_PHONE || '5500900000000'; // Eliezer Rosa
 
 async function sendTestMessage() {
     console.log('================================================================');
@@ -102,7 +102,7 @@ async function sendTestMessage() {
 
     // 5. Enviar via Edge Function send-whatsapp usando o bot token
     console.log(`📤 Disparando via Z-API para ${TEST_PHONE}...`);
-    const botToken = 'REDACTED_ROTATED_TOKEN';
+    const botToken = process.env.BOT_TOKEN || '';
     const res = await fetch(`${supabaseUrl}/functions/v1/send-whatsapp`, {
         method: 'POST',
         headers: {

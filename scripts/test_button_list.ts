@@ -10,7 +10,7 @@ const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SU
 const supabase = createClient(supabaseUrl, supabaseKey);
 
 const TEST_PHONE = '552792035302'; // Número fornecido para teste real
-const BOT_TOKEN = 'REDACTED_ROTATED_TOKEN';
+const BOT_TOKEN = process.env.BOT_TOKEN || '';
 
 async function runButtonListTest() {
   console.log('================================================================');

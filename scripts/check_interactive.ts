@@ -20,7 +20,7 @@ async function checkLiveResults() {
     const { data: interactions } = await supabase
         .from('zapi_smart_interactions')
         .select('*')
-        .eq('phone', '5500900000000')
+        .eq('phone', process.env.TEST_PHONE || '5500900000000')
         .order('created_at', { ascending: false })
         .limit(1);
     

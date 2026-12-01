@@ -50,8 +50,11 @@ function resolveRvmLeadershipRecipients(publishers: Publisher[]): LeadershipReci
         addRecipient(ajd.name, ajd.phone || ajd.contact_phone, 'Ajudante SRVM');
     }
 
-    // 3. Admin técnico do sistema (Eliezer Rosa)
-    addRecipient('Eliezer Rosa', '00900000000', 'Admin de Sistema');
+    // 3. Admin técnico do sistema (resolvido dinamicamente via cadastro ou variável de ambiente — sem telefone literal no código público)
+    const adminEnvPhone = (import.meta.env as Record<string, string | undefined>).VITE_ADMIN_ALERT_PHONE;
+    if (adminEnvPhone) {
+        addRecipient('Admin de Sistema', adminEnvPhone, 'Admin de Sistema');
+    }
 
     return recipients;
 }

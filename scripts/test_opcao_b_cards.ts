@@ -9,9 +9,9 @@ const supabaseUrl = process.env.VITE_SUPABASE_URL || 'https://pevstuyzlewvjidjkm
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SUPABASE_ANON_KEY!;
 const supabase = createClient(supabaseUrl, supabaseKey);
 
-const TEST_PHONE = '5500900000000'; // Celular real para receber o teste (Eliezer Rosa)
+const TEST_PHONE = process.env.TEST_PHONE || '5500900000000'; // Celular real para receber o teste (Eliezer Rosa)
 const BASE_URL = 'https://rvm-designacoes-antigravity.vercel.app';
-const BOT_TOKEN = 'REDACTED_ROTATED_TOKEN';
+const BOT_TOKEN = process.env.BOT_TOKEN || '';
 
 async function fetchAsBase64(url: string): Promise<string> {
   const res = await fetch(url);

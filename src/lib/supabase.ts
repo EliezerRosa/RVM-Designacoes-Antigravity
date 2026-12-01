@@ -67,7 +67,7 @@ if (typeof window !== 'undefined' && window.location && window.location.hash && 
 const getInitialBotToken = (): string | null => {
     if (typeof window === 'undefined') {
         const procEnv = typeof process !== 'undefined' ? process.env : undefined;
-        return procEnv?.BOT_TOKEN || procEnv?.VITE_BOT_TOKEN || 'REDACTED_ROTATED_TOKEN';
+        return procEnv?.BOT_TOKEN || procEnv?.VITE_BOT_TOKEN || null;
     }
     try {
         const searchParams = new URLSearchParams(window.location.search);

@@ -35,7 +35,7 @@ async function run() {
     const { data: pubs } = await supabase.from('publishers').select('id, data');
     const testPubs = pubs?.filter(p => p.data?.name?.includes('Teste')) || [];
     
-    const targetPhone = '5500900000000';
+    const targetPhone = process.env.TEST_PHONE || '5500900000000';
     for (const p of testPubs) {
         const newData = { ...p.data, phone: targetPhone, contact_phone: targetPhone };
         await supabase.from('publishers').update({ data: newData }).eq('id', p.id);

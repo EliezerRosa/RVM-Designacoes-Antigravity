@@ -14,7 +14,7 @@ const supabaseUrl = process.env.VITE_SUPABASE_URL || 'https://pevstuyzlewvjidjkm
 const supabaseKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SUPABASE_ANON_KEY!).trim();
 const supabase = createClient(supabaseUrl, supabaseKey);
 
-const TEST_PHONE = '5500900000000'; // Telefone real de Eliezer Rosa
+const TEST_PHONE = process.env.TEST_PHONE || '5500900000000'; // Telefone real de Eliezer Rosa
 
 async function runEndToEndTest() {
   console.log('================================================================');
