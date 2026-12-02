@@ -44,6 +44,7 @@ const S38ProfilesTab = lazy(() => import('./components/S38ProfilesTab').then(m =
 import { publisherMutationService } from './services/publisherMutationService'
 import { workbookService } from './services/workbookService'
 import { PublisherStatusForm } from './components/PublisherStatusForm'
+import { CrossUiSwitcher } from './components/ui/CrossUiSwitcher'
 import { PublisherAvailabilityPortal } from './components/PublisherAvailabilityPortal'
 import { findPublisherImpediments, type ImpedimentEntry } from './services/publisherImpedimentService'
 import { reflectPublisherImpediments } from './services/publisherPrivilegeReflectionService'
@@ -624,6 +625,12 @@ function AuthenticatedApp({ onSignOut, userEmail, isFocusMode, focusPartId }: { 
           ) : null}
         </nav>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginLeft: 'auto', flexShrink: 0 }}>
+          <CrossUiSwitcher
+            capabilities={permissions.getCapabilities()}
+            isAdmin={permissions.isFullAdmin()}
+            currentShell="classic_rvm"
+            variant="dark"
+          />
           <span style={{ color: '#94a3b8', fontSize: '0.75rem' }} title={userEmail}>
             👤 {userEmail.split('@')[0]}
           </span>

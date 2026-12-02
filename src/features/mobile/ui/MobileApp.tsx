@@ -199,6 +199,12 @@ export function MobileApp() {
     }
     if (shortcut === 'classic_rvm') {
       window.location.href = resolveAppUrl('index.html');
+      return;
+    }
+    if (shortcut === 'desktop_suite') {
+      const desktopUrl =
+        import.meta.env.VITE_DESKTOP_UI_URL || 'https://rvm-desktop-ui.vercel.app';
+      window.location.href = desktopUrl;
     }
   }, []);
 

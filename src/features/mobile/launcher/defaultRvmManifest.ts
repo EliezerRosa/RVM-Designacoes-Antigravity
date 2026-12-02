@@ -321,6 +321,14 @@ export const RVM_DEFAULT_APPS: LauncherAppDef[] = [
     description: 'Abrir o Console Original RVM (UI 1)',
     icon: { symbol: 'RVM', bg: '#1e3a8a' },
   },
+  {
+    id: 'open-desktop-ui',
+    name: 'Desktop UI 4',
+    shortcut: 'desktop_suite',
+    requiredShell: 'desktop_suite',
+    description: 'Abrir o Console Desktop Modular (UI 4)',
+    icon: { symbol: '🖥', bg: '#2563eb' },
+  },
 ];
 
 export function createDefaultRvmLauncherConfig(): LauncherConfig {
@@ -387,7 +395,7 @@ export function createDefaultRvmLauncherConfig(): LauncherConfig {
             name: 'Governança',
             x: 4,
             y: 0,
-            apps: ['gov-list-ui', 'gov-set-ui', 'gov-finops', 'gov-budget', 'gov-json', 'open-classic-rvm'],
+            apps: ['gov-list-ui', 'gov-set-ui', 'gov-finops', 'gov-budget', 'gov-json', 'open-classic-rvm', 'open-desktop-ui'],
           },
           {
             type: 'folder',

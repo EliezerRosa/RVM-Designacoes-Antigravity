@@ -26,6 +26,7 @@ import { OrphanAuditPanel } from '../components/admin/OrphanAuditPanel';
 import { MyAssignmentsPortalManager } from '../components/admin/MyAssignmentsPortalManager';
 import { ZApiConfigPanel } from '../components/admin/ZApiConfigPanel';
 import { CommunicationLogPanel } from '../components/admin/CommunicationLogPanel';
+import { UiAccessManager } from '../components/admin/UiAccessManager';
 import { useAuth } from '../context/AuthContext';
 
 interface SystemLog {
@@ -36,13 +37,14 @@ interface SystemLog {
     created_at: string;
 }
 
-type AdminSubTab = 'overview' | 'diagnostics' | 'auth' | 'permissions' | 'engine' | 'links' | 'availability' | 'orphans' | 'my-assignments-portal' | 'zapi' | 'comms-log';
+type AdminSubTab = 'overview' | 'diagnostics' | 'auth' | 'permissions' | 'ui-access' | 'engine' | 'links' | 'availability' | 'orphans' | 'my-assignments-portal' | 'zapi' | 'comms-log';
 
 const ADMIN_SUB_TABS: Array<{ id: AdminSubTab; label: string; eyebrow: string }> = [
     { id: 'overview', label: 'Visão Geral', eyebrow: 'Core' },
     { id: 'diagnostics', label: 'Diagnóstico', eyebrow: 'IA' },
     { id: 'auth', label: 'Autenticação', eyebrow: 'Segurança' },
     { id: 'permissions', label: 'Permissões', eyebrow: 'Controle' },
+    { id: 'ui-access', label: 'Acesso 4 UIs', eyebrow: 'V-7' },
     { id: 'engine', label: 'Motor de Rotação', eyebrow: 'Regras' },
     { id: 'links', label: 'Links de Form', eyebrow: 'Publicadores' },
     { id: 'availability', label: 'Disponibilidade', eyebrow: 'Links' },
@@ -468,6 +470,15 @@ export function AdminDashboard() {
                                     <div style={{ padding: '16px' }}>
                                         <PermissionManager />
                                     </div>
+                                </div>
+                            </section>
+
+                            <section className="admin-carousel-panel" role="tabpanel" aria-label="Acesso 4 UIs">
+                                <div className="table-card admin-panel-card">
+                                    <div className="table-header">
+                                        <h3>🌐 Governança de Entrada nas 4 UIs (V-6 / V-7)</h3>
+                                    </div>
+                                    <UiAccessManager />
                                 </div>
                             </section>
 

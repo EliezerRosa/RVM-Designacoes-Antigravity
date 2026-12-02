@@ -13,6 +13,7 @@ import { actionPort } from '../ports/actionPort';
 import { voicePort } from '../ports/voicePort';
 import type { DisambiguationCandidate } from '../core/entityResolver';
 import { ConversaShell } from './ConversaShell';
+import { CrossUiSwitcher } from '../../../components/ui/CrossUiSwitcher';
 
 const BRIEFING_DEBOUNCE_MS = 15 * 60 * 1000; // 15 minutos
 
@@ -458,6 +459,14 @@ export const ConversaApp: React.FC = () => {
       voiceActive={contextState.voiceActive}
       userLabel={userDisplayName}
       selfPublisherId={selfPublisherId}
+      uiSwitcherNode={
+        <CrossUiSwitcher
+          capabilities={gate.getCapabilities()}
+          isAdmin={gate.isFullAdmin()}
+          currentShell="conversa"
+          variant="light"
+        />
+      }
       onCloseBriefing={() => setIsBriefingOpen(false)}
       onOpenBriefing={() => setIsBriefingOpen(true)}
       onSendMessage={handleSendMessage}

@@ -17,6 +17,7 @@ interface ConversaShellProps {
   voiceActive?: boolean;
   userLabel?: string;
   selfPublisherId?: string | null;
+  uiSwitcherNode?: React.ReactNode;
   onCloseBriefing: () => void;
   onOpenBriefing: () => void;
   onSendMessage: (text: string) => void;
@@ -39,6 +40,7 @@ export const ConversaShell: React.FC<ConversaShellProps> = ({
   voiceActive = true,
   userLabel,
   selfPublisherId,
+  uiSwitcherNode,
   onCloseBriefing,
   onOpenBriefing,
   onSendMessage,
@@ -67,6 +69,7 @@ export const ConversaShell: React.FC<ConversaShellProps> = ({
           <span className="cv-brand-badge">IA</span>
         </div>
         <div className="cv-header-actions">
+          {uiSwitcherNode}
           {userLabel && (
             <span className="cv-user-chip" title={userLabel}>
               {userLabel}

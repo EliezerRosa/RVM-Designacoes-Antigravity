@@ -21,7 +21,7 @@ const VALID_WALLPAPERS = new Set<LauncherConfig['wallpaper']>([
   'gradient:dusk',
   'gradient:ocean',
 ]);
-const VALID_SHORTCUTS = new Set<LauncherShortcutTarget>(['conversa', 'classic_rvm', 'json-editor']);
+const VALID_SHORTCUTS = new Set<LauncherShortcutTarget>(['conversa', 'classic_rvm', 'desktop_suite', 'json-editor']);
 const VALID_SHELLS = new Set<UiShellKey>(['classic_rvm', 'conversa', 'mobile', 'desktop_suite']);
 
 function isObject(v: unknown): v is Record<string, unknown> {

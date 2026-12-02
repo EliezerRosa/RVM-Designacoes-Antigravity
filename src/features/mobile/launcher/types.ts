@@ -13,7 +13,7 @@ export interface LauncherIconSpec {
   readonly fg?: string;
 }
 
-export type LauncherShortcutTarget = 'conversa' | 'classic_rvm' | 'json-editor';
+export type LauncherShortcutTarget = 'conversa' | 'classic_rvm' | 'desktop_suite' | 'json-editor';
 
 export interface LauncherAppDef {
   readonly id: string;
