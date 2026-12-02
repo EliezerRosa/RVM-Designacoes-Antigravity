@@ -1,11 +1,13 @@
 import { createClient } from '@supabase/supabase-js';
-import * as Sentry from '@sentry/node';
 import { zapiOrchestrator } from '../src/services/zapiOrchestrator';
+import {
+  captureBotException,
+  flushBotSentry,
+  initBotSentry,
+  maskPhone,
+} from './lib/sentryNode.mjs';
 
-Sentry.init({
-  dsn: "https://741525a522be9026c6301d772ee77f35@o4512163872505856.ingest.de.sentry.io/4512163900686416",
-  tracesSampleRate: 1.0,
-});
+initBotSentry('whatsapp-queue-consumer');
 
 const supabaseUrl = process.env.VITE_SUPABASE_URL || '';
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
@@ -35,7 +37,7 @@ async function sendWhatsApp(phone: string, message: string, options?: any) {
   });
   if (!res.ok) {
     const errorText = await res.text();
-    console.error(`Erro na API de envio Z-API para ${phone}: ${errorText}`);
+    console.error(`Erro na API de envio Z-API para ${maskPhone(phone)}: ${errorText}`);
     return { success: false, errorText };
   }
   const data = await res.json();
@@ -124,7 +126,8 @@ async function main() {
             await sleep(2000); // Respiro orgânico de 2s antes do resumo
             await zapiOrchestrator.dispatchUpcomingAssignmentsSummary(targetPublisherId, phone);
           } catch (sumErr) {
-            console.warn(`[whatsapp-queue-consumer] Falha ao enviar resumo desacoplado para ${phone}:`, sumErr);
+            console.warn(`[whatsapp-queue-consumer] Falha ao enviar resumo desacoplado para ${maskPhone(phone)}:`, sumErr);
+            captureBotException(sumErr, { stage: 'upcoming-summary', itemId: item.id });
           }
         }
       }
@@ -154,7 +157,7 @@ async function main() {
 
     } catch (err: any) {
       console.error(`Exceção ao processar o item [${item.id}]:`, err);
-      Sentry.captureException(err);
+      captureBotException(err, { itemId: item.id, itemType: item.type });
       await supabase
         .from('whatsapp_queue')
         .update({ 
@@ -169,4 +172,13 @@ async function main() {
   console.log(`Consumo finalizado. Total de itens processados com sucesso: ${processedCount}`);
 }
 
-main().catch(console.error);
+main()
+  .catch(async (err) => {
+    console.error('Erro fatal no consumidor da fila WhatsApp:', err);
+    captureBotException(err, { stage: 'fatal' });
+    await flushBotSentry();
+    process.exit(1);
+  })
+  .finally(async () => {
+    await flushBotSentry();
+  });

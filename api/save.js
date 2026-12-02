@@ -1,5 +1,8 @@
 // Vercel Serverless Function (Node.js runtime, not Edge)
 // Path: /api/save
+import { captureBotException, flushBotSentry, initBotSentry } from '../scripts/lib/sentryNode.mjs';
+
+initBotSentry('vercel-api-save');
 
 export default async function handler(req, res) {
     // Set CORS headers
@@ -59,6 +62,8 @@ export default async function handler(req, res) {
             return res.status(githubResponse.status).json({ error: `GitHub API error: ${errorText}` });
         }
     } catch (e) {
+        captureBotException(e, { route: '/api/save' });
+        await flushBotSentry(1500);
         return res.status(500).json({ error: e.message });
     }
 }

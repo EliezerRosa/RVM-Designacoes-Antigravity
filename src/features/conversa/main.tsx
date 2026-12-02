@@ -7,6 +7,9 @@ import { ErrorBoundary } from '../../components/ErrorBoundary';
 import { AuthProvider } from '../../context/AuthContext';
 import { ConversaAuthGate } from './ui/ConversaAuthGate';
 import { ConversaApp } from './ui/ConversaApp';
+import { initBrowserObservability } from '../../observability';
+
+initBrowserObservability('ui2-conversa');
 
 try {
   pdfjsLib.GlobalWorkerOptions.workerSrc = resolveAppUrl('pdf.worker.min.mjs');
@@ -16,7 +19,7 @@ try {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <ErrorBoundary>
+    <ErrorBoundary surface="ui2-conversa">
       <AuthProvider>
         <ConversaAuthGate>
           <ConversaApp />

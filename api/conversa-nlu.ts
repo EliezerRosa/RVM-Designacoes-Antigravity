@@ -6,6 +6,8 @@
  * Garante payload JSON estrito ou fallback gracioso para 'fallback.unknown'.
  */
 
+import { reportApiException } from './_sentryEdge';
+
 export const config = {
   runtime: 'edge',
 };
@@ -211,6 +213,7 @@ Responda SOMENTE um objeto JSON com formato:
     );
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Unknown error';
+    await reportApiException('/api/conversa-nlu', err, { stage: 'nlu-classify' });
     return new Response(
       JSON.stringify({
         intentId: 'fallback.unknown',

@@ -9,6 +9,8 @@
  *    provider/modelo em caso de 429, 5xx ou timeout.
  */
 
+import { reportApiException } from './_sentryEdge';
+
 export const config = {
     runtime: 'edge',
 };
@@ -594,6 +596,12 @@ export default async function handler(request: Request) {
             friendly = `⚠️ Erro técnico em todos os providers. Detalhes: ${errorTrace.join(' | ')}`;
         }
 
+        await reportApiException('/api/chat', new Error(`All AI providers failed (${finalStatus})`), {
+            thinkingLevel,
+            finalStatus,
+            providerCount: errorTrace.length,
+        });
+
         return new Response(JSON.stringify({
             error: { message: friendly, trace: errorTrace }
         }), {
@@ -603,6 +611,7 @@ export default async function handler(request: Request) {
 
     } catch (error) {
         console.error('Error in chat proxy:', error);
+        await reportApiException('/api/chat', error, { stage: 'unhandled' });
         return new Response(JSON.stringify({ error: 'Internal Server Error' }), {
             status: 500,
             headers: { 'Content-Type': 'application/json' }, // Fallback sem cors se crashar antes

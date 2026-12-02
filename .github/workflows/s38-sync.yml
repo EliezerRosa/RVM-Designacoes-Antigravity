@@ -38,5 +38,6 @@ jobs:
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           ADMIN_PHONE: ${{ secrets.ADMIN_PHONE }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
           SELECTED_MODEL: ${{ github.event.inputs.model || github.event.client_payload.model || 'anthropic/claude-sonnet-5.5' }}
         run: npm run s38-sync

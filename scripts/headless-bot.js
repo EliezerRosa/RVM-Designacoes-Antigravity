@@ -1,4 +1,11 @@
 import puppeteer from 'puppeteer';
+import {
+  captureBotException,
+  flushBotSentry,
+  initBotSentry,
+} from './lib/sentryNode.mjs';
+
+initBotSentry('headless-bot');
 
 (async () => {
   let targetUrl = process.env.WORKER_URL;
@@ -26,7 +33,7 @@ import puppeteer from 'puppeteer';
     url = `${cleanBase}/?portal=automation-worker&token=${envToken}`;
   }
 
-  const maskedUrl = url.replace(/(token=)([^&]+)/, (_, p1, p2) => `${p1}${p2.substring(0, 8)}...`);
+  const maskedUrl = url.replace(/(token=)([^&]+)/, '$1[REDACTED]');
   console.log(`[Bot] Target URL: ${maskedUrl}`);
   const browser = await puppeteer.launch({
     headless: 'new',
@@ -44,6 +51,7 @@ import puppeteer from 'puppeteer';
 
   page.on('pageerror', err => {
     console.error('[Browser PageError]', err);
+    captureBotException(err, { stage: 'browser-pageerror' });
   });
 
   try {
@@ -61,8 +69,11 @@ import puppeteer from 'puppeteer';
 
   } catch (err) {
     console.error('[Bot] Error during execution:', err);
+    captureBotException(err, { stage: 'execution' });
+    await flushBotSentry();
     process.exit(1);
   } finally {
     await browser.close();
+    await flushBotSentry();
   }
 })();

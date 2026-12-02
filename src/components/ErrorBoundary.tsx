@@ -1,7 +1,8 @@
 import React from 'react';
+import { captureUiException } from '../observability';
 
-export class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { hasError: boolean; error: Error | null }> {
-    constructor(props: { children: React.ReactNode }) {
+export class ErrorBoundary extends React.Component<{ children: React.ReactNode; surface?: string }, { hasError: boolean; error: Error | null }> {
+    constructor(props: { children: React.ReactNode; surface?: string }) {
         super(props);
         this.state = { hasError: false, error: null };
     }
@@ -12,6 +13,10 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
 
     componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
         console.error("ErrorBoundary caught an error", error, errorInfo);
+        captureUiException(error, {
+            surface: this.props.surface || 'unknown',
+            componentStack: errorInfo?.componentStack?.slice(0, 1000),
+        });
     }
 
     render() {

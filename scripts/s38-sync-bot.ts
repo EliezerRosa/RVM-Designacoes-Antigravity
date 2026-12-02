@@ -2,8 +2,14 @@ import puppeteer from 'puppeteer';
 import * as dotenv from 'dotenv';
 import { createClient } from '@supabase/supabase-js';
 import { zapiOrchestrator } from '../src/services/zapiOrchestrator';
+import {
+  captureBotException,
+  flushBotSentry,
+  initBotSentry,
+} from './lib/sentryNode.mjs';
 
 dotenv.config();
+initBotSentry('s38-sync-bot');
 
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL || '';
 const SUPABASE_KEY = process.env.VITE_SUPABASE_ANON_KEY || '';
@@ -122,9 +128,11 @@ Regras:
         const msgSuccess = `🤖 *RVM - Sincronização S-38 (JW.org)*\n\nA varredura mensal oficial foi concluída com sucesso.\n\n📄 *Perfis Processados*: ${extractedProfiles.length}\n🔄 *Inseridos/Atualizados*: ${insertedCount}\n🛑 *Estágio*: \`Rascunho IA\`\n\nAcesse a aba S-38 no painel como Admin para validar as regras.`;
         await zapiOrchestrator.sendTextDirect(ADMIN_PHONE, msgSuccess);
         console.log('[S38-Sync] Processo concluído com sucesso e Admin notificado.');
+        await flushBotSentry();
 
     } catch (error: any) {
         console.error('[S38-Sync] ERRO CRÍTICO:', error.message);
+        captureBotException(error, { stage: 's38-sync', model: TARGET_MODEL });
         // Notificar Admin (Falha)
         try {
             const msgError = `⚠️ *Alerta RVM S-38: Falha na Sincronização*\n\nO bot não conseguiu processar as instruções do WOL.\n\n*Motivo*: ${error.message}`;
@@ -132,7 +140,9 @@ Regras:
             console.log('[S38-Sync] Alerta de falha enviado ao Admin via Z-API.');
         } catch (zapiErr) {
             console.error('[S38-Sync] Falha catastrófica ao tentar enviar alerta Z-API:', zapiErr);
+            captureBotException(zapiErr, { stage: 's38-sync-alert-fallback' });
         }
+        await flushBotSentry();
         process.exit(1);
     }
 }

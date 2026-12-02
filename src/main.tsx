@@ -7,6 +7,9 @@ import { ErrorBoundary } from './components/ErrorBoundary'
 import { AuthProvider } from './context/AuthContext'
 import * as pdfjsLib from 'pdfjs-dist';
 import { resolveAppUrl } from './utils/appUrl';
+import { initBrowserObservability } from './observability';
+
+initBrowserObservability('ui1-classic');
 
 // Configuração Global do Worker PDF (Antes de qualquer renderização)
 // Garante que o worker local seja usado em vez do CDN instável
@@ -26,7 +29,7 @@ console.log('[App] Initializing... Build Time: ' + new Date().toISOString());
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <ErrorBoundary>
+    <ErrorBoundary surface="ui1-classic">
       <AuthProvider>
         <App />
       </AuthProvider>

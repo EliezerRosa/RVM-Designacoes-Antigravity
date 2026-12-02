@@ -32,6 +32,7 @@
   },
   "homepage": "https://EliezerRosa.github.io/RVM-Designacoes-Antigravity",
   "dependencies": {
+    "@sentry/browser": "^11.22.0",
     "@sentry/node": "^11.0.0",
     "@simplewebauthn/browser": "^13.3.0",
     "@simplewebauthn/server": "^13.3.2",

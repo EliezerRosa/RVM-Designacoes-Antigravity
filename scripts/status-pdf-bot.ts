@@ -1,5 +1,13 @@
 import { createClient } from '@supabase/supabase-js';
 import puppeteer from 'puppeteer';
+import {
+  captureBotException,
+  flushBotSentry,
+  initBotSentry,
+  maskPhone,
+} from './lib/sentryNode.mjs';
+
+initBotSentry('status-pdf-bot');
 
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL;
 const SUPABASE_KEY = process.env.VITE_SUPABASE_SERVICE_ROLE_KEY;
@@ -14,12 +22,6 @@ if (!SUPABASE_URL || !SUPABASE_KEY) {
 if (!PRINT_SECRET) {
   console.error("Variável VITE_PRINT_SECRET é obrigatória (fallback literal removido por segurança).");
   process.exit(1);
-}
-
-function maskPhone(phone: string): string {
-  const digits = phone.replace(/\D/g, '');
-  if (digits.length < 6) return '***';
-  return `${digits.slice(0, 4)}****${digits.slice(-2)}`;
 }
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
@@ -85,6 +87,7 @@ async function sendPdf(phone: string, pdfBuffer: Buffer, caption: string, versio
     }
   } catch (err: any) {
     console.error(`Exceção ao enviar para ${maskPhone(phone)}:`, err);
+    captureBotException(err, { stage: 'sendPdf', versionTag });
     const { error: logErr } = await supabase.from('zapi_dispatch_log').insert({
         dispatch_type: 'STATUS_BOARD',
         recipient_phone: phone,
@@ -204,7 +207,7 @@ async function main() {
     process.exit(1);
   }
 
-  console.log(`Destinatários encontrados: ${recipients.length} (${recipients.join(', ')})`);
+  console.log(`Destinatários encontrados: ${recipients.length} (${recipients.map(maskPhone).join(', ')})`);
 
   // Iniciar puppeteer
   const browser = await puppeteer.launch({
@@ -348,7 +351,13 @@ async function main() {
   }
 }
 
-main().catch(err => {
-  console.error("Erro fatal no bot:", err);
-  process.exit(1);
-});
+main()
+  .then(async () => {
+    await flushBotSentry();
+  })
+  .catch(async (err) => {
+    console.error("Erro fatal no bot:", err);
+    captureBotException(err, { stage: 'fatal' });
+    await flushBotSentry();
+    process.exit(1);
+  });

@@ -3,6 +3,8 @@
  * Evita CORS e retorna o HTML da reunião para parsing no client.
  */
 
+import { reportApiException } from './_sentryEdge';
+
 export const config = {
     runtime: 'edge',
 };
@@ -88,6 +90,7 @@ export default async function handler(request: Request) {
 
     } catch (err: unknown) {
         const message = err instanceof Error ? err.message : 'Erro desconhecido';
+        await reportApiException('/api/fetch-workbook', err, { stage: 'wol-fetch' });
         return new Response(
             JSON.stringify({ error: message }),
             { status: 500, headers: { 'Content-Type': 'application/json' } }

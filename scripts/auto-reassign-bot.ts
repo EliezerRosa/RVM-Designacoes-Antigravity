@@ -2,6 +2,13 @@ import './node-shims.cjs';
 import puppeteer from 'puppeteer';
 import { supabase } from '../src/lib/supabase';
 import { replacementOrchestratorService } from '../src/services/replacementOrchestratorService';
+import {
+  captureBotException,
+  flushBotSentry,
+  initBotSentry,
+} from './lib/sentryNode.mjs';
+
+initBotSentry('auto-reassign-bot');
 
 const partId = process.argv[2];
 if (!partId) {
@@ -100,7 +107,7 @@ async function run() {
             const page = await browser.newPage();
             // Assumindo que a porta de impressão unificada do S-140 será `portal=s140-print` no front-end
             const url = `${baseUrl}/?portal=s140-print&weekId=${weekId}&token=${printSecret}`;
-            console.log(`[AutoReassignBot] (s140Provider) Navegando para: ${url}`);
+            console.log(`[AutoReassignBot] (s140Provider) Navegando para: ${baseUrl}/?portal=s140-print&weekId=${weekId}&token=[REDACTED]`);
             
             await page.goto(url, { waitUntil: 'networkidle0', timeout: 30000 });
             await page.waitForSelector('#s140-unified-canvas', { timeout: 20000 });
@@ -114,6 +121,7 @@ async function run() {
             return imgSrc.split(',')[1];
         } catch (err) {
             console.error(`[AutoReassignBot] (s140Provider) Erro ao capturar S-140:`, err);
+            captureBotException(err, { stage: 's140Provider', weekId });
             return null;
         } finally {
             await browser.close();
@@ -132,14 +140,18 @@ async function run() {
     
     if (!result.success) {
         console.warn(`[AutoReassignBot] O Orquestrador reportou falha (e já acionou o fallback humano). Motivo: ${result.reason}`);
+        await flushBotSentry();
         process.exit(0);
     }
 
     console.log(`[AutoReassignBot] Processo finalizado com sucesso. Substituição orquestrada perfeitamente.`);
+    await flushBotSentry();
     process.exit(0); // Garante encerramento imediato!
 }
 
-run().catch(err => {
+run().catch(async (err) => {
     console.error("[AutoReassignBot] Falha fatal:", err);
+    captureBotException(err, { stage: 'fatal', partId });
+    await flushBotSentry();
     process.exit(1);
 });
