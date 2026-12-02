@@ -37,7 +37,7 @@ export async function runAssignmentGetWeekBoard(
     'assignment.getWeekBoard',
     params,
     actor,
-    async (payload) => getWeekAssignmentBoard(payload, deps),
+    async (payload) => ({ ok: true, data: await getWeekAssignmentBoard(payload, deps) }),
     options
   );
 }
@@ -52,7 +52,7 @@ export async function runAssignmentExplainPart(
     'assignment.explainPart',
     params,
     actor,
-    async (payload) => explainAssignmentPart(payload.partId, deps),
+    async (payload) => ({ ok: true, data: await explainAssignmentPart(payload.partId, deps) }),
     options
   );
 }
@@ -67,7 +67,7 @@ export async function runAssignmentRecordExplanation(
     'assignment.recordExplanation',
     input,
     actor,
-    async (payload) => recordAssignmentExplanation(payload, deps),
+    async (payload) => ({ ok: true, data: await recordAssignmentExplanation(payload, deps) }),
     options
   );
 }
@@ -82,7 +82,7 @@ export async function runMessagingListTemplates(
     'messaging.listTemplates',
     params,
     actor,
-    async (payload) => listMessageTemplates(payload.channel ?? null, deps),
+    async (payload) => ({ ok: true, data: await listMessageTemplates(payload.channel ?? null, deps) }),
     options
   );
 }
@@ -97,7 +97,7 @@ export async function runMessagingEnqueue(
     'messaging.enqueue',
     input,
     actor,
-    async (payload) => enqueueUnifiedMessage(payload, deps),
+    async (payload) => ({ ok: true, data: await enqueueUnifiedMessage(payload, deps) }),
     options
   );
 }
@@ -112,7 +112,7 @@ export async function runMessagingGetTimeline(
     'messaging.getTimeline',
     params,
     actor,
-    async (payload) => getUnifiedMessageTimeline(payload, deps),
+    async (payload) => ({ ok: true, data: await getUnifiedMessageTimeline(payload, deps) }),
     {
       ...options,
       target: options.target || { targetPublisherId: actor.actorPublisherId },
@@ -130,7 +130,7 @@ export async function runAiRecordDecision(
     'ai.recordDecision',
     input,
     actor,
-    async (payload) => recordAiDecision(payload, deps),
+    async (payload) => ({ ok: true, data: await recordAiDecision(payload, deps) }),
     {
       ...options,
       target: options.target || { targetPublisherId: actor.actorPublisherId },
@@ -148,7 +148,7 @@ export async function runAiGetFinOpsSummary(
     'ai.getFinOpsSummary',
     params,
     actor,
-    async (payload) => getAiFinOpsSummary(payload.monthYm ?? null, deps),
+    async (payload) => ({ ok: true, data: await getAiFinOpsSummary(payload.monthYm ?? null, deps) }),
     options
   );
 }
@@ -163,7 +163,7 @@ export async function runAiSetBudgetPolicy(
     'ai.setBudgetPolicy',
     input,
     actor,
-    async (payload) => setAiBudgetPolicy(payload, deps),
+    async (payload) => ({ ok: true, data: await setAiBudgetPolicy(payload, deps) }),
     options
   );
 }

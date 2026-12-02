@@ -130,3 +130,6 @@ scripts/_hg-legacy/
 # Artefatos locais do Graphify Knowledge Graph (gerados sob demanda via `graphify . --code-only`)
 graphify-out/
 
+# UI 4 — Console Desktop Modular (repositório Git PRIVADO próprio: EliezerRosa/rvm-desktop-ui, Invariante V-8)
+desktop-ui/
+

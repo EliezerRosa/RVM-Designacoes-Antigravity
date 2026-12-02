@@ -121,8 +121,9 @@ export const ATOMIC_ACTIONS: readonly AtomicActionSpec[] = [
         requiresConfirmation: true,
         rpcName: 'directory_set_publisher_capabilities',
         uiExposure: {
-            shells: ['classic_rvm', 'conversa'],
+            shells: ['classic_rvm', 'conversa', 'desktop_suite'],
             ui3MiniApp: 'governance_console',
+            ui4Module: 'governance',
         },
     },
 
@@ -140,8 +141,9 @@ export const ATOMIC_ACTIONS: readonly AtomicActionSpec[] = [
         requiresConfirmation: true,
         rpcName: 'governance_set_ui_access',
         uiExposure: {
-            shells: ['classic_rvm', 'conversa'],
+            shells: ['classic_rvm', 'conversa', 'desktop_suite'],
             ui3MiniApp: 'governance_console',
+            ui4Module: 'governance',
         },
     },
     {
@@ -155,8 +157,9 @@ export const ATOMIC_ACTIONS: readonly AtomicActionSpec[] = [
         requiresConfirmation: false,
         rpcName: 'governance_list_ui_access',
         uiExposure: {
-            shells: ['classic_rvm', 'conversa'],
+            shells: ['classic_rvm', 'conversa', 'desktop_suite'],
             ui3MiniApp: 'governance_console',
+            ui4Module: 'governance',
         },
     },
 
@@ -982,8 +985,9 @@ export const ATOMIC_ACTIONS: readonly AtomicActionSpec[] = [
         requiresConfirmation: false,
         rpcName: 'ai_get_finops_summary',
         uiExposure: {
-            shells: ['classic_rvm', 'conversa', 'mobile'],
+            shells: ['classic_rvm', 'conversa', 'mobile', 'desktop_suite'],
             ui3MiniApp: 'governance_console',
+            ui4Module: 'governance',
         },
     },
     {
@@ -997,8 +1001,9 @@ export const ATOMIC_ACTIONS: readonly AtomicActionSpec[] = [
         requiresConfirmation: true,
         rpcName: 'ai_set_budget_policy',
         uiExposure: {
-            shells: ['classic_rvm', 'conversa', 'mobile'],
+            shells: ['classic_rvm', 'conversa', 'mobile', 'desktop_suite'],
             ui3MiniApp: 'governance_console',
+            ui4Module: 'governance',
         },
     },
 ] as const;

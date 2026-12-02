@@ -8,6 +8,7 @@ import {
     getVisibleActionsForShell,
     getVisibleDesktopSuiteModules,
     getVisibleUiShells,
+    runAssignmentGetWeekBoard,
     runGovernanceSetUiAccess,
     type ActionActorContext,
 } from '../index';
@@ -200,5 +201,31 @@ describe('Onda 0 — Portão Único de Micro-Funções Atômicas DAV & Concessã
         );
         assert.equal(okRes.ok, true);
         assert.equal(capturedCap, 'governance.ui.desktop_suite');
+    });
+
+    it('runAssignmentGetWeekBoard encapsula retorno em { ok: true, data } para UI 2/3/4', async () => {
+        const admin = makeActor({ isAdmin: true });
+        const res = await runAssignmentGetWeekBoard(
+            { weekId: '2026-12-07' },
+            admin,
+            { shell: 'desktop_suite' },
+            {
+                getWeekBoard: async () => ({
+                    weekId: '2026-12-07',
+                    scope: 'congregation',
+                    total: 0,
+                    counts: {},
+                    rows: [],
+                }),
+                explainPart: async () => {
+                    throw new Error('not used');
+                },
+                recordExplanation: async () => {
+                    throw new Error('not used');
+                },
+            }
+        );
+        assert.equal(res.ok, true);
+        assert.equal(res.data?.weekId, '2026-12-07');
     });
 });

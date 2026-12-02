@@ -6,8 +6,8 @@ import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  // '*-sync/**': módulos locais não versionados (ignorados pelo git), com tsconfig próprio
-  globalIgnores(['dist', '*-sync/**']),
+  // '*-sync/**' e 'desktop-ui/**': repositórios locais privados isolados (ignorados pelo git), com tsconfig próprio
+  globalIgnores(['dist', '*-sync/**', 'desktop-ui/**']),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [
