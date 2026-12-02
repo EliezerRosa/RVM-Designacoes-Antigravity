@@ -1,6 +1,10 @@
 /**
  * Catálogo Fechado de Micro-Funções Atômicas — DAV (`src/core/actions/actionRegistry.ts`).
  *
+ * DAV = Deterministic Action Vocabulary (Vocabulário Determinístico de Ações, Paradigma IDD):
+ * catálogo fechado de verbos atômicos de código duro que atua como único portão determinístico
+ * do backend (Invariante V-7) sob RPCs transacionais `SECURITY DEFINER` e concessão em 2 níveis.
+ *
  * Fonte única da verdade que governa visibilidade e execução nas 4 UIs:
  * - UI 1 (`classic_rvm`)
  * - UI 2 (`conversa`)
