@@ -23,6 +23,7 @@ import {
   enqueueUnifiedMessage,
   getAiFinOpsSummary,
   getCongregationActivityLog,
+  getSyncGovernanceConfig,
   getUnifiedMessageTimeline,
   listAnnouncements,
   listCoAccessCodes,
@@ -30,7 +31,9 @@ import {
   recordAiDecision,
   revokeCoAccessCode,
   setAiBudgetPolicy,
+  setSyncGovernanceConfig,
   supabaseMessagingDataSource,
+  supabaseSyncGovernanceDataSource,
   supabaseTransversalDataSource,
   upsertAnnouncement,
   type ActivityLogCategory,
@@ -41,6 +44,8 @@ import {
   type MessagingDataSource,
   type RecordAiDecisionInput,
   type SetAiBudgetPolicyInput,
+  type SetSyncGovernanceConfigInput,
+  type SyncGovernanceDataSource,
   type TransversalDataSource,
 } from '../messaging';
 import { executeAtomicAction } from './actionDispatcher';
@@ -355,6 +360,40 @@ export async function runCoAccessRevokeCode(
     params,
     actor,
     async (payload) => ({ ok: true, data: await revokeCoAccessCode(payload, deps) }),
+    options
+  );
+}
+
+// ============================================================================
+// ONDA B0 — GOVERNANÇA DO SINCRONISMO BIDIRECIONAL & CONSOLE LOCAL (V-6)
+// ============================================================================
+
+export async function runGovernanceGetSyncConfig(
+  params: Record<string, never>,
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: SyncGovernanceDataSource = supabaseSyncGovernanceDataSource
+) {
+  return executeAtomicAction(
+    'governance.getSyncConfig',
+    params,
+    actor,
+    async () => ({ ok: true, data: await getSyncGovernanceConfig(deps) }),
+    options
+  );
+}
+
+export async function runGovernanceSetSyncConfig(
+  input: SetSyncGovernanceConfigInput,
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: SyncGovernanceDataSource = supabaseSyncGovernanceDataSource
+) {
+  return executeAtomicAction(
+    'governance.setSyncConfig',
+    input,
+    actor,
+    async (payload) => ({ ok: true, data: await setSyncGovernanceConfig(payload, deps) }),
     options
   );
 }

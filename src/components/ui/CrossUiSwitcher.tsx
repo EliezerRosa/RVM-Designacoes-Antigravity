@@ -5,13 +5,23 @@
  * (`governance.ui.*`) ou perfil de Administrador Técnico, sem acoplar UI 1, UI 2 ou UI 3.
  */
 
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import type { CanonicalCapabilityKey } from '../../contracts/canonicalPublisherContract';
 import {
   getAccessibleUiShells,
   type UiShellKey,
 } from '../../core/directory/capabilityResolver';
+import { getSyncGovernanceConfig } from '../../core/messaging';
 import { resolveAppUrl } from '../../utils/appUrl';
+
+export function canShowLocalSyncConsoleLink(
+  isAdmin: boolean,
+  capabilities: ReadonlySet<CanonicalCapabilityKey> | ReadonlyArray<CanonicalCapabilityKey>
+): boolean {
+  if (isAdmin) return true;
+  if (capabilities instanceof Set) return capabilities.has('governance.integrations');
+  return capabilities.includes('governance.integrations');
+}
 
 export interface CrossUiLinkItem {
   readonly shell: UiShellKey;
@@ -102,8 +112,37 @@ export const CrossUiSwitcher: React.FC<CrossUiSwitcherProps> = ({
     [capabilities, isAdmin, currentShell, desktopUrl]
   );
 
-  // Se o usuário só tem acesso à UI atual, não polui o cabeçalho
-  if (links.length <= 1) return null;
+  const showSyncConsole = useMemo(
+    () => canShowLocalSyncConsoleLink(isAdmin, capabilities),
+    [isAdmin, capabilities]
+  );
+
+  const [syncConsole, setSyncConsole] = useState<{ url: string; label: string }>({
+    url: 'http://localhost:4610',
+    label: 'Console Sync Local',
+  });
+
+  useEffect(() => {
+    if (!showSyncConsole) return;
+    let active = true;
+    getSyncGovernanceConfig()
+      .then((cfg) => {
+        if (!active) return;
+        setSyncConsole({
+          url: cfg.localConsoleUrl,
+          label: cfg.localConsoleLabel,
+        });
+      })
+      .catch(() => {
+        // fallback seguro local apenas para Admin Técnico
+      });
+    return () => {
+      active = false;
+    };
+  }, [showSyncConsole]);
+
+  // Se o usuário só tem acesso à UI atual e não é Admin Técnico, não polui o cabeçalho
+  if (links.length <= 1 && !showSyncConsole) return null;
 
   const isDark = variant === 'dark';
 
@@ -155,6 +194,26 @@ export const CrossUiSwitcher: React.FC<CrossUiSwitcherProps> = ({
             {item.shortLabel}
           </a>
         )
+      )}
+      {showSyncConsole && (
+        <a
+          href={syncConsole.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={`${syncConsole.label} (Somente Admin Técnico)`}
+          style={{
+            fontSize: '0.7rem',
+            fontWeight: 700,
+            padding: '3px 8px',
+            borderRadius: '999px',
+            border: isDark ? '1px solid rgba(56,189,248,0.45)' : '1px solid #0284c7',
+            color: isDark ? '#7dd3fc' : '#0369a1',
+            textDecoration: 'none',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          Sync ↗
+        </a>
       )}
     </nav>
   );

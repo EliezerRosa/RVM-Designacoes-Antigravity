@@ -9,11 +9,13 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   runDirectoryListUnified,
+  runGovernanceGetSyncConfig,
   runGovernanceListUiAccess,
   runGovernanceSetUiAccess,
   type ActionActorContext,
   type GovernanceUiAccessRecord,
 } from '../../core/actions';
+import type { SyncGovernanceConfig } from '../../core/messaging';
 import type { CanonicalCapabilityKey } from '../../contracts/canonicalPublisherContract';
 import type { UiShellKey, UnifiedPublisherRecord } from '../../core/directory';
 import { useAuth } from '../../context/AuthContext';
@@ -59,12 +61,14 @@ export const UiAccessManager: React.FC = () => {
   const [grantMode, setGrantMode] = useState<'grant' | 'revoke'>('grant');
   const [pending, setPending] = useState<PendingChange | null>(null);
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [syncCfg, setSyncCfg] = useState<SyncGovernanceConfig | null>(null);
 
   const actor = useMemo<ActionActorContext>(() => {
     const caps = new Set<CanonicalCapabilityKey>();
     if (isAdmin || profile?.role === 'admin') {
       caps.add('governance.console');
       caps.add('governance.permissions');
+      caps.add('governance.integrations');
       caps.add('governance.ui.classic_rvm');
       caps.add('governance.ui.conversa');
       caps.add('governance.ui.mobile');
@@ -82,9 +86,10 @@ export const UiAccessManager: React.FC = () => {
     if (!actor.isAdmin) return;
     setLoading(true);
     try {
-      const [dirRes, uiRes] = await Promise.all([
+      const [dirRes, uiRes, syncRes] = await Promise.all([
         runDirectoryListUnified(actor, { shell: 'classic_rvm' }),
         runGovernanceListUiAccess(actor, { shell: 'classic_rvm' }),
+        runGovernanceGetSyncConfig({}, actor, { shell: 'classic_rvm' }),
       ]);
       if (dirRes.ok && dirRes.data) {
         setPublishers(dirRes.data);
@@ -93,6 +98,9 @@ export const UiAccessManager: React.FC = () => {
         setGrants(uiRes.data);
       } else if (!uiRes.ok) {
         setFeedback({ kind: 'err', text: uiRes.error || 'Falha ao consultar concessões de UI.' });
+      }
+      if (syncRes.ok && syncRes.data) {
+        setSyncCfg(syncRes.data);
       }
     } finally {
       setLoading(false);
@@ -181,6 +189,48 @@ export const UiAccessManager: React.FC = () => {
         <code>governance.ui.*</code>) <strong>não</strong> amplia as permissões internas do usuário —
         dentro da UI, cada aba/botão continua filtrado pelas suas capabilities de domínio (Nível 2) sob
         trava dura SQL V-6.
+      </div>
+
+      <div
+        style={{
+          background: '#0f172a',
+          border: '1px solid rgba(56,189,248,0.45)',
+          borderRadius: '10px',
+          padding: '12px 16px',
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '12px',
+        }}
+      >
+        <div style={{ fontSize: '0.84rem', color: '#e2e8f0', lineHeight: 1.45 }}>
+          <strong style={{ color: '#7dd3fc' }}>Console Sync Local (Exclusivo Admin Técnico)</strong>
+          <div style={{ color: '#94a3b8', fontSize: '0.78rem', marginTop: '2px' }}>
+            Status bidirecional:{' '}
+            <strong style={{ color: syncCfg?.enabled ? '#4ade80' : '#fbbf24' }}>
+              {syncCfg?.enabled ? 'ATIVO' : 'PAUSADO'}
+            </strong>{' '}
+            · Modo: <code>{syncCfg?.mode ?? 'dry_run'}</code> · Gestão completa da chave na aba Governança da UI 4.
+          </div>
+        </div>
+        <a
+          href={syncCfg?.localConsoleUrl || 'http://localhost:4610'}
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{
+            padding: '7px 14px',
+            borderRadius: '8px',
+            background: '#0284c7',
+            color: '#ffffff',
+            fontWeight: 600,
+            fontSize: '0.82rem',
+            textDecoration: 'none',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {syncCfg?.localConsoleLabel || 'Console Sync Local'} ↗
+        </a>
       </div>
 
       {feedback && (

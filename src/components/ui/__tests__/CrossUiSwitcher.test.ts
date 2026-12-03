@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { CanonicalCapabilityKey } from '../../../contracts/canonicalPublisherContract';
-import { resolveCrossUiLinks } from '../CrossUiSwitcher';
+import { canShowLocalSyncConsoleLink, resolveCrossUiLinks } from '../CrossUiSwitcher';
 
 describe('CrossUiSwitcher — Navegação entre UIs sob V-7 Nível 1', () => {
   it('Admin Técnico visualiza todas as 4 UIs com a UI atual destacada', () => {
@@ -39,5 +39,20 @@ describe('CrossUiSwitcher — Navegação entre UIs sob V-7 Nível 1', () => {
     );
     assert.equal(links.find((l) => l.shell === 'conversa')?.isCurrent, true);
     assert.equal(links.find((l) => l.shell === 'desktop_suite'), undefined);
+  });
+
+  it('Link do Console Sync Local aparece exclusivamente para Admin Técnico (Trava V-6)', () => {
+    assert.equal(canShowLocalSyncConsoleLink(true, new Set()), true);
+    assert.equal(
+      canShowLocalSyncConsoleLink(false, new Set<CanonicalCapabilityKey>(['governance.integrations'])),
+      true
+    );
+    assert.equal(
+      canShowLocalSyncConsoleLink(
+        false,
+        new Set<CanonicalCapabilityKey>(['congregation.admin', 'governance.ui.desktop_suite'])
+      ),
+      false
+    );
   });
 });

@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../../context/AuthContext';
 import { createPermissionGate, loadPermissions, type PermissionGate } from '../../../services/permissionService';
 import type { ActionActorContext } from '../../../core/actions';
+import { getSyncGovernanceConfig } from '../../../core/messaging';
 import { supabaseSchedulesDataSource, type CalendarEventCategory } from '../../../core/schedules';
 import type { CanonicalCapabilityKey } from '../../../contracts/canonicalPublisherContract';
 import { resolveAppUrl } from '../../../utils/appUrl';
@@ -148,6 +149,32 @@ export function MobileApp() {
   }, [actor, liveEvents, rawConfig]);
 
   const canShowJson = actor.isAdmin || actor.capabilities.has('governance.console');
+  const canShowLocalSyncConsole =
+    actor.isAdmin || actor.capabilities.has('governance.integrations');
+  const [localSyncConsole, setLocalSyncConsole] = useState<{ url: string; label: string } | null>(
+    null
+  );
+
+  useEffect(() => {
+    if (!canShowLocalSyncConsole) {
+      setLocalSyncConsole(null);
+      return;
+    }
+    let cancelled = false;
+    setLocalSyncConsole({ url: 'http://localhost:4610', label: 'Console Sync Local' });
+    getSyncGovernanceConfig()
+      .then((cfg) => {
+        if (!cancelled) {
+          setLocalSyncConsole({ url: cfg.localConsoleUrl, label: cfg.localConsoleLabel });
+        }
+      })
+      .catch(() => {
+        // fallback seguro local apenas para Admin Técnico
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [canShowLocalSyncConsole]);
 
   const persistConfig = useCallback(
     (next: LauncherConfig) => {
@@ -259,6 +286,7 @@ export function MobileApp() {
           actor={actor}
           actorName={actorName}
           canShowJson={canShowJson}
+          localSyncConsole={localSyncConsole}
           onOpenJson={() => setJsonOpen((v) => !v)}
           onConfigChange={persistConfig}
           onShortcut={handleShortcut}

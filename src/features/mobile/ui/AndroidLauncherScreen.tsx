@@ -60,6 +60,7 @@ interface AndroidLauncherScreenProps {
   readonly actor: ActionActorContext;
   readonly actorName: string;
   readonly canShowJson: boolean;
+  readonly localSyncConsole?: { readonly url: string; readonly label: string } | null;
   readonly onOpenJson?: () => void;
   readonly onConfigChange: (next: LauncherConfig) => void;
   readonly onShortcut: (shortcut: NonNullable<LauncherAppDef['shortcut']>) => void;
@@ -143,6 +144,7 @@ export function AndroidLauncherScreen({
   actor,
   actorName,
   canShowJson,
+  localSyncConsole,
   onOpenJson,
   onConfigChange,
   onShortcut,
@@ -562,6 +564,18 @@ export function AndroidLauncherScreen({
             <span style={{ opacity: 0.78 }}>· {actorName}</span>
           </div>
           <div className="rvm-status-group">
+            {localSyncConsole ? (
+              <a
+                href={localSyncConsole.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="rvm-status-pill"
+                title={`${localSyncConsole.label} (Somente Admin Técnico)`}
+                style={{ textDecoration: 'none' }}
+              >
+                Sync ↗
+              </a>
+            ) : null}
             {canShowJson && onOpenJson ? (
               <button type="button" className="rvm-status-pill" onClick={onOpenJson}>
                 JSON

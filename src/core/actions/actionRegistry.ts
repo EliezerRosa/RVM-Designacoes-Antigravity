@@ -1786,6 +1786,42 @@ export const ATOMIC_ACTIONS: readonly AtomicActionSpec[] = [
             ui4Module: 'settings',
         },
     },
+
+    // =========================================================================
+    // 14. ONDA B0 — GOVERNANÇA DO SINCRONISMO BIDIRECIONAL & CONSOLE LOCAL (V-6)
+    // =========================================================================
+    {
+        actionId: 'governance.getSyncConfig',
+        title: 'Consultar estado da chave de sincronismo bidirecional e URL do Console Sync Local',
+        domain: 'governance',
+        kind: 'query',
+        requiredCapability: 'governance.integrations',
+        scopeRule: 'technical_admin',
+        risk: 'low',
+        requiresConfirmation: false,
+        rpcName: 'governance_get_sync_config',
+        uiExposure: {
+            shells: ['classic_rvm', 'conversa', 'mobile', 'desktop_suite'],
+            ui3MiniApp: 'governance_console',
+            ui4Module: 'governance',
+        },
+    },
+    {
+        actionId: 'governance.setSyncConfig',
+        title: 'Ativar/desativar sincronismo bidirecional, domínios ou URL do Console Sync Local',
+        domain: 'governance',
+        kind: 'command',
+        requiredCapability: 'governance.integrations',
+        scopeRule: 'technical_admin',
+        risk: 'high',
+        requiresConfirmation: true,
+        rpcName: 'governance_set_sync_config',
+        uiExposure: {
+            shells: ['classic_rvm', 'conversa', 'mobile', 'desktop_suite'],
+            ui3MiniApp: 'governance_console',
+            ui4Module: 'governance',
+        },
+    },
 ] as const;
 
 const ACTION_BY_ID = new Map<string, AtomicActionSpec>(
