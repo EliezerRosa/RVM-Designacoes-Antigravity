@@ -1,15 +1,30 @@
 /**
- * Serviços de Domínio de Escalas M6 & Calendário `.ics` (`src/core/schedules/schedulesService.ts`).
+ * Serviços de Domínio de Escalas M6, Eventos Congregacionais & Calendário `.ics`
+ * (`src/core/schedules/schedulesService.ts`).
  */
 
 import { generateIcsCalendar } from './icsGenerator';
 import { supabaseSchedulesDataSource } from './schedulesRepository';
 import type {
+  AwayTalkRecord,
+  AwayTalkUpsertInput,
   CalendarFeedResult,
+  CongregationEventRecord,
+  CongregationEventUpsertInput,
+  OtherCongregationRecord,
+  OtherCongregationUpsertInput,
+  OutlineRecord,
   OutlineUpsertInput,
   PwAvailabilityInput,
+  PwAvailabilityRecord,
+  PwLocationRecord,
+  PwLocationUpsertInput,
   PwShiftAssignInput,
+  PwShiftRecord,
   SchedulesDataSource,
+  SlotTemplateRecord,
+  SlotTemplateUpsertInput,
+  SpeakerRecord,
   SpeakerUpsertInput,
   SupportScheduleTypeCode,
   SupportSlotAssignInput,
@@ -74,6 +89,33 @@ export async function confirmSupportSlot(
   }
 }
 
+export async function listSlotTemplates(
+  params: { scheduleTypeCode?: SupportScheduleTypeCode } = {},
+  deps: SchedulesDataSource = supabaseSchedulesDataSource
+): Promise<SchedulesCommandResult<SlotTemplateRecord[]>> {
+  try {
+    const data = await deps.listSlotTemplatesRpc(params);
+    return { ok: true, data };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Falha ao listar modelos de escalas.' };
+  }
+}
+
+export async function upsertSlotTemplate(
+  input: SlotTemplateUpsertInput,
+  deps: SchedulesDataSource = supabaseSchedulesDataSource
+) {
+  if (!input.code.trim() || !input.label.trim()) {
+    return { ok: false, error: 'Código e rótulo do posto são obrigatórios.' };
+  }
+  try {
+    const data = await deps.upsertSlotTemplateRpc(input);
+    return { ok: true, data };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Falha ao salvar modelo de posto.' };
+  }
+}
+
 export async function upsertWeekendProgram(
   input: WeekendProgramUpsertInput,
   deps: SchedulesDataSource = supabaseSchedulesDataSource
@@ -104,6 +146,18 @@ export async function listWeekendPrograms(
   }
 }
 
+export async function listSpeakers(
+  params: { includeVisiting?: boolean } = {},
+  deps: SchedulesDataSource = supabaseSchedulesDataSource
+): Promise<SchedulesCommandResult<SpeakerRecord[]>> {
+  try {
+    const data = await deps.listSpeakersRpc(params);
+    return { ok: true, data };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Falha ao listar oradores.' };
+  }
+}
+
 export async function upsertSpeaker(
   input: SpeakerUpsertInput,
   deps: SchedulesDataSource = supabaseSchedulesDataSource
@@ -116,6 +170,17 @@ export async function upsertSpeaker(
     return { ok: true, data };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : 'Falha ao salvar orador.' };
+  }
+}
+
+export async function listPublicTalkOutlines(
+  deps: SchedulesDataSource = supabaseSchedulesDataSource
+): Promise<SchedulesCommandResult<OutlineRecord[]>> {
+  try {
+    const data = await deps.listOutlinesRpc();
+    return { ok: true, data };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Falha ao listar esboços.' };
   }
 }
 
@@ -134,6 +199,154 @@ export async function upsertPublicTalkOutline(
   }
 }
 
+export async function listOtherCongregations(
+  deps: SchedulesDataSource = supabaseSchedulesDataSource
+): Promise<SchedulesCommandResult<OtherCongregationRecord[]>> {
+  try {
+    const data = await deps.listOtherCongregationsRpc();
+    return { ok: true, data };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Falha ao listar congregações vizinhas.' };
+  }
+}
+
+export async function upsertOtherCongregation(
+  input: OtherCongregationUpsertInput,
+  deps: SchedulesDataSource = supabaseSchedulesDataSource
+): Promise<SchedulesCommandResult<OtherCongregationRecord>> {
+  if (!input.name.trim()) {
+    return { ok: false, error: 'Nome da congregação vizinha é obrigatório.' };
+  }
+  try {
+    const data = await deps.upsertOtherCongregationRpc(input);
+    return { ok: true, data };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Falha ao salvar congregação vizinha.' };
+  }
+}
+
+export async function listAwayTalks(
+  params: { startDate: string; endDate: string },
+  deps: SchedulesDataSource = supabaseSchedulesDataSource
+): Promise<SchedulesCommandResult<AwayTalkRecord[]>> {
+  if (!ISO_DATE_RE.test(params.startDate) || !ISO_DATE_RE.test(params.endDate)) {
+    return { ok: false, error: 'Período de consulta inválido.' };
+  }
+  try {
+    const data = await deps.listAwayTalksRpc(params);
+    return { ok: true, data };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Falha ao listar discursos fora.' };
+  }
+}
+
+export async function upsertAwayTalk(
+  input: AwayTalkUpsertInput,
+  deps: SchedulesDataSource = supabaseSchedulesDataSource
+) {
+  if (!ISO_DATE_RE.test(input.talkDate)) {
+    return { ok: false, error: 'Data do discurso fora inválida (use YYYY-MM-DD).' };
+  }
+  if (!input.speakerId.trim()) {
+    return { ok: false, error: 'Selecione o orador para o discurso fora.' };
+  }
+  try {
+    const data = await deps.upsertAwayTalkRpc(input);
+    return { ok: true, data };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Falha ao salvar discurso fora.' };
+  }
+}
+
+export async function listCongregationEvents(
+  params: { startDate?: string; endDate?: string } = {},
+  deps: SchedulesDataSource = supabaseSchedulesDataSource
+): Promise<SchedulesCommandResult<CongregationEventRecord[]>> {
+  try {
+    const data = await deps.listCongregationEventsRpc(params);
+    return { ok: true, data };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Falha ao listar eventos congregacionais.' };
+  }
+}
+
+export async function upsertCongregationEvent(
+  input: CongregationEventUpsertInput,
+  deps: SchedulesDataSource = supabaseSchedulesDataSource
+): Promise<SchedulesCommandResult<CongregationEventRecord>> {
+  if (!input.title.trim()) {
+    return { ok: false, error: 'Título do evento congregacional é obrigatório.' };
+  }
+  if (!ISO_DATE_RE.test(input.startDate) || !ISO_DATE_RE.test(input.endDate)) {
+    return { ok: false, error: 'Datas inicial e final do evento devem estar no formato YYYY-MM-DD.' };
+  }
+  if (input.endDate < input.startDate) {
+    return { ok: false, error: 'Data final do evento não pode ser anterior à data inicial.' };
+  }
+  try {
+    const data = await deps.upsertCongregationEventRpc(input);
+    return { ok: true, data };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Falha ao salvar evento congregacional.' };
+  }
+}
+
+export async function deleteCongregationEvent(
+  id: string,
+  deps: SchedulesDataSource = supabaseSchedulesDataSource
+) {
+  if (!id.trim()) {
+    return { ok: false, error: 'Identificador do evento é obrigatório.' };
+  }
+  try {
+    const data = await deps.deleteCongregationEventRpc(id);
+    return { ok: true, data };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Falha ao remover evento congregacional.' };
+  }
+}
+
+export async function listPwLocations(
+  deps: SchedulesDataSource = supabaseSchedulesDataSource
+): Promise<SchedulesCommandResult<PwLocationRecord[]>> {
+  try {
+    const data = await deps.listPwLocationsRpc();
+    return { ok: true, data };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Falha ao listar pontos de TP.' };
+  }
+}
+
+export async function upsertPwLocation(
+  input: PwLocationUpsertInput,
+  deps: SchedulesDataSource = supabaseSchedulesDataSource
+): Promise<SchedulesCommandResult<PwLocationRecord>> {
+  if (!input.code.trim() || !input.name.trim()) {
+    return { ok: false, error: 'Código e nome do ponto de TP são obrigatórios.' };
+  }
+  try {
+    const data = await deps.upsertPwLocationRpc(input);
+    return { ok: true, data };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Falha ao salvar ponto de TP.' };
+  }
+}
+
+export async function listPwShifts(
+  params: { startDate: string; endDate: string },
+  deps: SchedulesDataSource = supabaseSchedulesDataSource
+): Promise<SchedulesCommandResult<PwShiftRecord[]>> {
+  if (!ISO_DATE_RE.test(params.startDate) || !ISO_DATE_RE.test(params.endDate)) {
+    return { ok: false, error: 'Intervalo de datas inválido para listar turnos de TP.' };
+  }
+  try {
+    const data = await deps.listPwShiftsRpc(params);
+    return { ok: true, data };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Falha ao listar turnos de TP.' };
+  }
+}
+
 export async function assignPwShift(
   input: PwShiftAssignInput,
   deps: SchedulesDataSource = supabaseSchedulesDataSource
@@ -149,6 +362,18 @@ export async function assignPwShift(
     return { ok: true, data };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : 'Falha ao escalar turno TP.' };
+  }
+}
+
+export async function listPwAvailability(
+  params: { publisherId?: string | null } = {},
+  deps: SchedulesDataSource = supabaseSchedulesDataSource
+): Promise<SchedulesCommandResult<PwAvailabilityRecord[]>> {
+  try {
+    const data = await deps.listPwAvailabilityRpc(params);
+    return { ok: true, data };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Falha ao listar disponibilidade de TP.' };
   }
 }
 

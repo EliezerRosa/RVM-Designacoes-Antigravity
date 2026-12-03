@@ -1,23 +1,44 @@
 /**
- * Handlers Soberanos de Escalas M6 & Calendário `.ics` (`src/core/actions/schedulesHandlers.ts`).
+ * Handlers Soberanos de Escalas M6, Eventos Congregacionais & Calendário `.ics`
+ * (`src/core/actions/schedulesHandlers.ts`).
  */
 
 import {
   assignPwShift,
   assignSupportSlot,
   confirmSupportSlot,
+  deleteCongregationEvent,
   exportPublisherCalendarIcs,
+  listAwayTalks,
+  listCongregationEvents,
+  listOtherCongregations,
+  listPublicTalkOutlines,
+  listPwAvailability,
+  listPwLocations,
+  listPwShifts,
+  listSlotTemplates,
+  listSpeakers,
   listSupportSlots,
   listWeekendPrograms,
   setPwAvailability,
   supabaseSchedulesDataSource,
+  upsertAwayTalk,
+  upsertCongregationEvent,
+  upsertOtherCongregation,
   upsertPublicTalkOutline,
+  upsertPwLocation,
+  upsertSlotTemplate,
   upsertSpeaker,
   upsertWeekendProgram,
+  type AwayTalkUpsertInput,
+  type CongregationEventUpsertInput,
+  type OtherCongregationUpsertInput,
   type OutlineUpsertInput,
   type PwAvailabilityInput,
+  type PwLocationUpsertInput,
   type PwShiftAssignInput,
   type SchedulesDataSource,
+  type SlotTemplateUpsertInput,
   type SpeakerUpsertInput,
   type SupportScheduleTypeCode,
   type SupportSlotAssignInput,
@@ -26,9 +47,12 @@ import {
 import { executeAtomicAction } from './actionDispatcher';
 import type { ActionActorContext, ActionExecutionOptions } from './types';
 
-function resolveSupportAssignActionId(typeCode: SupportScheduleTypeCode): string {
+export function resolveSupportAssignActionId(typeCode: SupportScheduleTypeCode): string {
   if (typeCode === 'attendants') return 'support.assignAttendantSlot';
   if (typeCode === 'cleaning') return 'support.assignCleaningSlot';
+  if (typeCode === 'field_service_meeting') return 'support.assignFieldMinistrySlot';
+  if (typeCode === 'maintenance') return 'support.assignMaintenanceSlot';
+  if (typeCode === 'custom') return 'support.assignCustomSlot';
   return 'support.assignAvSlot';
 }
 
@@ -86,6 +110,36 @@ export async function runSupportConfirmSlot(
   );
 }
 
+export async function runSupportListTemplates(
+  params: { scheduleTypeCode?: SupportScheduleTypeCode },
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: SchedulesDataSource = supabaseSchedulesDataSource
+) {
+  return executeAtomicAction(
+    'support.listTemplates',
+    params,
+    actor,
+    async (payload) => listSlotTemplates(payload, deps),
+    options
+  );
+}
+
+export async function runSupportUpsertTemplate(
+  input: SlotTemplateUpsertInput,
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: SchedulesDataSource = supabaseSchedulesDataSource
+) {
+  return executeAtomicAction(
+    'support.upsertTemplate',
+    input,
+    actor,
+    async (payload) => upsertSlotTemplate(payload, deps),
+    options
+  );
+}
+
 export async function runWeekendListPrograms(
   params: { startDate: string; endDate: string },
   actor: ActionActorContext,
@@ -116,6 +170,21 @@ export async function runWeekendUpsertProgram(
   );
 }
 
+export async function runWeekendListSpeakers(
+  params: { includeVisiting?: boolean },
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: SchedulesDataSource = supabaseSchedulesDataSource
+) {
+  return executeAtomicAction(
+    'weekend.listSpeakers',
+    params,
+    actor,
+    async (payload) => listSpeakers(payload, deps),
+    options
+  );
+}
+
 export async function runWeekendUpsertSpeaker(
   input: SpeakerUpsertInput,
   actor: ActionActorContext,
@@ -127,6 +196,20 @@ export async function runWeekendUpsertSpeaker(
     input,
     actor,
     async (payload) => upsertSpeaker(payload, deps),
+    options
+  );
+}
+
+export async function runWeekendListOutlines(
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: SchedulesDataSource = supabaseSchedulesDataSource
+) {
+  return executeAtomicAction(
+    'weekend.listOutlines',
+    {},
+    actor,
+    async () => listPublicTalkOutlines(deps),
     options
   );
 }
@@ -146,6 +229,154 @@ export async function runWeekendUpsertOutline(
   );
 }
 
+export async function runWeekendListOtherCongregations(
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: SchedulesDataSource = supabaseSchedulesDataSource
+) {
+  return executeAtomicAction(
+    'weekend.listOtherCongregations',
+    {},
+    actor,
+    async () => listOtherCongregations(deps),
+    options
+  );
+}
+
+export async function runWeekendUpsertOtherCongregation(
+  input: OtherCongregationUpsertInput,
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: SchedulesDataSource = supabaseSchedulesDataSource
+) {
+  return executeAtomicAction(
+    'weekend.upsertOtherCongregation',
+    input,
+    actor,
+    async (payload) => upsertOtherCongregation(payload, deps),
+    options
+  );
+}
+
+export async function runWeekendListAwayTalks(
+  params: { startDate: string; endDate: string },
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: SchedulesDataSource = supabaseSchedulesDataSource
+) {
+  return executeAtomicAction(
+    'weekend.listAwayTalks',
+    params,
+    actor,
+    async (payload) => listAwayTalks(payload, deps),
+    options
+  );
+}
+
+export async function runWeekendUpsertAwayTalk(
+  input: AwayTalkUpsertInput,
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: SchedulesDataSource = supabaseSchedulesDataSource
+) {
+  return executeAtomicAction(
+    'weekend.upsertAwayTalk',
+    input,
+    actor,
+    async (payload) => upsertAwayTalk(payload, deps),
+    options
+  );
+}
+
+export async function runEventsListCongregationEvents(
+  params: { startDate?: string; endDate?: string },
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: SchedulesDataSource = supabaseSchedulesDataSource
+) {
+  return executeAtomicAction(
+    'events.listCongregationEvents',
+    params,
+    actor,
+    async (payload) => listCongregationEvents(payload, deps),
+    options
+  );
+}
+
+export async function runEventsUpsertCongregationEvent(
+  input: CongregationEventUpsertInput,
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: SchedulesDataSource = supabaseSchedulesDataSource
+) {
+  return executeAtomicAction(
+    'events.upsertCongregationEvent',
+    input,
+    actor,
+    async (payload) => upsertCongregationEvent(payload, deps),
+    options
+  );
+}
+
+export async function runEventsDeleteCongregationEvent(
+  params: { id: string },
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: SchedulesDataSource = supabaseSchedulesDataSource
+) {
+  return executeAtomicAction(
+    'events.deleteCongregationEvent',
+    params,
+    actor,
+    async (payload) => deleteCongregationEvent(payload.id, deps),
+    options
+  );
+}
+
+export async function runPwListLocations(
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: SchedulesDataSource = supabaseSchedulesDataSource
+) {
+  return executeAtomicAction(
+    'pw.listLocations',
+    {},
+    actor,
+    async () => listPwLocations(deps),
+    options
+  );
+}
+
+export async function runPwUpsertLocation(
+  input: PwLocationUpsertInput,
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: SchedulesDataSource = supabaseSchedulesDataSource
+) {
+  return executeAtomicAction(
+    'pw.upsertLocation',
+    input,
+    actor,
+    async (payload) => upsertPwLocation(payload, deps),
+    options
+  );
+}
+
+export async function runPwListShifts(
+  params: { startDate: string; endDate: string },
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: SchedulesDataSource = supabaseSchedulesDataSource
+) {
+  return executeAtomicAction(
+    'pw.listShifts',
+    params,
+    actor,
+    async (payload) => listPwShifts(payload, deps),
+    options
+  );
+}
+
 export async function runPwAssignShift(
   input: PwShiftAssignInput,
   actor: ActionActorContext,
@@ -157,6 +388,21 @@ export async function runPwAssignShift(
     input,
     actor,
     async (payload) => assignPwShift(payload, deps),
+    options
+  );
+}
+
+export async function runPwListAvailability(
+  params: { publisherId?: string | null },
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: SchedulesDataSource = supabaseSchedulesDataSource
+) {
+  return executeAtomicAction(
+    'pw.listAvailability',
+    params,
+    actor,
+    async (payload) => listPwAvailability(payload, deps),
     options
   );
 }
@@ -176,6 +422,21 @@ export async function runPwSetAvailability(
       ...options,
       target: options.target || { targetPublisherId: input.publisherId },
     }
+  );
+}
+
+export async function runPwManageAvailability(
+  input: PwAvailabilityInput,
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: SchedulesDataSource = supabaseSchedulesDataSource
+) {
+  return executeAtomicAction(
+    'pw.manageAvailability',
+    input,
+    actor,
+    async (payload) => setPwAvailability(payload, deps),
+    options
   );
 }
 
