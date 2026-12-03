@@ -18,18 +18,30 @@ import {
   type SetReassignmentFlagInput,
 } from '../lifecycle';
 import {
+  archiveAnnouncement,
+  createCoAccessCode,
   enqueueUnifiedMessage,
   getAiFinOpsSummary,
+  getCongregationActivityLog,
   getUnifiedMessageTimeline,
+  listAnnouncements,
+  listCoAccessCodes,
   listMessageTemplates,
   recordAiDecision,
+  revokeCoAccessCode,
   setAiBudgetPolicy,
   supabaseMessagingDataSource,
+  supabaseTransversalDataSource,
+  upsertAnnouncement,
+  type ActivityLogCategory,
+  type AnnouncementCategory,
+  type AnnouncementUpsertInput,
   type EnqueueMessageInput,
   type MessageChannel,
   type MessagingDataSource,
   type RecordAiDecisionInput,
   type SetAiBudgetPolicyInput,
+  type TransversalDataSource,
 } from '../messaging';
 import { executeAtomicAction } from './actionDispatcher';
 import type { ActionActorContext, ActionExecutionOptions } from './types';
@@ -231,6 +243,118 @@ export async function runAiSetBudgetPolicy(
     input,
     actor,
     async (payload) => ({ ok: true, data: await setAiBudgetPolicy(payload, deps) }),
+    options
+  );
+}
+
+// ============================================================================
+// FASE 6 — TRANSVERSAIS (ANÚNCIOS PDF, LOG CONSOLIDADO & CÓDIGO SC)
+// ============================================================================
+
+export async function runAnnouncementList(
+  params: { includeArchived?: boolean; category?: AnnouncementCategory | null },
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: TransversalDataSource = supabaseTransversalDataSource
+) {
+  return executeAtomicAction(
+    'announcement.list',
+    params,
+    actor,
+    async (payload) => ({ ok: true, data: await listAnnouncements(payload, deps) }),
+    {
+      ...options,
+      target: options.target || { targetPublisherId: actor.actorPublisherId },
+    }
+  );
+}
+
+export async function runAnnouncementUpsert(
+  input: AnnouncementUpsertInput,
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: TransversalDataSource = supabaseTransversalDataSource
+) {
+  return executeAtomicAction(
+    'announcement.upsert',
+    input,
+    actor,
+    async (payload) => ({ ok: true, data: await upsertAnnouncement(payload, deps) }),
+    options
+  );
+}
+
+export async function runAnnouncementArchive(
+  params: { id: string; archived?: boolean },
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: TransversalDataSource = supabaseTransversalDataSource
+) {
+  return executeAtomicAction(
+    'announcement.archive',
+    params,
+    actor,
+    async (payload) => ({ ok: true, data: await archiveAnnouncement(payload, deps) }),
+    options
+  );
+}
+
+export async function runActivityListCongregationLog(
+  params: { daysBack?: number; category?: ActivityLogCategory | null; limit?: number },
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: TransversalDataSource = supabaseTransversalDataSource
+) {
+  return executeAtomicAction(
+    'activity.listCongregationLog',
+    params,
+    actor,
+    async (payload) => ({ ok: true, data: await getCongregationActivityLog(payload, deps) }),
+    options
+  );
+}
+
+export async function runCoAccessListCodes(
+  params: Record<string, never>,
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: TransversalDataSource = supabaseTransversalDataSource
+) {
+  return executeAtomicAction(
+    'coAccess.listCodes',
+    params,
+    actor,
+    async () => ({ ok: true, data: await listCoAccessCodes(deps) }),
+    options
+  );
+}
+
+export async function runCoAccessCreateCode(
+  params: { label: string; validDays?: number },
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: TransversalDataSource = supabaseTransversalDataSource
+) {
+  return executeAtomicAction(
+    'coAccess.createCode',
+    params,
+    actor,
+    async (payload) => ({ ok: true, data: await createCoAccessCode(payload, deps) }),
+    options
+  );
+}
+
+export async function runCoAccessRevokeCode(
+  params: { id: string },
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: TransversalDataSource = supabaseTransversalDataSource
+) {
+  return executeAtomicAction(
+    'coAccess.revokeCode',
+    params,
+    actor,
+    async (payload) => ({ ok: true, data: await revokeCoAccessCode(payload, deps) }),
     options
   );
 }
