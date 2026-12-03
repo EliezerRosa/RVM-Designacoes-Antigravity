@@ -5,12 +5,16 @@
 import { supabase } from '../../lib/supabase';
 import type {
   AddressVisitResult,
+  CongregationBoundaryRecord,
   MyTerritoryRecord,
+  NeighborhoodRecord,
   S13Assignment,
   S13Report,
   S13Row,
   TerritoriesDataSource,
   TerritoryAddressRecord,
+  TerritoryCatalogRecord,
+  TerritoryKind,
   TerritoryRequestRecord,
   TerritoryRequestStatus,
   TerritoryStatus,
@@ -259,6 +263,112 @@ export const supabaseTerritoriesDataSource: TerritoriesDataSource = {
         staleOver12Months: Number(s.stale_over_12_months ?? 0),
       },
       rows,
+    };
+  },
+
+  async listCatalogRpc(): Promise<TerritoryCatalogRecord[]> {
+    const { data, error } = await supabase.rpc('territory_list_catalog');
+    if (error) throw new Error(error.message);
+    return asRows(data).map((e) => ({
+      id: String(e.id ?? ''),
+      number: String(e.number ?? ''),
+      neighborhoodId: optStr(e.neighborhood_id),
+      neighborhoodName: optStr(e.neighborhood_name),
+      kind: (e.kind as TerritoryKind) ?? 'residential',
+      description: optStr(e.description),
+      mapUrl: optStr(e.map_url),
+      tags: Array.isArray(e.tags) ? e.tags.map(String) : [],
+      boundaryGeojson:
+        e.boundary_geojson && typeof e.boundary_geojson === 'object'
+          ? (e.boundary_geojson as Record<string, unknown>)
+          : null,
+      isActive: e.is_active !== false,
+      lastWorkedAt: optStr(e.last_worked_at),
+      status: (e.status as TerritoryStatus) ?? 'available',
+      checkedOutAt: optStr(e.checked_out_at),
+      dueAt: optStr(e.due_at),
+      lastCompletedAt: optStr(e.last_completed_at),
+      assigneeName: optStr(e.assignee_name),
+      doNotCallCount: Number(e.do_not_call_count ?? 0),
+    }));
+  },
+
+  async upsertTerritoryRpc(input) {
+    const { data, error } = await supabase.rpc('territory_upsert_territory', {
+      p_number: input.number,
+      p_neighborhood_id: input.neighborhoodId ?? null,
+      p_kind: input.kind ?? 'residential',
+      p_description: input.description ?? null,
+      p_map_url: input.mapUrl ?? null,
+      p_tags: input.tags ? [...input.tags] : null,
+      p_boundary_geojson: input.boundaryGeojson ?? null,
+      p_is_active: input.isActive ?? true,
+      p_id: input.id ?? null,
+    });
+    if (error) throw new Error(error.message);
+    const r = asRec(data);
+    return {
+      id: String(r.id ?? ''),
+      number: String(r.number ?? input.number),
+      kind: (r.kind as TerritoryKind) ?? input.kind ?? 'residential',
+      isActive: r.isActive !== false,
+    };
+  },
+
+  async listNeighborhoodsRpc(): Promise<NeighborhoodRecord[]> {
+    const { data, error } = await supabase.rpc('territory_list_neighborhoods');
+    if (error) throw new Error(error.message);
+    return asRows(data).map((e) => ({
+      id: String(e.id ?? ''),
+      name: String(e.name ?? ''),
+      city: optStr(e.city),
+      notes: optStr(e.notes),
+      territoryCount: Number(e.territory_count ?? 0),
+    }));
+  },
+
+  async upsertNeighborhoodRpc(input) {
+    const { data, error } = await supabase.rpc('territory_upsert_neighborhood', {
+      p_name: input.name,
+      p_city: input.city ?? null,
+      p_notes: input.notes ?? null,
+      p_id: input.id ?? null,
+    });
+    if (error) throw new Error(error.message);
+    const r = asRec(data);
+    return {
+      id: String(r.id ?? ''),
+      name: String(r.name ?? input.name),
+      city: optStr(r.city),
+      notes: optStr(r.notes),
+    };
+  },
+
+  async listBoundariesRpc(): Promise<CongregationBoundaryRecord[]> {
+    const { data, error } = await supabase.rpc('territory_list_congregation_boundaries');
+    if (error) throw new Error(error.message);
+    return asRows(data).map((e) => ({
+      id: String(e.id ?? ''),
+      name: String(e.name ?? ''),
+      geojson: (e.geojson && typeof e.geojson === 'object' ? e.geojson : {}) as Record<string, unknown>,
+      isActive: e.is_active !== false,
+      updatedAt: optStr(e.updated_at),
+    }));
+  },
+
+  async upsertBoundaryRpc(input) {
+    const { data, error } = await supabase.rpc('territory_upsert_congregation_boundary', {
+      p_name: input.name,
+      p_geojson: input.geojson,
+      p_is_active: input.isActive ?? true,
+      p_id: input.id ?? null,
+    });
+    if (error) throw new Error(error.message);
+    const r = asRec(data);
+    return {
+      id: String(r.id ?? ''),
+      name: String(r.name ?? input.name),
+      isActive: r.isActive !== false,
     };
   },
 };

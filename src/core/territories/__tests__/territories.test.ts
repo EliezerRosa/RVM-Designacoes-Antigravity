@@ -5,14 +5,20 @@ import * as path from 'node:path';
 import type { CanonicalCapabilityKey } from '../../../contracts/canonicalPublisherContract';
 import {
   addDaysIso,
+  buildPolygonGeoJson,
   computeDueDate,
+  computeGeoBounds,
   deriveTerritoryStatus,
   diffDaysIso,
+  extractGeoJsonRings,
   formatServiceYearLabel,
   isIsoDate,
+  projectRingToSvg,
   renderS13Csv,
   resolveServiceYear,
   serviceYearRange,
+  unprojectSvgPoint,
+  validateGeoJsonPolygon,
   checkoutTerritory,
   type S13Row,
   type TerritoriesDataSource,
@@ -22,8 +28,14 @@ import {
   runTerritoryApproveRequest,
   runTerritoryCheckout,
   runTerritoryListAvailable,
+  runTerritoryListBoundaries,
+  runTerritoryListCatalog,
+  runTerritoryListNeighborhoods,
   runTerritoryMarkDoNotCall,
   runTerritoryRenderS13,
+  runTerritoryUpsertBoundary,
+  runTerritoryUpsertNeighborhood,
+  runTerritoryUpsertTerritory,
   type ActionActorContext,
 } from '../../actions';
 
@@ -80,6 +92,64 @@ function makeDeps(calls: string[]): TerritoriesDataSource {
         endDate: '2027-08-31',
         summary: { total: 48, available: 47, checkedOut: 1, overdue: 0, neverWorked: 40, staleOver12Months: 2 },
         rows: [],
+      };
+    },
+    async listCatalogRpc() {
+      calls.push('listCatalog');
+      return [
+        {
+          id: 't1',
+          number: '1',
+          neighborhoodId: 'nb-1',
+          neighborhoodName: 'Bairro Central',
+          kind: 'residential',
+          description: 'Quadra A até Rua B',
+          mapUrl: 'https://example.invalid/map-1.png',
+          tags: ['prioridade'],
+          boundaryGeojson: null,
+          isActive: true,
+          lastWorkedAt: null,
+          status: 'available',
+          checkedOutAt: null,
+          dueAt: null,
+          lastCompletedAt: null,
+          assigneeName: null,
+          doNotCallCount: 0,
+        },
+      ];
+    },
+    async upsertTerritoryRpc(input) {
+      calls.push(`upsertTerritory:${input.number}`);
+      return {
+        id: input.id ?? 't-new',
+        number: input.number,
+        kind: input.kind ?? 'residential',
+        isActive: input.isActive ?? true,
+      };
+    },
+    async listNeighborhoodsRpc() {
+      calls.push('listNeighborhoods');
+      return [{ id: 'nb-1', name: 'Bairro Central', city: 'Serra', notes: null, territoryCount: 12 }];
+    },
+    async upsertNeighborhoodRpc(input) {
+      calls.push(`upsertNeighborhood:${input.name}`);
+      return {
+        id: input.id ?? 'nb-new',
+        name: input.name,
+        city: input.city ?? null,
+        notes: input.notes ?? null,
+      };
+    },
+    async listBoundariesRpc() {
+      calls.push('listBoundaries');
+      return [];
+    },
+    async upsertBoundaryRpc(input) {
+      calls.push(`upsertBoundary:${input.name}`);
+      return {
+        id: input.id ?? 'cb-new',
+        name: input.name,
+        isActive: input.isActive ?? true,
       };
     },
   };
@@ -147,10 +217,10 @@ describe('Onda 3 · M7 — Territórios S-13 (regras puras)', () => {
   });
 });
 
-describe('Onda 3 · M7 — Portão DAV de Territórios', () => {
-  it('catálogo DAV expõe as 11 micro-funções de territórios com capabilities corretas', () => {
+describe('Onda 3 · M7 & Fase 5 — Portão DAV de Territórios', () => {
+  it('catálogo DAV expõe as 17 micro-funções de territórios com capabilities corretas', () => {
     const territory = listAllAtomicActions().filter((a) => a.actionId.startsWith('territory.'));
-    assert.equal(territory.length, 11);
+    assert.equal(territory.length, 17);
     const byId = new Map(territory.map((a) => [a.actionId, a]));
     assert.equal(byId.get('territory.checkout')?.requiredCapability, 'territories.manage');
     assert.equal(byId.get('territory.approveRequest')?.requiredCapability, 'territories.manage');
@@ -158,6 +228,12 @@ describe('Onda 3 · M7 — Portão DAV de Territórios', () => {
     assert.equal(byId.get('territory.request')?.requiredCapability, 'self');
     assert.equal(byId.get('territory.return')?.requiredCapability, 'self');
     assert.equal(byId.get('territory.renderS13')?.kind, 'document');
+    assert.equal(byId.get('territory.listCatalog')?.requiredCapability, 'territories.view');
+    assert.equal(byId.get('territory.upsertTerritory')?.requiredCapability, 'territories.manage');
+    assert.equal(byId.get('territory.listNeighborhoods')?.requiredCapability, 'territories.view');
+    assert.equal(byId.get('territory.upsertNeighborhood')?.requiredCapability, 'territories.manage');
+    assert.equal(byId.get('territory.listBoundaries')?.requiredCapability, 'territories.view');
+    assert.equal(byId.get('territory.upsertBoundary')?.requiredCapability, 'territories.manage');
   });
 
   it('publicador comum consulta e pede, mas é bloqueado em designar, decidir e S-13 (fail-closed)', async () => {
@@ -245,6 +321,104 @@ describe('Onda 3 · M7 — Portão DAV de Territórios', () => {
     assert.equal(ok.ok, true);
     assert.deepEqual(calls, ['dnc:t1:Rua A']);
   });
+
+  it('Fase 5: utilitários GeoJSON validam, projetam e invertem polígonos ($0 API)', () => {
+    const poly = buildPolygonGeoJson([
+      [-40.2, -20.13],
+      [-40.19, -20.13],
+      [-40.19, -20.14],
+      [-40.2, -20.14],
+    ]);
+    assert.equal(validateGeoJsonPolygon(poly).valid, true);
+    assert.equal(validateGeoJsonPolygon({ type: 'Point', coordinates: [0, 0] }).valid, false);
+    const rings = extractGeoJsonRings({ type: 'Feature', geometry: poly, properties: {} });
+    assert.equal(rings.length, 1);
+    assert.equal(rings[0].length, 5); // fechado automaticamente
+    const bounds = computeGeoBounds(rings);
+    assert.ok(bounds !== null);
+    const projected = projectRingToSvg(rings[0], bounds!, 640, 420, 28);
+    assert.match(projected.svgPath, /^M.*Z$/);
+    const [lng, lat] = unprojectSvgPoint(projected.points[0].x, projected.points[0].y, bounds!, 640, 420, 28);
+    assert.ok(Math.abs(lng - -40.2) < 0.001);
+    assert.ok(Math.abs(lat - -20.13) < 0.001);
+  });
+
+  it('Fase 5: CRUD de territórios, bairros e limites GeoJSON aplica portão DAV, confirmação e validação', async () => {
+    const calls: string[] = [];
+    const deps = makeDeps(calls);
+    const pub = makeActor();
+    const servant = makeActor({
+      capabilities: new Set<CanonicalCapabilityKey>(['governance.ui.desktop_suite', 'territories.view', 'territories.manage']),
+    });
+
+    // Publicador sem territories.view é bloqueado fail-closed
+    const deniedCat = await runTerritoryListCatalog({}, pub, { shell: 'mobile' }, deps);
+    assert.equal(deniedCat.ok, false);
+    assert.equal(deniedCat.deniedAtLevel, 'capability');
+
+    // Servo consulta catálogo, bairros e limites
+    const cat = await runTerritoryListCatalog({}, servant, { shell: 'desktop_suite' }, deps);
+    assert.equal(cat.ok, true);
+    assert.equal(cat.data?.length, 1);
+
+    const nbs = await runTerritoryListNeighborhoods({}, servant, { shell: 'desktop_suite' }, deps);
+    assert.equal(nbs.ok, true);
+    assert.equal(nbs.data?.length, 1);
+
+    const bds = await runTerritoryListBoundaries({}, servant, { shell: 'desktop_suite' }, deps);
+    assert.equal(bds.ok, true);
+
+    // Mutações exigem confirmação
+    const noConf = await runTerritoryUpsertNeighborhood({ name: 'Parque Residencial' }, servant, { shell: 'desktop_suite' }, deps);
+    assert.equal(noConf.ok, false);
+    assert.equal(noConf.deniedAtLevel, 'confirmation');
+
+    const nbOk = await runTerritoryUpsertNeighborhood(
+      { name: 'Parque Residencial', city: 'Serra' },
+      servant,
+      { shell: 'desktop_suite', confirmed: true },
+      deps
+    );
+    assert.equal(nbOk.ok, true);
+
+    // GeoJSON inválido é rejeitado pelo serviço antes da RPC
+    const badGeo = await runTerritoryUpsertBoundary(
+      { name: 'Limite', geojson: { type: 'Invalid' } },
+      servant,
+      { shell: 'desktop_suite', confirmed: true },
+      deps
+    );
+    assert.equal(badGeo.ok, false);
+
+    const validGeo = buildPolygonGeoJson([
+      [-40.2, -20.13],
+      [-40.18, -20.13],
+      [-40.18, -20.15],
+    ]);
+    const okGeo = await runTerritoryUpsertBoundary(
+      { name: 'Limite Principal', geojson: validGeo },
+      servant,
+      { shell: 'desktop_suite', confirmed: true },
+      deps
+    );
+    assert.equal(okGeo.ok, true);
+
+    const okTer = await runTerritoryUpsertTerritory(
+      { number: '49', neighborhoodId: 'nb-1', tags: ['comercial'], boundaryGeojson: validGeo },
+      servant,
+      { shell: 'desktop_suite', confirmed: true },
+      deps
+    );
+    assert.equal(okTer.ok, true);
+    assert.deepEqual(calls, [
+      'listCatalog',
+      'listNeighborhoods',
+      'listBoundaries',
+      'upsertNeighborhood:Parque Residencial',
+      'upsertBoundary:Limite Principal',
+      'upsertTerritory:49',
+    ]);
+  });
 });
 
 describe('Fronteira Arquitetural de src/core/territories (Onda 3 · M7)', () => {
@@ -278,6 +452,7 @@ describe('Fronteira Arquitetural de src/core/territories (Onda 3 · M7)', () => 
     const migs = [
       '20261130035000_fix_assert_capability_scope_o1b_o2.sql',
       '20261130040000_o3_territories_s13_and_rls_closure.sql',
+      '20261203051500_p5_territories_crud_neighborhoods_tags_geojson_card.sql',
     ].map((m) => path.join(migDir, m));
     const forbidden = [
       new RegExp('hour' + 'glass', 'i'),

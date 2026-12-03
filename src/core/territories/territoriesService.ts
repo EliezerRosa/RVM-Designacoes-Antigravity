@@ -3,16 +3,22 @@
  * Validação determinística de entrada; a autoridade final é sempre a RPC `SECURITY DEFINER`.
  */
 
+import { validateGeoJsonPolygon } from './geojsonUtils';
 import { isIsoDate, renderS13Csv } from './territoryRules';
 import { supabaseTerritoriesDataSource } from './territoriesRepository';
 import type {
   AddressVisitResult,
+  CongregationBoundaryRecord,
+  CongregationBoundaryUpsertInput,
   DoNotCallInput,
   MyTerritoryRecord,
+  NeighborhoodRecord,
+  NeighborhoodUpsertInput,
   RecordVisitInput,
   S13Report,
   TerritoriesDataSource,
   TerritoryAddressRecord,
+  TerritoryCatalogRecord,
   TerritoryCheckoutInput,
   TerritoryDecideInput,
   TerritoryRequestInput,
@@ -20,6 +26,7 @@ import type {
   TerritoryRequestStatus,
   TerritoryReturnInput,
   TerritorySummaryRecord,
+  TerritoryUpsertInput,
 } from './types';
 
 export interface TerritoriesCommandResult<T> {
@@ -195,5 +202,87 @@ export async function renderTerritoryS13(
     };
   } catch (err) {
     return fail(err, 'Falha ao gerar o Registro S-13.');
+  }
+}
+
+export async function listTerritoryCatalog(
+  deps: TerritoriesDataSource = supabaseTerritoriesDataSource
+): Promise<TerritoriesCommandResult<TerritoryCatalogRecord[]>> {
+  try {
+    return { ok: true, data: await deps.listCatalogRpc() };
+  } catch (err) {
+    return fail(err, 'Falha ao listar catálogo completo de territórios.');
+  }
+}
+
+export async function upsertTerritoryRecord(
+  input: TerritoryUpsertInput,
+  deps: TerritoriesDataSource = supabaseTerritoriesDataSource
+) {
+  if (!input.number.trim()) {
+    return { ok: false as const, error: 'Número do território é obrigatório.' };
+  }
+  if (input.boundaryGeojson) {
+    const check = validateGeoJsonPolygon(input.boundaryGeojson);
+    if (!check.valid) {
+      return { ok: false as const, error: check.error || 'GeoJSON de território inválido.' };
+    }
+  }
+  try {
+    return { ok: true as const, data: await deps.upsertTerritoryRpc(input) };
+  } catch (err) {
+    return fail(err, 'Falha ao salvar território.');
+  }
+}
+
+export async function listNeighborhoods(
+  deps: TerritoriesDataSource = supabaseTerritoriesDataSource
+): Promise<TerritoriesCommandResult<NeighborhoodRecord[]>> {
+  try {
+    return { ok: true, data: await deps.listNeighborhoodsRpc() };
+  } catch (err) {
+    return fail(err, 'Falha ao listar bairros.');
+  }
+}
+
+export async function upsertNeighborhood(
+  input: NeighborhoodUpsertInput,
+  deps: TerritoriesDataSource = supabaseTerritoriesDataSource
+) {
+  if (!input.name.trim()) {
+    return { ok: false as const, error: 'Nome do bairro é obrigatório.' };
+  }
+  try {
+    return { ok: true as const, data: await deps.upsertNeighborhoodRpc(input) };
+  } catch (err) {
+    return fail(err, 'Falha ao salvar bairro.');
+  }
+}
+
+export async function listCongregationBoundaries(
+  deps: TerritoriesDataSource = supabaseTerritoriesDataSource
+): Promise<TerritoriesCommandResult<CongregationBoundaryRecord[]>> {
+  try {
+    return { ok: true, data: await deps.listBoundariesRpc() };
+  } catch (err) {
+    return fail(err, 'Falha ao listar limites da congregação.');
+  }
+}
+
+export async function upsertCongregationBoundary(
+  input: CongregationBoundaryUpsertInput,
+  deps: TerritoriesDataSource = supabaseTerritoriesDataSource
+) {
+  if (!input.name.trim()) {
+    return { ok: false as const, error: 'Nome do limite da congregação é obrigatório.' };
+  }
+  const check = validateGeoJsonPolygon(input.geojson);
+  if (!check.valid) {
+    return { ok: false as const, error: check.error || 'GeoJSON do limite inválido.' };
+  }
+  try {
+    return { ok: true as const, data: await deps.upsertBoundaryRpc(input) };
+  } catch (err) {
+    return fail(err, 'Falha ao salvar limite da congregação.');
   }
 }

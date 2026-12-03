@@ -152,6 +152,74 @@ export interface S13Report {
   readonly rows: readonly S13Row[];
 }
 
+// ============================================================================
+// FASE 5 — CRUD TERRITÓRIOS, BAIRROS, TAGS & LIMITES GEOJSON
+// ============================================================================
+
+export type TerritoryKind = 'residential' | 'business' | 'rural' | 'phone' | 'letter' | 'other';
+
+export interface TerritoryCatalogRecord {
+  readonly id: string;
+  readonly number: string;
+  readonly neighborhoodId: string | null;
+  readonly neighborhoodName: string | null;
+  readonly kind: TerritoryKind;
+  readonly description: string | null;
+  readonly mapUrl: string | null;
+  readonly tags: readonly string[];
+  readonly boundaryGeojson: Record<string, unknown> | null;
+  readonly isActive: boolean;
+  readonly lastWorkedAt: string | null;
+  readonly status: TerritoryStatus;
+  readonly checkedOutAt: string | null;
+  readonly dueAt: string | null;
+  readonly lastCompletedAt: string | null;
+  readonly assigneeName: string | null;
+  readonly doNotCallCount: number;
+}
+
+export interface TerritoryUpsertInput {
+  readonly id?: string | null;
+  readonly number: string;
+  readonly neighborhoodId?: string | null;
+  readonly kind?: TerritoryKind;
+  readonly description?: string | null;
+  readonly mapUrl?: string | null;
+  readonly tags?: readonly string[] | null;
+  readonly boundaryGeojson?: Record<string, unknown> | null;
+  readonly isActive?: boolean;
+}
+
+export interface NeighborhoodRecord {
+  readonly id: string;
+  readonly name: string;
+  readonly city: string | null;
+  readonly notes: string | null;
+  readonly territoryCount: number;
+}
+
+export interface NeighborhoodUpsertInput {
+  readonly id?: string | null;
+  readonly name: string;
+  readonly city?: string | null;
+  readonly notes?: string | null;
+}
+
+export interface CongregationBoundaryRecord {
+  readonly id: string;
+  readonly name: string;
+  readonly geojson: Record<string, unknown>;
+  readonly isActive: boolean;
+  readonly updatedAt: string | null;
+}
+
+export interface CongregationBoundaryUpsertInput {
+  readonly id?: string | null;
+  readonly name: string;
+  readonly geojson: Record<string, unknown>;
+  readonly isActive?: boolean;
+}
+
 export interface TerritoriesDataSource {
   listAvailableRpc(params: { includeCheckedOut?: boolean }): Promise<TerritorySummaryRecord[]>;
   listMyRecordsRpc(params: { includeReturned?: boolean }): Promise<MyTerritoryRecord[]>;
@@ -194,4 +262,24 @@ export interface TerritoriesDataSource {
     doNotCall: boolean;
   }>;
   getS13Rpc(params: { serviceYear?: number }): Promise<S13Report>;
+  listCatalogRpc(): Promise<TerritoryCatalogRecord[]>;
+  upsertTerritoryRpc(input: TerritoryUpsertInput): Promise<{
+    id: string;
+    number: string;
+    kind: TerritoryKind;
+    isActive: boolean;
+  }>;
+  listNeighborhoodsRpc(): Promise<NeighborhoodRecord[]>;
+  upsertNeighborhoodRpc(input: NeighborhoodUpsertInput): Promise<{
+    id: string;
+    name: string;
+    city: string | null;
+    notes: string | null;
+  }>;
+  listBoundariesRpc(): Promise<CongregationBoundaryRecord[]>;
+  upsertBoundaryRpc(input: CongregationBoundaryUpsertInput): Promise<{
+    id: string;
+    name: string;
+    isActive: boolean;
+  }>;
 }

@@ -6,8 +6,11 @@ import {
   checkoutTerritory,
   decideTerritoryRequest,
   listAvailableTerritories,
+  listCongregationBoundaries,
   listMyTerritoryRecords,
+  listNeighborhoods,
   listTerritoryAddresses,
+  listTerritoryCatalog,
   listTerritoryRequests,
   markAddressDoNotCall,
   recordAddressVisit,
@@ -15,7 +18,12 @@ import {
   requestTerritory,
   returnTerritory,
   supabaseTerritoriesDataSource,
+  upsertCongregationBoundary,
+  upsertNeighborhood,
+  upsertTerritoryRecord,
+  type CongregationBoundaryUpsertInput,
   type DoNotCallInput,
+  type NeighborhoodUpsertInput,
   type RecordVisitInput,
   type TerritoriesDataSource,
   type TerritoryCheckoutInput,
@@ -23,6 +31,7 @@ import {
   type TerritoryRequestInput,
   type TerritoryRequestStatus,
   type TerritoryReturnInput,
+  type TerritoryUpsertInput,
 } from '../territories';
 import { executeAtomicAction } from './actionDispatcher';
 import type { ActionActorContext, ActionExecutionOptions } from './types';
@@ -191,6 +200,100 @@ export async function runTerritoryRenderS13(
     params,
     actor,
     async (payload) => renderTerritoryS13(payload, deps),
+    options
+  );
+}
+
+// ============================================================================
+// FASE 5 — CRUD TERRITÓRIOS, BAIRROS, TAGS & LIMITES GEOJSON
+// ============================================================================
+
+export async function runTerritoryListCatalog(
+  params: Record<string, never>,
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: TerritoriesDataSource = supabaseTerritoriesDataSource
+) {
+  return executeAtomicAction(
+    'territory.listCatalog',
+    params,
+    actor,
+    async () => listTerritoryCatalog(deps),
+    options
+  );
+}
+
+export async function runTerritoryUpsertTerritory(
+  input: TerritoryUpsertInput,
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: TerritoriesDataSource = supabaseTerritoriesDataSource
+) {
+  return executeAtomicAction(
+    'territory.upsertTerritory',
+    input,
+    actor,
+    async (payload) => upsertTerritoryRecord(payload, deps),
+    options
+  );
+}
+
+export async function runTerritoryListNeighborhoods(
+  params: Record<string, never>,
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: TerritoriesDataSource = supabaseTerritoriesDataSource
+) {
+  return executeAtomicAction(
+    'territory.listNeighborhoods',
+    params,
+    actor,
+    async () => listNeighborhoods(deps),
+    options
+  );
+}
+
+export async function runTerritoryUpsertNeighborhood(
+  input: NeighborhoodUpsertInput,
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: TerritoriesDataSource = supabaseTerritoriesDataSource
+) {
+  return executeAtomicAction(
+    'territory.upsertNeighborhood',
+    input,
+    actor,
+    async (payload) => upsertNeighborhood(payload, deps),
+    options
+  );
+}
+
+export async function runTerritoryListBoundaries(
+  params: Record<string, never>,
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: TerritoriesDataSource = supabaseTerritoriesDataSource
+) {
+  return executeAtomicAction(
+    'territory.listBoundaries',
+    params,
+    actor,
+    async () => listCongregationBoundaries(deps),
+    options
+  );
+}
+
+export async function runTerritoryUpsertBoundary(
+  input: CongregationBoundaryUpsertInput,
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: TerritoriesDataSource = supabaseTerritoriesDataSource
+) {
+  return executeAtomicAction(
+    'territory.upsertBoundary',
+    input,
+    actor,
+    async (payload) => upsertCongregationBoundary(payload, deps),
     options
   );
 }
