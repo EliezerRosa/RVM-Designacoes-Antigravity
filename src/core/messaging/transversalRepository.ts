@@ -11,7 +11,6 @@ import type {
   AnnouncementListResult,
   AnnouncementUpsertInput,
   CoAccessCodeRecord,
-  CoAccessCreatedCode,
   CoAccessSnapshot,
   TransversalDataSource,
 } from './transversalTypes';
