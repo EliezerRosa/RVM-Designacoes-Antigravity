@@ -10,6 +10,7 @@ import { supabaseSecretariatDataSource } from './secretariatRepository';
 import type {
     AttendanceRecordInput,
     AttendanceRecordResult,
+    CoVisitPackageData,
     EmergencyContactInput,
     EmergencyContactResult,
     FamilyDelegationInput,
@@ -19,10 +20,15 @@ import type {
     MissingReportsSummary,
     MonthClosureInput,
     MonthClosureResult,
+    MonthReportsListing,
     NotificationRecipientInput,
     NotificationRecipientResult,
     PublisherAbsenceInput,
     PublisherAbsenceRecord,
+    QueueMissingRemindersInput,
+    QueueMissingRemindersResult,
+    S10AnalysisData,
+    S21CardData,
     S4ReportInput,
     S4ReportResult,
     S88MonthlyRow,
@@ -215,5 +221,74 @@ export async function recordOfficialFormInstance(
         return { ok: true, data };
     } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : 'Falha ao registrar formulário.' };
+    }
+}
+
+export async function listMonthS4Reports(
+    params: { referenceYear: number; referenceMonth: number; fieldGroupId?: string | null },
+    deps: SecretariatDataSource = supabaseSecretariatDataSource
+): Promise<SecretariatCommandResult<MonthReportsListing>> {
+    if (params.referenceMonth < 1 || params.referenceMonth > 12) {
+        return { ok: false, error: 'Mês de referência deve estar entre 1 e 12.' };
+    }
+    try {
+        const data = await deps.listMonthReportsRpc(params);
+        return { ok: true, data };
+    } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : 'Falha ao listar relatórios do mês.' };
+    }
+}
+
+export async function getPublisherS21Card(
+    params: { publisherId: string; serviceYear?: number | null },
+    deps: SecretariatDataSource = supabaseSecretariatDataSource
+): Promise<SecretariatCommandResult<S21CardData>> {
+    if (!params.publisherId.trim()) {
+        return { ok: false, error: 'Publicador obrigatório para gerar Cartão S-21.' };
+    }
+    try {
+        const data = await deps.getS21CardRpc(params);
+        return { ok: true, data };
+    } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : 'Falha ao gerar Cartão S-21.' };
+    }
+}
+
+export async function getCongregationS10Analysis(
+    params: { serviceYear?: number | null } = {},
+    deps: SecretariatDataSource = supabaseSecretariatDataSource
+): Promise<SecretariatCommandResult<S10AnalysisData>> {
+    try {
+        const data = await deps.getS10AnalysisRpc(params);
+        return { ok: true, data };
+    } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : 'Falha ao gerar Análise S-10.' };
+    }
+}
+
+export async function getCircuitOverseerVisitPackage(
+    params: { serviceYear?: number | null } = {},
+    deps: SecretariatDataSource = supabaseSecretariatDataSource
+): Promise<SecretariatCommandResult<CoVisitPackageData>> {
+    try {
+        const data = await deps.getCoVisitPackageRpc(params);
+        return { ok: true, data };
+    } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : 'Falha ao gerar Pacote da Visita do SC.' };
+    }
+}
+
+export async function queueMissingS4Reminders(
+    input: QueueMissingRemindersInput,
+    deps: SecretariatDataSource = supabaseSecretariatDataSource
+): Promise<SecretariatCommandResult<QueueMissingRemindersResult>> {
+    if (input.referenceMonth < 1 || input.referenceMonth > 12) {
+        return { ok: false, error: 'Mês de referência deve estar entre 1 e 12.' };
+    }
+    try {
+        const data = await deps.queueMissingRemindersRpc(input);
+        return { ok: true, data };
+    } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : 'Falha ao enfileirar lembretes S-4.' };
     }
 }

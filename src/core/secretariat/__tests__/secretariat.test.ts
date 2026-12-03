@@ -13,8 +13,14 @@ import {
 } from '../index';
 import {
     runAttendanceRecordMeeting,
+    runReportGetCoVisitPackage,
+    runReportGetS10Analysis,
+    runReportGetS21Card,
     runReportListMissing,
+    runReportListMonthReports,
+    runReportQueueMissingReminders,
     runReportSubmitS4,
+    runReportSubmitS4ForPublisher,
     type ActionActorContext,
 } from '../../actions';
 
@@ -157,6 +163,119 @@ function makeMockDeps(): { deps: SecretariatDataSource; calls: string[] } {
                 renderHash: input.renderHash,
             };
         },
+        async listMonthReportsRpc(params) {
+            calls.push(`report.month:${params.referenceYear}-${params.referenceMonth}`);
+            return {
+                referenceYear: params.referenceYear,
+                referenceMonth: params.referenceMonth,
+                scope: params.fieldGroupId ? 'group' : 'congregation',
+                fieldGroupId: params.fieldGroupId ?? null,
+                closure: { status: 'open', submittedAt: null, notes: null },
+                s1Summary: {
+                    reportsCount: 95,
+                    preachedCount: 92,
+                    publishersCount: 70,
+                    publishersStudies: 20,
+                    auxiliaryPioneersCount: 6,
+                    auxiliaryPioneersHours: 180,
+                    auxiliaryPioneersStudies: 5,
+                    regularPioneersCount: 16,
+                    regularPioneersHours: 800,
+                    regularPioneersStudies: 18,
+                    specialPioneersCount: 0,
+                    totalHours: 980,
+                    totalBibleStudies: 43,
+                },
+                rows: [],
+            };
+        },
+        async getS21CardRpc(params) {
+            calls.push(`report.s21:${params.publisherId}:${params.serviceYear ?? 'curr'}`);
+            return {
+                serviceYear: params.serviceYear ?? 2026,
+                availableServiceYears: [2026, 2025],
+                congregation: { name: 'Congregação Teste', congregationNumber: '12345' },
+                publisher: {
+                    publisherId: params.publisherId,
+                    name: 'Publicador Exemplo',
+                    gender: 'brother',
+                    condition: 'Ancião',
+                    serviceStatus: 'regular_pioneer',
+                    birthDate: '1985-04-10',
+                    baptismDate: '2005-07-20',
+                    hopeClass: 'Outras Ovelhas',
+                    fieldGroupName: 'Grupo 1',
+                    isElder: true,
+                    isMinisterialServant: false,
+                    isRegularPioneer: true,
+                    isSpecialPioneer: false,
+                    pioneerStartDate: '2020-09-01',
+                },
+                months: [],
+                totals: {
+                    monthsReported: 12,
+                    monthsPreached: 12,
+                    auxMonthsCount: 0,
+                    totalHours: 600,
+                    totalStudies: 24,
+                    avgHours: 50,
+                    avgStudies: 2,
+                },
+            };
+        },
+        async getS10AnalysisRpc(params) {
+            calls.push(`report.s10:${params?.serviceYear ?? 'curr'}`);
+            return {
+                serviceYear: params?.serviceYear ?? 2026,
+                congregation: { name: 'Congregação Teste', congregationNumber: '12345' },
+                headcount: {
+                    activePublishers: 111,
+                    inactivePublishers: 8,
+                    elders: 13,
+                    ministerialServants: 6,
+                    regularPioneers: 27,
+                    continuousAuxPioneers: 2,
+                    unbaptizedPublishers: 4,
+                    fieldGroups: 7,
+                },
+                monthly: [],
+                annual: {
+                    monthsWithData: 12,
+                    peakPublishers: 107,
+                    avgPublishers: 103.5,
+                    avgAuxPioneers: 5.2,
+                    avgRegPioneers: 25.4,
+                    totalHours: 16200,
+                    avgBibleStudies: 58.3,
+                    avgMidweekAttendance: 95,
+                    avgWeekendAttendance: 112,
+                },
+            };
+        },
+        async getCoVisitPackageRpc(params) {
+            calls.push(`report.sc:${params?.serviceYear ?? 'curr'}`);
+            return {
+                generatedAt: '2026-12-03T07:00:00Z',
+                serviceYear: params?.serviceYear ?? 2026,
+                nextCoVisit: null,
+                s10: await this.getS10AnalysisRpc(params),
+                fieldGroups: [],
+                regularPioneers: [],
+                pastoralAttention: [],
+            };
+        },
+        async queueMissingRemindersRpc(input) {
+            calls.push(`report.remind:${input.referenceYear}-${input.referenceMonth}`);
+            return {
+                referenceYear: input.referenceYear,
+                referenceMonth: input.referenceMonth,
+                queuedCount: 3,
+                skippedDuplicates: 1,
+                recipients: [
+                    { publisherId: 'pub-99', publisherName: 'Irmão Pendente' },
+                ],
+            };
+        },
     };
     return { deps, calls };
 }
@@ -297,5 +416,92 @@ describe('Onda 1 · Bloco 1B — Núcleo de Secretaria (M4 + S-88 + DAV)', () =>
         assert.equal(okAtt.ok, true);
         assert.equal(okAtt.data?.totalCount, 97);
         assert.ok(calls.some((c) => c.startsWith('attendance.record:2026-11-26:midweek:85+12')));
+    });
+
+    it('Fase 4: valida S-4 em nome de terceiros (Secretário vs Dirigente), S-21, S-10, Pacote SC e lembretes M5', async () => {
+        const { deps, calls } = makeMockDeps();
+
+        const groupLeader: ActionActorContext = {
+            isAdmin: false,
+            actorPublisherId: 'pub-sg',
+            actorCongregationId: 'cong-1',
+            actorFieldGroupId: 'grp-1',
+            capabilities: new Set<CanonicalCapabilityKey>([
+                'governance.ui.desktop_suite',
+                'reports.group.view',
+                'reports.group.enter',
+            ]),
+        };
+
+        const secretary: ActionActorContext = {
+            isAdmin: false,
+            actorPublisherId: 'pub-sec',
+            actorCongregationId: 'cong-1',
+            actorFieldGroupId: 'grp-1',
+            capabilities: new Set<CanonicalCapabilityKey>([
+                'governance.ui.desktop_suite',
+                'reports.group.view',
+                'reports.group.enter',
+                'reports.field_service.enter',
+            ]),
+        };
+
+        // Dirigente lança S-4 de membro do PRÓPRIO grupo (ok), mas bloqueado em outro grupo
+        const okGrpS4 = await runReportSubmitS4ForPublisher(
+            { publisherId: 'pub-membro', targetFieldGroupId: 'grp-1', referenceYear: 2026, referenceMonth: 10, hasPreached: true },
+            groupLeader,
+            { shell: 'desktop_suite', confirmed: true },
+            deps
+        );
+        assert.equal(okGrpS4.ok, true);
+
+        const deniedOtherGrpS4 = await runReportSubmitS4ForPublisher(
+            { publisherId: 'pub-outro', targetFieldGroupId: 'grp-2', referenceYear: 2026, referenceMonth: 10, hasPreached: true },
+            groupLeader,
+            { shell: 'desktop_suite', confirmed: true },
+            deps
+        );
+        assert.equal(deniedOtherGrpS4.ok, false);
+        assert.equal(deniedOtherGrpS4.deniedAtLevel, 'scope');
+
+        // Dirigente NÃO acessa S-10 / Pacote SC da congregação inteira
+        const deniedS10 = await runReportGetS10Analysis({ serviceYear: 2026 }, groupLeader, { shell: 'desktop_suite' }, deps);
+        assert.equal(deniedS10.ok, false);
+        assert.equal(deniedS10.deniedAtLevel, 'capability');
+
+        // Secretário acessa lista mensal, S-21 de qualquer grupo, S-10, Pacote SC e lembretes (com confirmação)
+        const okMonth = await runReportListMonthReports({ referenceYear: 2026, referenceMonth: 10 }, secretary, { shell: 'desktop_suite' }, deps);
+        assert.equal(okMonth.ok, true);
+        assert.equal(okMonth.data?.s1Summary.preachedCount, 92);
+
+        const okS21 = await runReportGetS21Card({ publisherId: 'pub-outro', serviceYear: 2026, targetFieldGroupId: 'grp-2' }, secretary, { shell: 'desktop_suite' }, deps);
+        assert.equal(okS21.ok, true);
+        assert.equal(okS21.data?.totals.totalHours, 600);
+
+        const okS10 = await runReportGetS10Analysis({ serviceYear: 2026 }, secretary, { shell: 'desktop_suite' }, deps);
+        assert.equal(okS10.ok, true);
+        assert.equal(okS10.data?.annual.peakPublishers, 107);
+
+        const okSc = await runReportGetCoVisitPackage({ serviceYear: 2026 }, secretary, { shell: 'desktop_suite' }, deps);
+        assert.equal(okSc.ok, true);
+
+        const unconfirmedRemind = await runReportQueueMissingReminders(
+            { referenceYear: 2026, referenceMonth: 10 },
+            secretary,
+            { shell: 'desktop_suite', confirmed: false },
+            deps
+        );
+        assert.equal(unconfirmedRemind.ok, false);
+        assert.equal(unconfirmedRemind.deniedAtLevel, 'confirmation');
+
+        const okRemind = await runReportQueueMissingReminders(
+            { referenceYear: 2026, referenceMonth: 10 },
+            secretary,
+            { shell: 'desktop_suite', confirmed: true },
+            deps
+        );
+        assert.equal(okRemind.ok, true);
+        assert.equal(okRemind.data?.queuedCount, 3);
+        assert.ok(calls.includes('report.remind:2026-10'));
     });
 });

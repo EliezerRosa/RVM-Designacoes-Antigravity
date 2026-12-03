@@ -9,8 +9,13 @@
 import {
     closeSecretariatMonth,
     deletePublisherAbsence,
+    getCircuitOverseerVisitPackage,
+    getCongregationS10Analysis,
+    getPublisherS21Card,
     listMissingMonthlyReports,
+    listMonthS4Reports,
     queryS88Summary,
+    queueMissingS4Reminders,
     recordMeetingAttendance,
     recordOfficialFormInstance,
     setFamilyDelegation,
@@ -26,6 +31,7 @@ import {
     type MonthClosureInput,
     type NotificationRecipientInput,
     type PublisherAbsenceInput,
+    type QueueMissingRemindersInput,
     type S4ReportInput,
     type SecretariatDataSource,
 } from '../secretariat';
@@ -215,5 +221,119 @@ export async function runFormRecordOfficialInstance(
         actor,
         async (payload) => recordOfficialFormInstance(payload, deps),
         options
+    );
+}
+
+/**
+ * Lançamento de S-4 em nome de outro publicador (Secretário via `reports.enterCongregation`
+ * ou Dirigente de Grupo via `reports.enterGroup`, respeitando escopo de grupo).
+ */
+export async function runReportSubmitS4ForPublisher(
+    input: S4ReportInput & { readonly targetFieldGroupId?: string | null },
+    actor: ActionActorContext,
+    options: ActionExecutionOptions = {},
+    deps: SecretariatDataSource = supabaseSecretariatDataSource
+) {
+    const canEnterCongregation = actor.isAdmin || actor.capabilities.has('reports.field_service.enter');
+    const actionId = canEnterCongregation ? 'reports.enterCongregation' : 'reports.enterGroup';
+    return executeAtomicAction(
+        actionId,
+        input,
+        actor,
+        async (payload) => submitMonthlyS4Report(payload, deps),
+        {
+            ...options,
+            target: options.target || {
+                targetPublisherId: input.publisherId,
+                targetFieldGroupId: input.targetFieldGroupId ?? null,
+            },
+        }
+    );
+}
+
+export async function runReportListMonthReports(
+    params: { referenceYear: number; referenceMonth: number; fieldGroupId?: string | null },
+    actor: ActionActorContext,
+    options: ActionExecutionOptions = {},
+    deps: SecretariatDataSource = supabaseSecretariatDataSource
+) {
+    const canAll = actor.isAdmin || actor.capabilities.has('reports.field_service.enter');
+    return executeAtomicAction(
+        'report.listMonthReports',
+        params,
+        actor,
+        async (payload) => listMonthS4Reports(payload, deps),
+        {
+            ...options,
+            target: options.target || (canAll ? undefined : { targetFieldGroupId: params.fieldGroupId ?? actor.actorFieldGroupId }),
+        }
+    );
+}
+
+export async function runReportGetS21Card(
+    params: { publisherId: string; serviceYear?: number | null; targetFieldGroupId?: string | null },
+    actor: ActionActorContext,
+    options: ActionExecutionOptions = {},
+    deps: SecretariatDataSource = supabaseSecretariatDataSource
+) {
+    const canAll = actor.isAdmin || actor.capabilities.has('reports.field_service.enter');
+    return executeAtomicAction(
+        'report.getS21Card',
+        params,
+        actor,
+        async (payload) => getPublisherS21Card(payload, deps),
+        {
+            ...options,
+            target: options.target || (canAll ? undefined : { targetFieldGroupId: params.targetFieldGroupId ?? actor.actorFieldGroupId }),
+        }
+    );
+}
+
+export async function runReportGetS10Analysis(
+    params: { serviceYear?: number | null },
+    actor: ActionActorContext,
+    options: ActionExecutionOptions = {},
+    deps: SecretariatDataSource = supabaseSecretariatDataSource
+) {
+    return executeAtomicAction(
+        'report.getS10Analysis',
+        params,
+        actor,
+        async (payload) => getCongregationS10Analysis(payload, deps),
+        options
+    );
+}
+
+export async function runReportGetCoVisitPackage(
+    params: { serviceYear?: number | null },
+    actor: ActionActorContext,
+    options: ActionExecutionOptions = {},
+    deps: SecretariatDataSource = supabaseSecretariatDataSource
+) {
+    return executeAtomicAction(
+        'report.getCoVisitPackage',
+        params,
+        actor,
+        async (payload) => getCircuitOverseerVisitPackage(payload, deps),
+        options
+    );
+}
+
+export async function runReportQueueMissingReminders(
+    input: QueueMissingRemindersInput & { readonly fieldGroupId?: string | null },
+    actor: ActionActorContext,
+    options: ActionExecutionOptions = {},
+    deps: SecretariatDataSource = supabaseSecretariatDataSource
+) {
+    const canAll = actor.isAdmin || actor.capabilities.has('reports.field_service.enter');
+    return executeAtomicAction(
+        'report.queueMissingReminders',
+        input,
+        actor,
+        async (payload) => queueMissingS4Reminders(payload, deps),
+        {
+            ...options,
+            target: options.target || (canAll ? undefined : { targetFieldGroupId: input.fieldGroupId ?? actor.actorFieldGroupId }),
+        }
     );
 }

@@ -9,6 +9,7 @@ import { supabase } from '../../lib/supabase';
 import type {
     AttendanceRecordInput,
     AttendanceRecordResult,
+    CoVisitPackageData,
     EmergencyContactInput,
     EmergencyContactResult,
     FamilyDelegationInput,
@@ -21,12 +22,17 @@ import type {
     MonthClosureInput,
     MonthClosureResult,
     MonthClosureStatus,
+    MonthReportsListing,
     NotificationChannel,
     NotificationRecipientInput,
     NotificationRecipientResult,
     OfficialFormCode,
     PublisherAbsenceInput,
     PublisherAbsenceRecord,
+    QueueMissingRemindersInput,
+    QueueMissingRemindersResult,
+    S10AnalysisData,
+    S21CardData,
     S4ReportInput,
     S4ReportResult,
     S88MonthlyRow,
@@ -289,5 +295,51 @@ export const supabaseSecretariatDataSource: SecretariatDataSource = {
             formCode: (r.form_code as OfficialFormCode) ?? input.formCode,
             renderHash: String(r.render_hash ?? input.renderHash),
         };
+    },
+
+    async listMonthReportsRpc(params): Promise<MonthReportsListing> {
+        const { data, error } = await supabase.rpc('secretariat_list_month_reports', {
+            p_reference_year: params.referenceYear,
+            p_reference_month: params.referenceMonth,
+            p_field_group_id: params.fieldGroupId ?? null,
+        });
+        if (error) throw new Error(error.message);
+        return data as MonthReportsListing;
+    },
+
+    async getS21CardRpc(params): Promise<S21CardData> {
+        const { data, error } = await supabase.rpc('secretariat_get_s21_card', {
+            p_publisher_id: params.publisherId,
+            p_service_year: params.serviceYear ?? null,
+        });
+        if (error) throw new Error(error.message);
+        return data as S21CardData;
+    },
+
+    async getS10AnalysisRpc(params = {}): Promise<S10AnalysisData> {
+        const { data, error } = await supabase.rpc('secretariat_get_s10_analysis', {
+            p_service_year: params.serviceYear ?? null,
+        });
+        if (error) throw new Error(error.message);
+        return data as S10AnalysisData;
+    },
+
+    async getCoVisitPackageRpc(params = {}): Promise<CoVisitPackageData> {
+        const { data, error } = await supabase.rpc('secretariat_get_co_visit_package', {
+            p_service_year: params.serviceYear ?? null,
+        });
+        if (error) throw new Error(error.message);
+        return data as CoVisitPackageData;
+    },
+
+    async queueMissingRemindersRpc(input: QueueMissingRemindersInput): Promise<QueueMissingRemindersResult> {
+        const { data, error } = await supabase.rpc('secretariat_queue_missing_report_reminders', {
+            p_reference_year: input.referenceYear,
+            p_reference_month: input.referenceMonth,
+            p_publisher_ids: input.publisherIds ? [...input.publisherIds] : null,
+            p_custom_message: input.customMessage ?? null,
+        });
+        if (error) throw new Error(error.message);
+        return data as QueueMissingRemindersResult;
     },
 };

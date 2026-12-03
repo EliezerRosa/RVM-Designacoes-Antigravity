@@ -196,6 +196,206 @@ export interface FormInstanceResult {
     readonly renderHash: string;
 }
 
+// ============================================================================
+// FASE 4 — SECRETARIA COMPLETA (S-4 LOTE, S-21, S-10, PACOTE SC & LEMBRETES)
+// ============================================================================
+
+export type PublisherActivityStatus = 'active' | 'irregular' | 'inactive';
+
+export interface MonthlyS4PublisherRow {
+    readonly publisher_id: string;
+    readonly publisher_name: string;
+    readonly condition: string;
+    readonly service_status: string;
+    readonly field_group_id: string | null;
+    readonly field_group_name: string | null;
+    readonly is_serving: boolean;
+    readonly submitted: boolean;
+    readonly report_id: string | null;
+    readonly has_preached: boolean;
+    readonly hours: number | null;
+    readonly bible_studies: number;
+    readonly is_auxiliary_pioneer: boolean;
+    readonly is_regular_pioneer: boolean;
+    readonly is_special_pioneer: boolean;
+    readonly is_late_report: boolean;
+    readonly notes: string | null;
+    readonly consecutive_missed_months: number;
+    readonly activity_status: PublisherActivityStatus;
+}
+
+export interface MonthS1Summary {
+    readonly reportsCount: number;
+    readonly preachedCount: number;
+    readonly publishersCount: number;
+    readonly publishersStudies: number;
+    readonly auxiliaryPioneersCount: number;
+    readonly auxiliaryPioneersHours: number;
+    readonly auxiliaryPioneersStudies: number;
+    readonly regularPioneersCount: number;
+    readonly regularPioneersHours: number;
+    readonly regularPioneersStudies: number;
+    readonly specialPioneersCount: number;
+    readonly totalHours: number;
+    readonly totalBibleStudies: number;
+}
+
+export interface MonthReportsListing {
+    readonly referenceYear: number;
+    readonly referenceMonth: number;
+    readonly scope: 'congregation' | 'group';
+    readonly fieldGroupId: string | null;
+    readonly closure: {
+        readonly status: MonthClosureStatus;
+        readonly submittedAt: string | null;
+        readonly notes: string | null;
+    };
+    readonly s1Summary: MonthS1Summary;
+    readonly rows: readonly MonthlyS4PublisherRow[];
+}
+
+export interface S21MonthRow {
+    readonly ord: number;
+    readonly referenceYear: number;
+    readonly referenceMonth: number;
+    readonly submitted: boolean;
+    readonly hasPreached: boolean;
+    readonly hours: number | null;
+    readonly bibleStudies: number;
+    readonly isAuxiliaryPioneer: boolean;
+    readonly isLateReport: boolean;
+    readonly notes: string | null;
+}
+
+export interface S21CardData {
+    readonly serviceYear: number;
+    readonly availableServiceYears: readonly number[];
+    readonly congregation: {
+        readonly name?: string | null;
+        readonly congregationNumber?: string | null;
+    };
+    readonly publisher: {
+        readonly publisherId: string;
+        readonly name: string;
+        readonly gender: string;
+        readonly condition: string;
+        readonly serviceStatus: string;
+        readonly birthDate: string | null;
+        readonly baptismDate: string | null;
+        readonly hopeClass: string;
+        readonly fieldGroupName: string | null;
+        readonly isElder: boolean;
+        readonly isMinisterialServant: boolean;
+        readonly isRegularPioneer: boolean;
+        readonly isSpecialPioneer: boolean;
+        readonly pioneerStartDate: string | null;
+    };
+    readonly months: readonly S21MonthRow[];
+    readonly totals: {
+        readonly monthsReported: number;
+        readonly monthsPreached: number;
+        readonly auxMonthsCount: number;
+        readonly totalHours: number;
+        readonly totalStudies: number;
+        readonly avgHours: number;
+        readonly avgStudies: number;
+    };
+}
+
+export interface S10MonthlyRow {
+    readonly ord: number;
+    readonly referenceYear: number;
+    readonly referenceMonth: number;
+    readonly totalReporting: number;
+    readonly publishersCount: number;
+    readonly auxPioneersCount: number;
+    readonly regPioneersCount: number;
+    readonly totalHours: number;
+    readonly totalStudies: number;
+    readonly midweekAttendanceAvg: number | null;
+    readonly weekendAttendanceAvg: number | null;
+}
+
+export interface S10AnalysisData {
+    readonly serviceYear: number;
+    readonly congregation: {
+        readonly name?: string | null;
+        readonly congregationNumber?: string | null;
+    };
+    readonly headcount: {
+        readonly activePublishers: number;
+        readonly inactivePublishers: number;
+        readonly elders: number;
+        readonly ministerialServants: number;
+        readonly regularPioneers: number;
+        readonly continuousAuxPioneers: number;
+        readonly unbaptizedPublishers: number;
+        readonly fieldGroups: number;
+    };
+    readonly monthly: readonly S10MonthlyRow[];
+    readonly annual: {
+        readonly monthsWithData: number;
+        readonly peakPublishers: number;
+        readonly avgPublishers: number;
+        readonly avgAuxPioneers: number;
+        readonly avgRegPioneers: number;
+        readonly totalHours: number;
+        readonly avgBibleStudies: number;
+        readonly avgMidweekAttendance: number;
+        readonly avgWeekendAttendance: number;
+    };
+}
+
+export interface CoVisitPackageData {
+    readonly generatedAt: string;
+    readonly serviceYear: number;
+    readonly nextCoVisit: {
+        readonly title: string;
+        readonly startDate: string;
+        readonly endDate: string;
+        readonly notes: string | null;
+    } | null;
+    readonly s10: S10AnalysisData;
+    readonly fieldGroups: readonly {
+        readonly id: string;
+        readonly group_number: number;
+        readonly name: string;
+        readonly overseer_name: string | null;
+        readonly assistant_name: string | null;
+        readonly active_members: number;
+    }[];
+    readonly regularPioneers: readonly {
+        readonly publisher_id: string;
+        readonly publisher_name: string;
+        readonly field_group_name: string | null;
+        readonly months_reported: number;
+        readonly total_hours: number;
+        readonly avg_hours: number;
+        readonly avg_studies: number;
+    }[];
+    readonly pastoralAttention: readonly {
+        readonly publisher_id: string;
+        readonly publisher_name: string;
+        readonly field_group_name: string | null;
+        readonly missed_months: number;
+    }[];
+}
+
+export interface QueueMissingRemindersInput {
+    readonly referenceYear: number;
+    readonly referenceMonth: number;
+    readonly publisherIds?: readonly string[];
+    readonly customMessage?: string;
+}
+
+export interface QueueMissingRemindersResult {
+    readonly referenceYear: number;
+    readonly referenceMonth: number;
+    readonly queuedCount: number;
+    readonly skippedDuplicates: number;
+    readonly recipients: readonly { readonly publisherId: string; readonly publisherName: string }[];
+}
+
 export interface SecretariatDataSource {
     upsertAbsenceRpc(input: PublisherAbsenceInput): Promise<PublisherAbsenceRecord>;
     deleteAbsenceRpc(absenceId: string): Promise<{ id: string; publisherId: string; removed: boolean }>;
@@ -218,4 +418,16 @@ export interface SecretariatDataSource {
     recordFormInstanceRpc(
         input: FormInstanceInput & { readonly renderHash: string }
     ): Promise<FormInstanceResult>;
+    listMonthReportsRpc(params: {
+        referenceYear: number;
+        referenceMonth: number;
+        fieldGroupId?: string | null;
+    }): Promise<MonthReportsListing>;
+    getS21CardRpc(params: {
+        publisherId: string;
+        serviceYear?: number | null;
+    }): Promise<S21CardData>;
+    getS10AnalysisRpc(params?: { serviceYear?: number | null }): Promise<S10AnalysisData>;
+    getCoVisitPackageRpc(params?: { serviceYear?: number | null }): Promise<CoVisitPackageData>;
+    queueMissingRemindersRpc(input: QueueMissingRemindersInput): Promise<QueueMissingRemindersResult>;
 }

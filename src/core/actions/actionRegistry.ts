@@ -1486,6 +1486,90 @@ export const ATOMIC_ACTIONS: readonly AtomicActionSpec[] = [
             ui4Module: 'midweek',
         },
     },
+
+    // =========================================================================
+    // 13. FASE 4 — SECRETARIA COMPLETA (S-4 LOTE, S-21, S-10, PACOTE SC & LEMBRETES)
+    // =========================================================================
+    {
+        actionId: 'report.listMonthReports',
+        title: 'Listar relatórios S-4 do mês com status de atividade (Ativo/Irregular/Inativo) e resumo S-1',
+        domain: 'reports',
+        kind: 'query',
+        requiredCapability: 'reports.group.view',
+        scopeRule: 'group_only',
+        risk: 'low',
+        requiresConfirmation: false,
+        rpcName: 'secretariat_list_month_reports',
+        uiExposure: {
+            shells: ['classic_rvm', 'conversa', 'mobile', 'desktop_suite'],
+            ui3MiniApp: 'reports',
+            ui4Module: 'reports',
+        },
+    },
+    {
+        actionId: 'report.getS21Card',
+        title: 'Consultar e imprimir Cartão Individual de Publicador (S-21) por ano de serviço',
+        domain: 'reports',
+        kind: 'document',
+        requiredCapability: 'reports.group.view',
+        scopeRule: 'group_only',
+        risk: 'low',
+        requiresConfirmation: false,
+        rpcName: 'secretariat_get_s21_card',
+        uiExposure: {
+            shells: ['classic_rvm', 'conversa', 'mobile', 'desktop_suite'],
+            ui3MiniApp: 'reports',
+            ui4Module: 'reports',
+        },
+    },
+    {
+        actionId: 'report.getS10Analysis',
+        title: 'Consultar e imprimir Análise Anual da Congregação (S-10)',
+        domain: 'reports',
+        kind: 'document',
+        requiredCapability: 'reports.field_service.enter',
+        scopeRule: 'congregation',
+        risk: 'low',
+        requiresConfirmation: false,
+        rpcName: 'secretariat_get_s10_analysis',
+        uiExposure: {
+            shells: ['classic_rvm', 'conversa', 'mobile', 'desktop_suite'],
+            ui3MiniApp: 'reports',
+            ui4Module: 'reports',
+        },
+    },
+    {
+        actionId: 'report.getCoVisitPackage',
+        title: 'Gerar Pacote Consolidado da Visita do Superintendente de Circuito (SC)',
+        domain: 'reports',
+        kind: 'document',
+        requiredCapability: 'reports.field_service.enter',
+        scopeRule: 'congregation',
+        risk: 'low',
+        requiresConfirmation: false,
+        rpcName: 'secretariat_get_co_visit_package',
+        uiExposure: {
+            shells: ['classic_rvm', 'conversa', 'mobile', 'desktop_suite'],
+            ui3MiniApp: 'reports',
+            ui4Module: 'reports',
+        },
+    },
+    {
+        actionId: 'report.queueMissingReminders',
+        title: 'Enfileirar lembretes de relatório S-4 em falta na mensageria canônica',
+        domain: 'reports',
+        kind: 'command',
+        requiredCapability: 'reports.group.enter',
+        scopeRule: 'group_only',
+        risk: 'medium',
+        requiresConfirmation: true,
+        rpcName: 'secretariat_queue_missing_report_reminders',
+        uiExposure: {
+            shells: ['classic_rvm', 'conversa', 'mobile', 'desktop_suite'],
+            ui3MiniApp: 'reports',
+            ui4Module: 'reports',
+        },
+    },
 ] as const;
 
 const ACTION_BY_ID = new Map<string, AtomicActionSpec>(
