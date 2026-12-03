@@ -6,6 +6,7 @@ import {
   ASSIGNMENT_STATE_DISPLAY,
   buildExplanationFactors,
   deriveAssignmentState,
+  filterWeekBoardRows,
   getStateDisplayMeta,
   summarizeWeekBoardCounts,
   type AssignmentDerivedState,
@@ -160,6 +161,54 @@ describe('Onda 4 (M3) — Máquina dos 7 Estados Derivados & Explicabilidade', (
     assert.equal(summary.criticalCount, 2);
     assert.equal(summary.warningCount, 1);
     assert.equal(summary.counts.ACCEPTED, 1);
+  });
+
+  it('regressão 2026-11-30: substituição resolvida e confirmada não retorna DECLINED, e partes herdadas do Presidente ficam ocultas por padrão', () => {
+    // Titular anterior recusou (hadRefusal histórico), mas parte foi substituída e confirmada pelo novo titular
+    assert.equal(
+      deriveAssignmentState({
+        legacyStatus: 'DESIGNADA',
+        publisherId: 'pub-substituto',
+        isSubstitution: true,
+        needsReassignment: false,
+        hadRefusal: true,
+        hasSentDispatch: true,
+        hasConfirmed: true,
+      }).state,
+      'ACCEPTED'
+    );
+
+    // Parte com recusa ativa (status REJEITADA) continua DECLINED mesmo se marcada como substituição
+    assert.equal(
+      deriveAssignmentState({
+        legacyStatus: 'REJEITADA',
+        publisherId: 'pub-substituto',
+        isSubstitution: true,
+        needsReassignment: true,
+        hadRefusal: true,
+        hasConfirmed: true,
+      }).state,
+      'DECLINED'
+    );
+
+    // Filtro padrão oculta partes herdadas do Presidente e recalcula total/contadores
+    const boardRows = [
+      { id: '1', derived_state: 'ACCEPTED' as AssignmentDerivedState, is_chairman_derived: false },
+      { id: '2', derived_state: 'ACCEPTED' as AssignmentDerivedState, is_chairman_derived: true },
+      { id: '3', derived_state: 'ACCEPTED' as AssignmentDerivedState, is_chairman_derived: true },
+      { id: '4', derived_state: 'UNSENT' as AssignmentDerivedState, is_chairman_derived: false },
+    ];
+
+    const defaultFiltered = filterWeekBoardRows(boardRows);
+    assert.equal(defaultFiltered.visibleRows.length, 2);
+    assert.equal(defaultFiltered.hiddenChairmanCount, 2);
+    assert.equal(defaultFiltered.summary.total, 2);
+    assert.equal(defaultFiltered.summary.counts.ACCEPTED, 1);
+
+    const optIn = filterWeekBoardRows(boardRows, { includeChairmanDerived: true });
+    assert.equal(optIn.visibleRows.length, 4);
+    assert.equal(optIn.hiddenChairmanCount, 0);
+    assert.equal(optIn.summary.counts.ACCEPTED, 3);
   });
 
   it('mantém fronteira arquitetural isolada e vocabulário 100% neutro', () => {

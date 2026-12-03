@@ -42,8 +42,10 @@ import {
   type ActionActorContext,
 } from '../../../core/actions';
 import {
+  filterWeekBoardRows,
   getStateDisplayMeta,
   type AssignmentDerivedState,
+  type WeekAssignmentBoard,
 } from '../../../core/lifecycle';
 import type { SupportScheduleTypeCode } from '../../../core/schedules';
 import {
@@ -199,12 +201,42 @@ export function ActionRunnerSheet({
   const [dncFlag, setDncFlag] = useState(true);
   const [s13Export, setS13Export] = useState<{ filename: string; csvContent: string } | null>(null);
 
-  // Estados Onda 4 (M5 — Política de Orçamento / Kill-Switch FinOps IA)
+  // Estados Onda 4 (M3 — Quadro 7 estados + M5 — Política de Orçamento / Kill-Switch FinOps IA)
+  const [weekBoardRaw, setWeekBoardRaw] = useState<WeekAssignmentBoard | null>(null);
+  const [showChairmanDerived, setShowChairmanDerived] = useState(false);
   const [monthlyBudgetUsd, setMonthlyBudgetUsd] = useState('3.00');
   const [warnThresholdPct, setWarnThresholdPct] = useState('80');
   const [hardStopPct, setHardStopPct] = useState('100');
   const [l2ShadowMode, setL2ShadowMode] = useState(true);
   const [l3Enabled, setL3Enabled] = useState(true);
+
+  // Reconcilia filtro de partes herdadas do Presidente (ocultas por padrão, exibidas por opção)
+  useEffect(() => {
+    if (spec?.actionId !== 'assignment.getWeekBoard' || !weekBoardRaw) return;
+    const { visibleRows, hiddenChairmanCount, summary } = filterWeekBoardRows(weekBoardRaw.rows, {
+      includeChairmanDerived: showChairmanDerived,
+    });
+    const summaryText = Object.entries(summary.counts || {})
+      .map(([st, cnt]) => {
+        const meta = getStateDisplayMeta(st as AssignmentDerivedState);
+        return `${meta.icon} ${meta.shortLabelPt}: ${cnt}`;
+      })
+      .join(' · ');
+    setFeedback({
+      ok: (summary.counts.DECLINED ?? 0) === 0 && (summary.counts.CONFLICTING_ABSENCE ?? 0) === 0,
+      text: `${weekBoardRaw.weekId || 'Semana'} (${summary.total} parte(s)${hiddenChairmanCount > 0 ? ` · ${hiddenChairmanCount} herdadas ocultas` : ''})${summaryText ? ` — ${summaryText}` : ''}`,
+    });
+    setQueryRows(
+      visibleRows.slice(0, 30).map((r) => {
+        const meta = getStateDisplayMeta(r.derived_state);
+        return {
+          title: `${meta.icon} ${r.tipo_parte || r.part_title || 'Parte'} — ${r.publisher_name || 'Vaga'}`,
+          subtitle: r.state_explanation_pt,
+          badge: meta.shortLabelPt,
+        };
+      })
+    );
+  }, [spec?.actionId, weekBoardRaw, showChairmanDerived]);
 
   useEffect(() => {
     const id = spec?.actionId;
@@ -349,29 +381,10 @@ export function ActionRunnerSheet({
           const res = await runAssignmentGetWeekBoard({}, actor, { shell: 'mobile' });
           if (!cancelled) {
             if (!res.ok || !res.data) {
+              setWeekBoardRaw(null);
               setFeedback({ ok: false, text: res.error || 'Sem permissão para o quadro semanal de 7 estados.' });
             } else {
-              const board = res.data;
-              const summaryText = Object.entries(board.counts || {})
-                .map(([st, cnt]) => {
-                  const meta = getStateDisplayMeta(st as AssignmentDerivedState);
-                  return `${meta.icon} ${meta.shortLabelPt}: ${cnt}`;
-                })
-                .join(' · ');
-              setFeedback({
-                ok: (board.counts.DECLINED ?? 0) === 0 && (board.counts.CONFLICTING_ABSENCE ?? 0) === 0,
-                text: `${board.weekId || 'Semana'} (${board.total} parte(s))${summaryText ? ` — ${summaryText}` : ''}`,
-              });
-              setQueryRows(
-                board.rows.slice(0, 30).map((r) => {
-                  const meta = getStateDisplayMeta(r.derived_state);
-                  return {
-                    title: `${meta.icon} ${r.tipo_parte || r.part_title || 'Parte'} — ${r.publisher_name || 'Vaga'}`,
-                    subtitle: r.state_explanation_pt,
-                    badge: meta.shortLabelPt,
-                  };
-                })
-              );
+              setWeekBoardRaw(res.data);
             }
           }
         } else if (spec.actionId === 'messaging.getTimeline') {
@@ -932,6 +945,26 @@ export function ActionRunnerSheet({
                   ⬇ Baixar {s13Export.filename}
                 </button>
               </div>
+            ) : null}
+            {spec?.actionId === 'assignment.getWeekBoard' && weekBoardRaw ? (
+              <label
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  fontSize: 12,
+                  color: 'var(--mob-muted)',
+                  marginBottom: 8,
+                  cursor: 'pointer',
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={showChairmanDerived}
+                  onChange={(e) => setShowChairmanDerived(e.target.checked)}
+                />
+                Exibir partes herdadas do Presidente
+              </label>
             ) : null}
             {busy ? <p style={{ fontSize: 12.5, color: 'var(--mob-muted)' }}>Consultando Portão DAV…</p> : null}
             {feedback ? (

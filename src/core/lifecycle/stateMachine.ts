@@ -102,6 +102,10 @@ function diffCalendarDays(targetIso: string, refIso: string): number | null {
 export function deriveAssignmentState(input: AssignmentStateInput): DerivedStateResult {
   const normStatus = (input.legacyStatus ?? '').trim().toUpperCase();
   const reason = (input.reassignmentReason ?? '').trim();
+  const resolvedSubstitution =
+    Boolean(input.isSubstitution) &&
+    !Boolean(input.needsReassignment) &&
+    normStatus !== 'REJEITADA';
 
   if (normStatus === 'CONCLUIDA') {
     return {
@@ -130,7 +134,7 @@ export function deriveAssignmentState(input: AssignmentStateInput): DerivedState
     };
   }
 
-  if (normStatus === 'REJEITADA' || input.hadRefusal) {
+  if (normStatus === 'REJEITADA' || (input.hadRefusal && !(resolvedSubstitution && input.hasConfirmed))) {
     return {
       state: 'DECLINED',
       severity: 'critical',
@@ -139,7 +143,7 @@ export function deriveAssignmentState(input: AssignmentStateInput): DerivedState
     };
   }
 
-  if (input.isSubstitution && !input.needsReassignment && !input.hasSentDispatch) {
+  if (resolvedSubstitution && !input.hasSentDispatch && !input.hasConfirmed) {
     return {
       state: 'REASSIGNED',
       severity: 'warning',
@@ -277,5 +281,39 @@ export function summarizeWeekBoardCounts(rows: readonly Pick<AssignmentBoardRow,
     criticalCount,
     warningCount,
     counts,
+  };
+}
+
+/**
+ * Filtra as partes herdadas automaticamente do Presidente (`is_chairman_derived = true`),
+ * ocultas por padrão nas UIs (exibidas apenas sob opção explícita do usuário),
+ * recalculando contadores e total para manter os chips do quadro 100% fiéis.
+ */
+export function filterWeekBoardRows<
+  TRow extends Pick<AssignmentBoardRow, 'derived_state' | 'is_chairman_derived'>
+>(
+  rows: readonly TRow[],
+  options: { readonly includeChairmanDerived?: boolean } = {}
+): {
+  visibleRows: TRow[];
+  hiddenChairmanCount: number;
+  summary: ReturnType<typeof summarizeWeekBoardCounts>;
+} {
+  const includeChairman = options.includeChairmanDerived === true;
+  let hiddenChairmanCount = 0;
+  const visibleRows: TRow[] = [];
+
+  for (const row of rows) {
+    if (!includeChairman && row.is_chairman_derived) {
+      hiddenChairmanCount += 1;
+      continue;
+    }
+    visibleRows.push(row);
+  }
+
+  return {
+    visibleRows,
+    hiddenChairmanCount,
+    summary: summarizeWeekBoardCounts(visibleRows),
   };
 }

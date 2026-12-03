@@ -30,6 +30,7 @@ import {
   type LifecycleMessagingPortInterface,
 } from '../ports/lifecycleMessagingPort';
 import {
+  filterWeekBoardRows,
   getStateDisplayMeta,
   type AssignmentDerivedState,
 } from '../../../core/lifecycle';
@@ -2789,16 +2790,22 @@ export async function planTurn(
       };
     }
     const { board } = res;
-    const summaryPairs = Object.entries(board.counts || {})
+    const { visibleRows, summary } = filterWeekBoardRows(board.rows, {
+      includeChairmanDerived: false,
+    });
+    const effectiveCounts =
+      visibleRows.length > 0 ? summary.counts : board.counts || {};
+    const effectiveTotal = visibleRows.length > 0 ? summary.total : board.total;
+    const summaryPairs = Object.entries(effectiveCounts)
       .map(([st, cnt]) => {
         const meta = getStateDisplayMeta(st as AssignmentDerivedState);
         return `${meta.icon} ${meta.labelPt}: ${cnt}`;
       })
       .join(' · ');
     const text =
-      board.total === 0
+      effectiveTotal === 0
         ? 'Nenhuma designação encontrada para o quadro semanal.'
-        : `Quadro de 7 estados (${board.weekId || 'próxima semana'} — ${board.total} parte(s)): ${summaryPairs}`;
+        : `Quadro de 7 estados (${board.weekId || 'próxima semana'} — ${effectiveTotal} parte(s)): ${summaryPairs}`;
     return {
       message: {
         id: messageId,
@@ -2810,7 +2817,7 @@ export async function planTurn(
         cardData: {
           type: 'assignment-week-board',
           title: `Quadro de 7 Estados · ${board.weekId || 'Semana'}`,
-          items: board.rows.slice(0, 20).map((r) => {
+          items: visibleRows.slice(0, 20).map((r) => {
             const meta = getStateDisplayMeta(r.derived_state);
             return {
               id: r.id,
