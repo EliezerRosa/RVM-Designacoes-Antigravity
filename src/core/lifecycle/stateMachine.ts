@@ -285,12 +285,32 @@ export function summarizeWeekBoardCounts(rows: readonly Pick<AssignmentBoardRow,
 }
 
 /**
- * Filtra as partes herdadas automaticamente do Presidente (`is_chairman_derived = true`),
+ * Identifica cânticos estruturais da apostila (`Cântico Inicial`, `Cântico do Meio`,
+ * `Cântico Final`), que não são partes designáveis e pertencem apenas à aba Apostila
+ * da UI 1 (por opção) e ao S-140.
+ */
+export function isNonAssignableSongPart(
+  tipoParte?: string | null,
+  partTitle?: string | null
+): boolean {
+  const norm = `${tipoParte ?? ''} ${partTitle ?? ''}`
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  return /\bcantico\b/.test(norm);
+}
+
+/**
+ * Filtra cânticos não-designáveis (sempre excluídos do quadro de designações) e as
+ * partes herdadas automaticamente do Presidente (`is_chairman_derived = true`),
  * ocultas por padrão nas UIs (exibidas apenas sob opção explícita do usuário),
  * recalculando contadores e total para manter os chips do quadro 100% fiéis.
  */
 export function filterWeekBoardRows<
-  TRow extends Pick<AssignmentBoardRow, 'derived_state' | 'is_chairman_derived'>
+  TRow extends Pick<AssignmentBoardRow, 'derived_state' | 'is_chairman_derived'> & {
+    tipo_parte?: string | null;
+    part_title?: string | null;
+  }
 >(
   rows: readonly TRow[],
   options: { readonly includeChairmanDerived?: boolean } = {}
@@ -304,6 +324,9 @@ export function filterWeekBoardRows<
   const visibleRows: TRow[] = [];
 
   for (const row of rows) {
+    if (isNonAssignableSongPart(row.tipo_parte, row.part_title)) {
+      continue;
+    }
     if (!includeChairman && row.is_chairman_derived) {
       hiddenChairmanCount += 1;
       continue;

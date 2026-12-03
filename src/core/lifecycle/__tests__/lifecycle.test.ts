@@ -191,12 +191,13 @@ describe('Onda 4 (M3) — Máquina dos 7 Estados Derivados & Explicabilidade', (
       'DECLINED'
     );
 
-    // Filtro padrão oculta partes herdadas do Presidente e recalcula total/contadores
+    // Filtro padrão oculta cânticos não-designáveis (sempre) e partes herdadas do Presidente (por padrão)
     const boardRows = [
-      { id: '1', derived_state: 'ACCEPTED' as AssignmentDerivedState, is_chairman_derived: false },
-      { id: '2', derived_state: 'ACCEPTED' as AssignmentDerivedState, is_chairman_derived: true },
-      { id: '3', derived_state: 'ACCEPTED' as AssignmentDerivedState, is_chairman_derived: true },
-      { id: '4', derived_state: 'UNSENT' as AssignmentDerivedState, is_chairman_derived: false },
+      { id: '1', tipo_parte: 'Presidente', derived_state: 'ACCEPTED' as AssignmentDerivedState, is_chairman_derived: false },
+      { id: 'song-1', tipo_parte: 'Cântico Inicial', derived_state: 'UNSENT' as AssignmentDerivedState, is_chairman_derived: false },
+      { id: '2', tipo_parte: 'Oração Inicial', derived_state: 'ACCEPTED' as AssignmentDerivedState, is_chairman_derived: true },
+      { id: '3', tipo_parte: 'Comentários Iniciais', derived_state: 'ACCEPTED' as AssignmentDerivedState, is_chairman_derived: true },
+      { id: '4', tipo_parte: 'Dirigente EBC', derived_state: 'UNSENT' as AssignmentDerivedState, is_chairman_derived: false },
     ];
 
     const defaultFiltered = filterWeekBoardRows(boardRows);
@@ -204,11 +205,13 @@ describe('Onda 4 (M3) — Máquina dos 7 Estados Derivados & Explicabilidade', (
     assert.equal(defaultFiltered.hiddenChairmanCount, 2);
     assert.equal(defaultFiltered.summary.total, 2);
     assert.equal(defaultFiltered.summary.counts.ACCEPTED, 1);
+    assert.equal(defaultFiltered.summary.counts.UNSENT, 1);
 
     const optIn = filterWeekBoardRows(boardRows, { includeChairmanDerived: true });
     assert.equal(optIn.visibleRows.length, 4);
     assert.equal(optIn.hiddenChairmanCount, 0);
     assert.equal(optIn.summary.counts.ACCEPTED, 3);
+    assert.equal(optIn.visibleRows.some((r) => r.id === 'song-1'), false);
   });
 
   it('mantém fronteira arquitetural isolada e vocabulário 100% neutro', () => {
