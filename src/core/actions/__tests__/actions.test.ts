@@ -9,6 +9,9 @@ import {
     getVisibleDesktopSuiteModules,
     getVisibleUiShells,
     runAssignmentGetWeekBoard,
+    runCongregationUpdateSettings,
+    runDirectoryUpsertFieldGroup,
+    runDirectorySetPublisherTags,
     runGovernanceSetUiAccess,
     type ActionActorContext,
 } from '../index';
@@ -227,5 +230,42 @@ describe('Onda 0 — Portão Único de Micro-Funções Atômicas DAV & Concessã
         );
         assert.equal(res.ok, true);
         assert.equal(res.data?.weekId, '2026-12-07');
+    });
+
+    it('Fase 1 DAVs (configurações, grupos e tags) exigem congregation.admin e confirmação explícita', async () => {
+        const viewer = makeActor({
+            capabilities: new Set<CanonicalCapabilityKey>(['governance.ui.desktop_suite', 'congregation.view_all']),
+        });
+        const deniedSettings = await runCongregationUpdateSettings(
+            {
+                name: 'Congregação Teste',
+                midweekDow: 4,
+                midweekTime: '19:30',
+                weekendDow: 7,
+                weekendTime: '18:00',
+                schoolSize: 1,
+            },
+            viewer,
+            { shell: 'desktop_suite', confirmed: true }
+        );
+        assert.equal(deniedSettings.ok, false);
+        assert.equal(deniedSettings.deniedAtLevel, 'capability');
+
+        const admin = makeActor({ isAdmin: true });
+        const unconfirmedGroup = await runDirectoryUpsertFieldGroup(
+            { groupNumber: 8, name: 'Grupo 8' },
+            admin,
+            { shell: 'desktop_suite', confirmed: false }
+        );
+        assert.equal(unconfirmedGroup.ok, false);
+        assert.equal(unconfirmedGroup.deniedAtLevel, 'confirmation');
+
+        const unconfirmedTags = await runDirectorySetPublisherTags(
+            { publisherId: 'pub-2', tagLabels: ['Pioneiro'] },
+            admin,
+            { shell: 'desktop_suite', confirmed: false }
+        );
+        assert.equal(unconfirmedTags.ok, false);
+        assert.equal(unconfirmedTags.deniedAtLevel, 'confirmation');
     });
 });

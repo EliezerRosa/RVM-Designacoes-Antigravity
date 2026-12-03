@@ -31,7 +31,31 @@ export interface CongregationRecord {
     midweekTime: string;
     weekendDow: number;
     weekendTime: string;
+    schoolSize?: number;
+    futureMidweekDow?: number | null;
+    futureMidweekTime?: string | null;
+    futureWeekendDow?: number | null;
+    futureWeekendTime?: string | null;
+    futureEffectiveDate?: string | null;
     isActive: boolean;
+    updatedAt?: string;
+}
+
+export interface CongregationSettingsUpdateInput {
+    congregationId?: string;
+    name: string;
+    congregationNumber?: string | null;
+    timezone?: string;
+    midweekDow: number;
+    midweekTime: string;
+    weekendDow: number;
+    weekendTime: string;
+    schoolSize: number;
+    futureMidweekDow?: number | null;
+    futureMidweekTime?: string | null;
+    futureWeekendDow?: number | null;
+    futureWeekendTime?: string | null;
+    futureEffectiveDate?: string | null;
 }
 
 export interface FieldGroupRecord {
@@ -40,8 +64,35 @@ export interface FieldGroupRecord {
     groupNumber: number;
     name: string;
     overseerPublisherId: string | null;
+    overseerName?: string | null;
     assistantPublisherId: string | null;
+    assistantName?: string | null;
+    memberCount?: number;
     isActive: boolean;
+}
+
+export interface UpsertFieldGroupInput {
+    id?: string | null;
+    congregationId?: string;
+    groupNumber: number;
+    name: string;
+    overseerPublisherId?: string | null;
+    assistantPublisherId?: string | null;
+    isActive?: boolean;
+}
+
+export interface DirectoryTagRecord {
+    id: string;
+    slug: string;
+    label: string;
+    color?: string | null;
+    publisherIds: string[];
+}
+
+export interface SetPublisherTagsInput {
+    publisherId: string;
+    tagLabels: string[];
+    congregationId?: string;
 }
 
 export interface UnifiedPublisherRecord {

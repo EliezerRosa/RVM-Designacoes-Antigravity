@@ -9,17 +9,29 @@ import { supabase } from '../../lib/supabase';
 import type { CanonicalCapabilityKey } from '../../contracts/canonicalPublisherContract';
 import {
     createDirectoryPublisher,
+    getCongregationSettings,
+    listDirectoryFieldGroups,
+    listDirectoryTags,
     setDirectoryPublisherCapabilities,
     setDirectoryPublisherFieldGroup,
     setDirectoryPublisherPrivileges,
     setDirectoryPublisherRoles,
+    setDirectoryPublisherTags,
     supabaseDirectoryDataSource,
+    updateCongregationSettings,
+    upsertDirectoryFieldGroup,
+    type CongregationRecord,
+    type CongregationSettingsUpdateInput,
     type CreateDirectoryPublisherInput,
     type DirectoryDataSource,
+    type DirectoryTagRecord,
+    type FieldGroupRecord,
     type SetPublisherCapabilitiesInput,
     type SetPublisherPrivilegesInput,
     type SetPublisherRolesInput,
+    type SetPublisherTagsInput,
     type UnifiedPublisherRecord,
+    type UpsertFieldGroupInput,
 } from '../directory';
 import { UI_SHELL_CAPABILITY_MAP, type UiShellKey } from '../directory/capabilityResolver';
 import { executeAtomicAction } from './actionDispatcher';
@@ -223,5 +235,98 @@ export async function runGovernanceListUiAccess(
             return { ok: true, data: rows };
         },
         options
+    );
+}
+
+export async function runCongregationGetSettings(
+    params: { congregationId?: string } = {},
+    actor: ActionActorContext,
+    options: ActionExecutionOptions = {},
+    deps: DirectoryDataSource = supabaseDirectoryDataSource
+): Promise<ActionExecutionResult<CongregationRecord>> {
+    return executeAtomicAction(
+        'congregation.getSettings',
+        params,
+        actor,
+        async (payload) => getCongregationSettings(payload.congregationId, deps),
+        options
+    );
+}
+
+export async function runCongregationUpdateSettings(
+    input: CongregationSettingsUpdateInput,
+    actor: ActionActorContext,
+    options: ActionExecutionOptions = {},
+    deps: DirectoryDataSource = supabaseDirectoryDataSource
+): Promise<ActionExecutionResult<CongregationRecord>> {
+    return executeAtomicAction(
+        'congregation.updateSettings',
+        input,
+        actor,
+        async (payload) => updateCongregationSettings(payload, deps),
+        options
+    );
+}
+
+export async function runDirectoryListFieldGroups(
+    params: { congregationId?: string } = {},
+    actor: ActionActorContext,
+    options: ActionExecutionOptions = {},
+    deps: DirectoryDataSource = supabaseDirectoryDataSource
+): Promise<ActionExecutionResult<FieldGroupRecord[]>> {
+    return executeAtomicAction(
+        'directory.listFieldGroups',
+        params,
+        actor,
+        async (payload) => listDirectoryFieldGroups(payload.congregationId, deps),
+        options
+    );
+}
+
+export async function runDirectoryUpsertFieldGroup(
+    input: UpsertFieldGroupInput,
+    actor: ActionActorContext,
+    options: ActionExecutionOptions = {},
+    deps: DirectoryDataSource = supabaseDirectoryDataSource
+): Promise<ActionExecutionResult<FieldGroupRecord>> {
+    return executeAtomicAction(
+        'directory.upsertFieldGroup',
+        input,
+        actor,
+        async (payload) => upsertDirectoryFieldGroup(payload, deps),
+        options
+    );
+}
+
+export async function runDirectoryListTags(
+    params: { congregationId?: string } = {},
+    actor: ActionActorContext,
+    options: ActionExecutionOptions = {},
+    deps: DirectoryDataSource = supabaseDirectoryDataSource
+): Promise<ActionExecutionResult<DirectoryTagRecord[]>> {
+    return executeAtomicAction(
+        'directory.listTags',
+        params,
+        actor,
+        async (payload) => listDirectoryTags(payload.congregationId, deps),
+        options
+    );
+}
+
+export async function runDirectorySetPublisherTags(
+    input: SetPublisherTagsInput,
+    actor: ActionActorContext,
+    options: ActionExecutionOptions = {},
+    deps: DirectoryDataSource = supabaseDirectoryDataSource
+): Promise<ActionExecutionResult<{ publisherId: string; tags: string[] }>> {
+    return executeAtomicAction(
+        'directory.setPublisherTags',
+        input,
+        actor,
+        async (payload) => setDirectoryPublisherTags(payload, deps),
+        {
+            ...options,
+            target: options.target || { targetPublisherId: input.publisherId },
+        }
     );
 }

@@ -25,9 +25,13 @@ import {
     DEFAULT_CONGREGATION_ID,
     type CapabilityGrantSource,
     type CongregationRecord,
+    type CongregationSettingsUpdateInput,
+    type DirectoryTagRecord,
     type EffectiveUserCapabilities,
     type FieldGroupRecord,
+    type SetPublisherTagsInput,
     type UnifiedPublisherRecord,
+    type UpsertFieldGroupInput,
 } from './types';
 
 export interface DirectoryDataSource {
@@ -71,6 +75,12 @@ export interface DirectoryDataSource {
         publisherId: string;
         fieldGroupId: string | null;
     }): Promise<{ publisherId: string; fieldGroupId: string | null; fieldGroupName: string | null; updatedAt: string }>;
+    getCongregationSettingsRpc?(congregationId?: string): Promise<CongregationRecord>;
+    updateCongregationSettingsRpc?(input: CongregationSettingsUpdateInput): Promise<CongregationRecord>;
+    listFieldGroupsEnrichedRpc?(congregationId?: string): Promise<FieldGroupRecord[]>;
+    upsertFieldGroupRpc?(input: UpsertFieldGroupInput): Promise<FieldGroupRecord>;
+    listTagsRpc?(congregationId?: string): Promise<DirectoryTagRecord[]>;
+    setPublisherTagsRpc?(input: SetPublisherTagsInput): Promise<{ publisherId: string; tags: string[] }>;
 }
 
 function mapUnifiedRow(row: Record<string, unknown>): UnifiedPublisherRecord {
@@ -301,5 +311,74 @@ export const supabaseDirectoryDataSource: DirectoryDataSource = {
             fieldGroupName: rec.fieldGroupName ? String(rec.fieldGroupName) : null,
             updatedAt: String(rec.updatedAt || new Date().toISOString()),
         };
+    },
+
+    async getCongregationSettingsRpc(congregationId = DEFAULT_CONGREGATION_ID): Promise<CongregationRecord> {
+        const { data, error } = await supabase.rpc('congregation_get_settings', {
+            p_congregation_id: congregationId,
+        });
+        if (error) throw error;
+        return data as CongregationRecord;
+    },
+
+    async updateCongregationSettingsRpc(input: CongregationSettingsUpdateInput): Promise<CongregationRecord> {
+        const { data, error } = await supabase.rpc('congregation_update_settings', {
+            p_name: input.name,
+            p_congregation_number: input.congregationNumber ?? null,
+            p_timezone: input.timezone ?? 'America/Sao_Paulo',
+            p_midweek_dow: input.midweekDow,
+            p_midweek_time: input.midweekTime,
+            p_weekend_dow: input.weekendDow,
+            p_weekend_time: input.weekendTime,
+            p_school_size: input.schoolSize,
+            p_future_midweek_dow: input.futureMidweekDow ?? null,
+            p_future_midweek_time: input.futureMidweekTime ?? null,
+            p_future_weekend_dow: input.futureWeekendDow ?? null,
+            p_future_weekend_time: input.futureWeekendTime ?? null,
+            p_future_effective_date: input.futureEffectiveDate ?? null,
+            p_congregation_id: input.congregationId ?? DEFAULT_CONGREGATION_ID,
+        });
+        if (error) throw error;
+        return data as CongregationRecord;
+    },
+
+    async listFieldGroupsEnrichedRpc(congregationId = DEFAULT_CONGREGATION_ID): Promise<FieldGroupRecord[]> {
+        const { data, error } = await supabase.rpc('directory_list_field_groups', {
+            p_congregation_id: congregationId,
+        });
+        if (error) throw error;
+        return Array.isArray(data) ? (data as FieldGroupRecord[]) : [];
+    },
+
+    async upsertFieldGroupRpc(input: UpsertFieldGroupInput): Promise<FieldGroupRecord> {
+        const { data, error } = await supabase.rpc('directory_upsert_field_group', {
+            p_group_number: input.groupNumber,
+            p_name: input.name,
+            p_overseer_publisher_id: input.overseerPublisherId ?? null,
+            p_assistant_publisher_id: input.assistantPublisherId ?? null,
+            p_is_active: input.isActive ?? true,
+            p_id: input.id ?? null,
+            p_congregation_id: input.congregationId ?? DEFAULT_CONGREGATION_ID,
+        });
+        if (error) throw error;
+        return data as FieldGroupRecord;
+    },
+
+    async listTagsRpc(congregationId = DEFAULT_CONGREGATION_ID): Promise<DirectoryTagRecord[]> {
+        const { data, error } = await supabase.rpc('directory_list_tags', {
+            p_congregation_id: congregationId,
+        });
+        if (error) throw error;
+        return Array.isArray(data) ? (data as DirectoryTagRecord[]) : [];
+    },
+
+    async setPublisherTagsRpc(input: SetPublisherTagsInput): Promise<{ publisherId: string; tags: string[] }> {
+        const { data, error } = await supabase.rpc('directory_set_publisher_tags', {
+            p_publisher_id: input.publisherId,
+            p_tag_labels: input.tagLabels,
+            p_congregation_id: input.congregationId ?? DEFAULT_CONGREGATION_ID,
+        });
+        if (error) throw error;
+        return data as { publisherId: string; tags: string[] };
     },
 };

@@ -21,11 +21,17 @@ import { findGovernanceViolations } from './capabilityResolver';
 import { supabaseDirectoryDataSource, type DirectoryDataSource } from './directoryRepository';
 import {
     DEFAULT_CONGREGATION_ID,
+    type CongregationRecord,
+    type CongregationSettingsUpdateInput,
     type CreateDirectoryPublisherInput,
     type DirectoryCommandResult,
+    type DirectoryTagRecord,
+    type FieldGroupRecord,
     type SetPublisherCapabilitiesInput,
     type SetPublisherPrivilegesInput,
     type SetPublisherRolesInput,
+    type SetPublisherTagsInput,
+    type UpsertFieldGroupInput,
 } from './types';
 
 const VALID_ROLE_SET = new Set<string>(CANONICAL_CONGREGATION_ROLES.map((r) => r.key));
@@ -38,7 +44,9 @@ function generateId(): string {
 }
 
 /**
- * Cadastra um novo publicador de forma soberana no RVM (sem depender de nenhum sistema externo).
+ * Cadastra ou atualiza um publicador de forma soberana no RVM (sem depender de nenhum sistema externo).
+ * Quando `input.id` corresponde a um publicador existente, realiza merge não-destrutivo sobre `rawData`
+ * preservando disponibilidade, vínculos familiares, privilégios, papéis e identidades externas.
  */
 export async function createDirectoryPublisher(
     input: CreateDirectoryPublisherInput,
@@ -49,14 +57,19 @@ export async function createDirectoryPublisher(
         return { ok: false, error: 'Nome do publicador é obrigatório.' };
     }
 
+    const existing = input.id?.trim()
+        ? await deps.getUnifiedPublisherById(input.id.trim())
+        : null;
+
     const serviceStatus =
         input.serviceStatus ||
+        existing?.serviceStatus ||
         (input.isBaptized === false ? 'unbaptized_publisher' : 'baptized_publisher');
     const isBaptized =
         input.isBaptized !== undefined ? input.isBaptized : serviceStatus !== 'unbaptized_publisher';
     const isServing = serviceStatus !== 'inactive';
 
-    const requestedPrivs = input.extendedPrivileges || [];
+    const requestedPrivs = input.extendedPrivileges ?? existing?.extendedPrivileges ?? [];
     const allowedPrivs: CanonicalPrivilegeKey[] = [];
     const rejectedKeys: string[] = [];
     for (const key of requestedPrivs) {
@@ -67,12 +80,13 @@ export async function createDirectoryPublisher(
         }
     }
 
-    const validRoles = (input.congregationRoles || []).filter((r): r is CanonicalCongregationRoleKey =>
+    const rawRoles = input.congregationRoles ?? existing?.congregationRoles ?? [];
+    const validRoles = rawRoles.filter((r): r is CanonicalCongregationRoleKey =>
         VALID_ROLE_SET.has(r)
     );
-    const primaryFuncao = resolvePrimaryCanonicalFuncao(validRoles, null);
+    const primaryFuncao = resolvePrimaryCanonicalFuncao(validRoles, existing?.funcao ?? null);
 
-    // A2: elderCanDoStudentParts inicia false em CREATE (controle manual)
+    const existingElderStudent = existing?.rawData?.privilegesBySection?.elderCanDoStudentParts ?? false;
     const { privileges, privilegesBySection, isHelperOnly } = projectLegacyPrivilegesFromCanonical(
         allowedPrivs,
         {
@@ -80,67 +94,99 @@ export async function createDirectoryPublisher(
             condition: input.condition,
             isBaptized,
             preserveElderStudentParts: true,
-            existingElderCanDoStudentParts: false,
+            existingElderCanDoStudentParts: existingElderStudent,
         }
     );
 
     const nowIso = new Date().toISOString();
-    const id = input.id?.trim() || generateId();
-    const congregationId = input.congregationId || DEFAULT_CONGREGATION_ID;
+    const id = existing?.id || input.id?.trim() || generateId();
+    const congregationId = input.congregationId || existing?.congregationId || DEFAULT_CONGREGATION_ID;
 
+    const prevCanonical = existing?.rawData?.canonicalProfile;
     const canonicalProfile = normalizeCanonicalProfile(
         {
+            ...(prevCanonical || {}),
             congregationId,
             serviceStatus,
-            birthDate: input.birthDate ?? null,
-            baptismDate: input.baptismDate ?? null,
-            fieldGroupName: input.fieldGroupName ?? null,
-            preferredName: input.preferredName ?? null,
+            birthDate: input.birthDate !== undefined ? input.birthDate : (prevCanonical?.birthDate ?? null),
+            baptismDate: input.baptismDate !== undefined ? input.baptismDate : (prevCanonical?.baptismDate ?? null),
+            fieldGroupName:
+                input.fieldGroupName !== undefined
+                    ? input.fieldGroupName
+                    : (existing?.fieldGroupName ?? prevCanonical?.fieldGroupName ?? null),
+            preferredName:
+                input.preferredName !== undefined
+                    ? input.preferredName
+                    : (prevCanonical?.preferredName ?? null),
             extendedPrivileges: allowedPrivs,
             congregationRoles: validRoles,
-            domainCapabilities: input.domainCapabilities || [],
+            domainCapabilities: input.domainCapabilities ?? existing?.domainCapabilities ?? [],
             updatedAt: nowIso,
         },
         { allowTechnicalGovernance: false }
     );
 
-    const publisher: Publisher = {
-        id,
-        name: cleanName,
-        gender: input.gender,
-        condition: input.condition,
-        funcao: primaryFuncao,
-        phone: String(input.phone || '').trim(),
-        email: String(input.email || '').trim() || undefined,
-        isBaptized,
-        isServing,
-        ageGroup: input.ageGroup || 'Adulto',
-        parentIds: [],
-        isHelperOnly,
-        canPairWithNonParent: true,
-        privileges,
-        privilegesBySection,
-        availability: { mode: 'always', exceptionDates: [], availableDates: [] },
-        aliases:
-            input.preferredName && input.preferredName.trim() !== cleanName
-                ? [input.preferredName.trim()]
-                : [],
-        isNotQualified: false,
-        requestedNoParticipation: false,
-        isIndefinitelyPaused: false,
-        indefinitePauseReason: '',
-        syntheticProfiles: [],
-        source: 'manual',
-        createdAt: nowIso,
-        canonicalProfile,
-    };
+    const nextAliases = existing?.rawData?.aliases ? [...existing.rawData.aliases] : [];
+    if (input.preferredName && input.preferredName.trim() !== cleanName && !nextAliases.includes(input.preferredName.trim())) {
+        nextAliases.push(input.preferredName.trim());
+    }
+
+    const publisher: Publisher = existing
+        ? {
+              ...existing.rawData,
+              id,
+              name: cleanName,
+              gender: input.gender,
+              condition: input.condition,
+              funcao: primaryFuncao,
+              phone: input.phone !== undefined ? String(input.phone || '').trim() : existing.rawData.phone,
+              email:
+                  input.email !== undefined
+                      ? String(input.email || '').trim() || undefined
+                      : existing.rawData.email,
+              isBaptized,
+              isServing,
+              ageGroup: input.ageGroup || existing.rawData.ageGroup || 'Adulto',
+              isHelperOnly,
+              privileges,
+              privilegesBySection,
+              aliases: nextAliases,
+              canonicalProfile,
+          }
+        : {
+              id,
+              name: cleanName,
+              gender: input.gender,
+              condition: input.condition,
+              funcao: primaryFuncao,
+              phone: String(input.phone || '').trim(),
+              email: String(input.email || '').trim() || undefined,
+              isBaptized,
+              isServing,
+              ageGroup: input.ageGroup || 'Adulto',
+              parentIds: [],
+              isHelperOnly,
+              canPairWithNonParent: true,
+              privileges,
+              privilegesBySection,
+              availability: { mode: 'always', exceptionDates: [], availableDates: [] },
+              aliases: nextAliases,
+              isNotQualified: false,
+              requestedNoParticipation: false,
+              isIndefinitelyPaused: false,
+              indefinitePauseReason: '',
+              syntheticProfiles: [],
+              source: 'manual',
+              createdAt: nowIso,
+              canonicalProfile,
+          };
 
     try {
         const saved = await deps.upsertPublisherRpc({
             id,
             data: publisher,
             congregationId,
-            fieldGroupId: input.fieldGroupId ?? null,
+            fieldGroupId: input.fieldGroupId !== undefined ? input.fieldGroupId : (existing?.fieldGroupId ?? null),
         });
         return {
             ok: true,
@@ -341,6 +387,131 @@ export async function deactivateDirectoryPublisher(
             fieldGroupId: current.fieldGroupId,
         });
         return { ok: true, data: { publisherId: current.id } };
+    } catch (err: unknown) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+}
+
+export async function getCongregationSettings(
+    congregationId?: string,
+    deps: DirectoryDataSource = supabaseDirectoryDataSource
+): Promise<DirectoryCommandResult<CongregationRecord>> {
+    try {
+        if (!deps.getCongregationSettingsRpc) {
+            const list = await deps.listCongregations();
+            if (!list[0]) return { ok: false, error: 'Congregação não localizada.' };
+            return { ok: true, data: list[0] };
+        }
+        const data = await deps.getCongregationSettingsRpc(congregationId);
+        return { ok: true, data };
+    } catch (err: unknown) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+}
+
+export async function updateCongregationSettings(
+    input: CongregationSettingsUpdateInput,
+    deps: DirectoryDataSource = supabaseDirectoryDataSource
+): Promise<DirectoryCommandResult<CongregationRecord>> {
+    if (!String(input.name || '').trim()) {
+        return { ok: false, error: 'Nome da congregação é obrigatório.' };
+    }
+    if (input.schoolSize < 1 || input.schoolSize > 3) {
+        return { ok: false, error: 'Número de salas deve estar entre 1 e 3.' };
+    }
+    if (!deps.updateCongregationSettingsRpc) {
+        return { ok: false, error: 'RPC congregation_update_settings indisponível no provedor.' };
+    }
+    try {
+        const data = await deps.updateCongregationSettingsRpc({
+            ...input,
+            name: input.name.trim(),
+        });
+        return { ok: true, data };
+    } catch (err: unknown) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+}
+
+export async function listDirectoryFieldGroups(
+    congregationId?: string,
+    deps: DirectoryDataSource = supabaseDirectoryDataSource
+): Promise<DirectoryCommandResult<FieldGroupRecord[]>> {
+    try {
+        const data = deps.listFieldGroupsEnrichedRpc
+            ? await deps.listFieldGroupsEnrichedRpc(congregationId)
+            : await deps.listFieldGroups(congregationId);
+        return { ok: true, data };
+    } catch (err: unknown) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+}
+
+export async function upsertDirectoryFieldGroup(
+    input: UpsertFieldGroupInput,
+    deps: DirectoryDataSource = supabaseDirectoryDataSource
+): Promise<DirectoryCommandResult<FieldGroupRecord>> {
+    if (!String(input.name || '').trim()) {
+        return { ok: false, error: 'Nome do grupo de campo é obrigatório.' };
+    }
+    if (input.groupNumber < 1) {
+        return { ok: false, error: 'Número do grupo deve ser >= 1.' };
+    }
+    if (
+        input.overseerPublisherId &&
+        input.assistantPublisherId &&
+        input.overseerPublisherId === input.assistantPublisherId
+    ) {
+        return { ok: false, error: 'Dirigente e Ajudante não podem ser a mesma pessoa.' };
+    }
+    if (!deps.upsertFieldGroupRpc) {
+        return { ok: false, error: 'RPC directory_upsert_field_group indisponível no provedor.' };
+    }
+    try {
+        const data = await deps.upsertFieldGroupRpc({
+            ...input,
+            name: input.name.trim(),
+        });
+        return { ok: true, data };
+    } catch (err: unknown) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+}
+
+export async function listDirectoryTags(
+    congregationId?: string,
+    deps: DirectoryDataSource = supabaseDirectoryDataSource
+): Promise<DirectoryCommandResult<DirectoryTagRecord[]>> {
+    if (!deps.listTagsRpc) {
+        return { ok: true, data: [] };
+    }
+    try {
+        const data = await deps.listTagsRpc(congregationId);
+        return { ok: true, data };
+    } catch (err: unknown) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+}
+
+export async function setDirectoryPublisherTags(
+    input: SetPublisherTagsInput,
+    deps: DirectoryDataSource = supabaseDirectoryDataSource
+): Promise<DirectoryCommandResult<{ publisherId: string; tags: string[] }>> {
+    if (!String(input.publisherId || '').trim()) {
+        return { ok: false, error: 'Publicador obrigatório para atualizar tags.' };
+    }
+    if (!deps.setPublisherTagsRpc) {
+        return { ok: false, error: 'RPC directory_set_publisher_tags indisponível no provedor.' };
+    }
+    const cleanLabels = Array.from(
+        new Set(input.tagLabels.map((s) => s.trim()).filter(Boolean))
+    );
+    try {
+        const data = await deps.setPublisherTagsRpc({
+            ...input,
+            tagLabels: cleanLabels,
+        });
+        return { ok: true, data };
     } catch (err: unknown) {
         return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
