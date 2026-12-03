@@ -20,9 +20,9 @@
 
 ---
 
-## 0.A Arquitetura de Armazenamento, Junções NTFS & OneDrive 1 TB (2026-11-05)
+## 0.A Arquitetura de Armazenamento, Junções NTFS & OneDrive 1 TB (2026-11-05; ampliada em 2026-12-03)
 
-- **Memória Canônica Completa**: [`memories/repo/arquitetura-armazenamento-onedrive.md`](memories/repo/arquitetura-armazenamento-onedrive.md) (e espelhada globalmente em `C:\MAPA-PROJETOS-E-ONEDRIVE.md`, `C:\Users\Eliez\.gemini\GEMINI.md` e `C:\Users\Eliez\OneDrive\Artefatos_IDEs\README-ARQUITETURA-ONEDRIVE.md`).
+- **Memória Canônica Completa**: [`memories/repo/arquitetura-armazenamento-onedrive.md`](memories/repo/arquitetura-armazenamento-onedrive.md) (resumida em `C:\Users\Eliez\.gemini\GEMINI.md` e `C:\Users\Eliez\OneDrive\Artefatos_IDEs\README-ARQUITETURA-ONEDRIVE.md`; o antigo espelho `C:\MAPA-PROJETOS-E-ONEDRIVE.md` não existe mais).
 - **Os 3 Únicos Projetos Ativos em Curso no Disco `C:\`**:
   1. **RVM Designações**: `C:\Antigravity - RVM Designações\rvm-designacoes-unified`
   2. **idd-ide**: `C:\IDE IDD Claude-VS Code\idd-ide`
@@ -31,6 +31,10 @@
   - Todas as pastas de artefatos pesados dos 3 projetos (`paradigma`, `IDD Paradigma`, `producao_yt`, `motion_graphics_renderer`, `apresentacao`, `artefatos`, `_render_work` e legados `S-89`/`CRUD`/`Form RVM`) apontam via **Junção NTFS (`mklink /J`)** para `C:\Users\Eliez\OneDrive\Artefatos_IDEs\*`.
   - Os ~50 projetos antigos/protótipos inativos foram limpos de `node_modules`/`.venv` e arquivados em `OneDrive\Artefatos_IDEs\Projetos_Arquivados_Raiz_C` e `Projetos_Arquivados_Usuario`.
   - A tarefa agendada `\OneDrive-AutoDehydrate-Artefatos` roda a cada 15 min aplicando `attrib +U -P` para liberar automaticamente o espaço no SSD `C:\` assim que o OneDrive conclui o upload.
+- **Extensão ampla de 2026-12-03 (saneamento do `C:`, de `13,3 GB` para `38,4 GB` livres antes do upload)**:
+  - Novas junções para `OneDrive\Artefatos_IDEs`: emuladores Android parados (`C:\Users\Eliez\.android\avd`, `AppData\Roaming\AppInventor\avd` → `Android_Emuladores`) e mídias de instalação (`C:\Drivers`, `C:\SQL2019` → `Instaladores_Sistema`).
+  - Nova tarefa diária `\OneDrive-AutoDehydrate-Geral` (`C:\Users\Eliez\.gemini\scripts\dehydrate-onedrive-geral.ps1`): desidrata o restante do OneDrive (arquivos sincronizados com 1 MB ou mais, sem uso há 14 dias e não fixados). Fixar um item o isenta.
+  - Medição só por metadados: `C:\Users\Eliez\.gemini\scripts\diskscan.ps1`. Não apagar `C:\OneDriveTemp`.
 - **Regras Invioláveis para Agentes**:
   1. **Proibido** criar `node_modules` ou `.venv` dentro de pastas mapeadas para o OneDrive.
   2. **Proibido** rodar `grep`/leitura de conteúdo recursiva sobre pastas de vídeo/mídia desidratadas (evita re-download desnecessário da nuvem).

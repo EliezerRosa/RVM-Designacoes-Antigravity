@@ -1,6 +1,7 @@
 # Arquitetura de Armazenamento, Junções NTFS & OneDrive (1 TB) — Governança Multi-IDE
 
 > **Data de Implantação**: 2026-11-05  
+> **Última extensão**: 2026-12-03 — saneamento amplo do `C:`, novas junções e desidratação geral do OneDrive (Seção 5).  
 > **Escopo**: Global para todos os IDEs (Antigravity, VS Code, Cursor, Claude Code, Roo Code, GitHub Copilot, Windsurf) no computador `DELL-PESSOAL` (`C:\Users\Eliez`).  
 > **Responsável Epistêmico**: Eliezer Rosa
 
@@ -39,18 +40,30 @@ Para impedir que artefatos pesados (vídeos `.mp4`, áudios `.wav`, renders, ace
 | **RVM Designações** | `C:\Antigravity - RVM Designações\_render_work` | `C:\Users\Eliez\OneDrive\Artefatos_IDEs\RVM_Designacoes\_render_work` | `0,47 GB` |
 | **RVM Designações** | `S-89 RVM Designações`, `CRUD RVM Dsignações`, `Form RVM Designações` | `C:\Users\Eliez\OneDrive\Artefatos_IDEs\RVM_Designacoes\Legados_Arquivados\*` | `0,39 GB` |
 | **Sistema / Usuário** | `C:\Users\Eliez\.git_backup_20251204` | `C:\Users\Eliez\OneDrive\Artefatos_IDEs\Backups_Usuario\.git_backup_20251204` | `10,22 GB` |
+| **Android (emuladores parados)** | `C:\Users\Eliez\.android\avd` | `C:\Users\Eliez\OneDrive\Artefatos_IDEs\Android_Emuladores\android_avd` | `8,22 GB` |
+| **Android (emuladores parados)** | `C:\Users\Eliez\AppData\Roaming\AppInventor\avd` | `C:\Users\Eliez\OneDrive\Artefatos_IDEs\Android_Emuladores\AppInventor_avd` | `6,21 GB` |
+| **Sistema / Instaladores** | `C:\Drivers` | `C:\Users\Eliez\OneDrive\Artefatos_IDEs\Instaladores_Sistema\Drivers` | `2,88 GB` |
+| **Sistema / Instaladores** | `C:\SQL2019` | `C:\Users\Eliez\OneDrive\Artefatos_IDEs\Instaladores_Sistema\SQL2019` | `1,56 GB` |
+
+As quatro últimas linhas foram criadas em 2026-12-03. Antes de mover, foi conferido que nenhum serviço, driver ou processo em execução apontava para esses caminhos e que estavam parados desde 2021–2024.
 
 ---
 
 ## 3. Automação de Desidratação (`attrib +U -P`) e Energia
 
 1. **Tarefa Agendada `\OneDrive-AutoDehydrate-Artefatos`**:
-   - Script: `C:\Users\Eliez\OneDrive\Artefatos_IDEs\dehydrate-artefatos.cmd`
+   - Script executado pela tarefa: `C:\Users\Eliez\.gemini\scripts\dehydrate-artefatos.cmd` (cópia de referência em `C:\Users\Eliez\OneDrive\Artefatos_IDEs\dehydrate-artefatos.cmd`).
    - Frequência: Executa automaticamente a cada **15 minutos** aplicando `attrib +U -P "C:\Users\Eliez\OneDrive\Artefatos_IDEs\*" /S /D`.
    - Comportamento: Assim que o cliente `OneDrive.exe` conclui o upload de qualquer arquivo novo ou modificado para a nuvem de 1 TB, o arquivo é desidratado localmente (passa a ocupar **`0 bytes` no disco `C:\`** e fica disponível sob demanda).
-2. **Sensor de Armazenamento do Windows (Storage Sense)**:
-   - Ativado no registro (`HKCU\Software\Microsoft\Windows\CurrentVersion\StorageSense\Parameters\StoragePolicy`) para desidratar automaticamente arquivos do OneDrive sem uso recente.
-3. **Política de Energia e Suspensão**:
+2. **Tarefa Agendada `\OneDrive-AutoDehydrate-Geral`** (2026-12-03 — cobre o restante do OneDrive, fora de `Artefatos_IDEs`):
+   - Script: `C:\Users\Eliez\.gemini\scripts\dehydrate-onedrive-geral.ps1 -OlderThanDays 14 -MinKB 1024 -Apply -Quiet` (cópia de referência em `C:\Users\Eliez\OneDrive\Artefatos_IDEs\`).
+   - Frequência: diária às 12:40; se o computador estiver desligado, roda na primeira oportunidade.
+   - Regra: só torna "somente na nuvem" o arquivo que já está sincronizado, tem 1 MB ou mais, não foi gravado nem aberto nos últimos 14 dias e não está fixado. Nada é apagado.
+   - Isenção: marcar o arquivo ou a pasta como **"Sempre manter neste dispositivo"** o tira da regra.
+   - Simulação sem alterar nada: rodar o script sem `-Apply`. Histórico em `%LOCALAPPDATA%\OneDriveDehydrate\dehydrate-geral.log`.
+3. **Sensor de Armazenamento do Windows (Storage Sense)**:
+   - Está ligado para arquivos temporários e Lixeira (30 dias) e roda quando o disco fica baixo. A conferência de 2026-12-03 mostrou que **não há regra de conteúdo de nuvem configurada** no registro (`HKCU\Software\Microsoft\Windows\CurrentVersion\StorageSense\Parameters\StoragePolicy`); a desidratação do OneDrive geral é feita pela tarefa do item 2.
+4. **Política de Energia e Suspensão**:
    - Na tomada (`AC`): **Nunca suspender/hibernar** (`standby-timeout-ac = 0`), apenas desligar a tela após 3 minutos, e modo de energia destravado para **Equilibrado / 100% CPU** (sem throttling de *Best Power Efficiency*).
 
 ---
@@ -65,3 +78,36 @@ Para impedir que artefatos pesados (vídeos `.mp4`, áudios `.wav`, renders, ace
    - Nenhum agente deve remover ou recriar como pasta comum as junções listadas na Seção 2. Para verificar se uma pasta é uma junção no PowerShell: `(Get-Item $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint`.
 4. **Cuidado com Varreduras Recursivas (`grep` / `find_by_name`) em Pastas Desidratadas**:
    - Ler o **conteúdo** de arquivos desidratados (`.mp4`, `.wav`, `.zip`) força o OneDrive a baixá-los da nuvem para o disco local. Agentes de código **NÃO** devem fazer `grep` ou leitura de conteúdo em pastas de mídia/vídeo (`producao_yt`, `paradigma\50-comunicacao`, `motion_graphics_renderer\outputs`); inspecione apenas metadados/nomes de arquivos (`Get-ChildItem`) quando necessário.
+5. **Medição de Disco Só por Metadados**:
+   - Use `C:\Users\Eliez\.gemini\scripts\diskscan.ps1`: não abre conteúdo, não segue junções e separa o que está local do que está só na nuvem. `Get-ChildItem -Recurse` em pastas grandes é lento e atravessa junções.
+6. **Não Apagar `C:\OneDriveTemp`**:
+   - Contém um disco virtual usado pelo próprio OneDrive (ao que tudo indica, o Cofre Pessoal). Não é pasta temporária descartável.
+7. **Caches Só com o Dono Parado**:
+   - Não apague pastas de extensões de IDEs abertas nem o cache `_npx` com servidores MCP em execução; limpe apenas o que se recria sozinho e não está em uso (por exemplo, `npm cache clean --force`).
+
+---
+
+## 5. Extensão Ampla de 2026-12-03 (Saneamento do `C:`)
+
+**Contexto**: o SSD chegou a `13,3 GB` livres. A medição mostrou que o OneDrive já estava 98% só na nuvem (`293 GB` na nuvem contra `4,65 GB` locais) e que as junções e a tarefa de 15 min estavam íntegras; o consumo estava fora do esquema.
+
+**O que foi feito (sem apagar dado do usuário)**:
+
+| Ação | Efeito |
+| :--- | :---: |
+| Desidratação geral do OneDrive (36 vídeos antigos, já sincronizados) | `3,8 GB` |
+| Caches que se recriam sozinhos: `npm` (`_cacache`), VSIX do VS Code e Gradle | `14,1 GB` |
+| Snapshots de inicialização rápida dos emuladores Android (de 2024) | `7,1 GB` |
+| Junções novas da Seção 2 (liberadas conforme o upload termina) | `18,9 GB` |
+
+Resultado imediato: de `13,3 GB` para `38,4 GB` livres, antes do upload das junções novas.
+
+**Como medir de novo** (cerca de 5 min para o `C:` inteiro):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File C:\Users\Eliez\.gemini\scripts\diskscan.ps1 -Root C: -OutFile $env:TEMP\diskscan-c.txt
+```
+
+**Como desfazer uma junção** (exemplo `C:\Drivers`): `cmd /c rmdir C:\Drivers` remove só a junção; depois mova a pasta de volta de `OneDrive\Artefatos_IDEs\Instaladores_Sistema\Drivers`.
+
+**Pendências**: as que dependem de decisão do operador ou de terminal elevado estão na nota local de sessão `saneamento-disco-c-2026-12-03.md`, em `memories\session\` do workspace (fora do repositório).
