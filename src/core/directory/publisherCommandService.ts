@@ -86,7 +86,7 @@ export async function createDirectoryPublisher(
     );
     const primaryFuncao = resolvePrimaryCanonicalFuncao(validRoles, existing?.funcao ?? null);
 
-    const existingElderStudent = existing?.rawData?.privilegesBySection?.elderCanDoStudentParts ?? false;
+    const existingElderStudent = Boolean(existing?.rawData?.privileges?.elderCanDoStudentParts);
     const { privileges, privilegesBySection, isHelperOnly } = projectLegacyPrivilegesFromCanonical(
         allowedPrivs,
         {
