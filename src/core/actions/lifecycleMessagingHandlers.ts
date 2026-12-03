@@ -1,14 +1,21 @@
 /**
- * Handlers Soberanos de Ciclo de Vida M3 & Mensageria/FinOps IA M5 (`src/core/actions/lifecycleMessagingHandlers.ts`).
+ * Handlers Soberanos de Ciclo de Vida M3, Meio de Semana Operacional (Fase 3)
+ * & Mensageria/FinOps IA M5 (`src/core/actions/lifecycleMessagingHandlers.ts`).
  */
 
 import {
   explainAssignmentPart,
+  getMidweekProgramSheet,
+  getMidweekRotationAuditMatrix,
   getWeekAssignmentBoard,
+  reassignMidweekPart,
   recordAssignmentExplanation,
+  setMidweekReassignmentFlag,
   supabaseLifecycleDataSource,
   type LifecycleDataSource,
+  type ReassignMidweekPartInput,
   type RecordExplanationInput,
+  type SetReassignmentFlagInput,
 } from '../lifecycle';
 import {
   enqueueUnifiedMessage,
@@ -68,6 +75,66 @@ export async function runAssignmentRecordExplanation(
     input,
     actor,
     async (payload) => ({ ok: true, data: await recordAssignmentExplanation(payload, deps) }),
+    options
+  );
+}
+
+export async function runMidweekGetRotationAuditMatrix(
+  params: { monthsBack?: number },
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: LifecycleDataSource = supabaseLifecycleDataSource
+) {
+  return executeAtomicAction(
+    'midweek.getRotationAuditMatrix',
+    params,
+    actor,
+    async (payload) => ({ ok: true, data: await getMidweekRotationAuditMatrix(payload, deps) }),
+    options
+  );
+}
+
+export async function runMidweekGetProgramSheet(
+  params: { weekId?: string | null },
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: LifecycleDataSource = supabaseLifecycleDataSource
+) {
+  return executeAtomicAction(
+    'midweek.getProgramSheet',
+    params,
+    actor,
+    async (payload) => ({ ok: true, data: await getMidweekProgramSheet(payload, deps) }),
+    options
+  );
+}
+
+export async function runMidweekReassignPart(
+  input: ReassignMidweekPartInput,
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: LifecycleDataSource = supabaseLifecycleDataSource
+) {
+  return executeAtomicAction(
+    'midweek.reassignPart',
+    input,
+    actor,
+    async (payload) => ({ ok: true, data: await reassignMidweekPart(payload, deps) }),
+    options
+  );
+}
+
+export async function runMidweekSetReassignmentFlag(
+  input: SetReassignmentFlagInput,
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: LifecycleDataSource = supabaseLifecycleDataSource
+) {
+  return executeAtomicAction(
+    'midweek.setReassignmentFlag',
+    input,
+    actor,
+    async (payload) => ({ ok: true, data: await setMidweekReassignmentFlag(payload, deps) }),
     options
   );
 }

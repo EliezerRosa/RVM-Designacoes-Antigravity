@@ -10,7 +10,16 @@ import {
   getStateDisplayMeta,
   summarizeWeekBoardCounts,
   type AssignmentDerivedState,
+  type LifecycleDataSource,
 } from '../index';
+import type { CanonicalCapabilityKey } from '../../../contracts/canonicalPublisherContract';
+import {
+  runMidweekGetProgramSheet,
+  runMidweekGetRotationAuditMatrix,
+  runMidweekReassignPart,
+  runMidweekSetReassignmentFlag,
+  type ActionActorContext,
+} from '../../actions';
 
 describe('Onda 4 (M3) — Máquina dos 7 Estados Derivados & Explicabilidade', () => {
   it('cobre os 7 estados canônicos + COMPLETED com ícone, rótulo e cor acessível', () => {
@@ -244,5 +253,133 @@ describe('Onda 4 (M3) — Máquina dos 7 Estados Derivados & Explicabilidade', (
     for (const re of forbiddenTerms) {
       assert.equal(re.test(sqlContent), false, `Termo externo proibido na migration Onda 4: ${re}`);
     }
+
+    const p3Migration = path.resolve(
+      process.cwd(),
+      'supabase',
+      'migrations',
+      '20261203030000_p3_midweek_audit_matrix_s140_chairman_controls.sql'
+    );
+    const p3SqlContent = fs.readFileSync(p3Migration, 'utf-8');
+    for (const re of forbiddenTerms) {
+      assert.equal(re.test(p3SqlContent), false, `Termo externo proibido na migration Fase 3: ${re}`);
+    }
+  });
+
+  it('Fase 3: DAVs de Matriz de Auditoria, Folha Presidente/S-140 e Redesignação respeitam capabilities e confirmação humana', async () => {
+    const calls: string[] = [];
+    const mockDeps: LifecycleDataSource = {
+      async getWeekBoard() {
+        return { weekId: '2026-11-30', scope: 'congregation', total: 0, counts: {}, rows: [] };
+      },
+      async explainPart() {
+        throw new Error('unused');
+      },
+      async recordExplanation() {
+        throw new Error('unused');
+      },
+      async getRotationAuditMatrix(params) {
+        calls.push(`matrix:${params.monthsBack}`);
+        return {
+          monthsBack: params.monthsBack ?? 12,
+          cutoffDate: '2025-12-03',
+          buckets: ['Presidente', 'Leitura da Bíblia'],
+          rows: [],
+        };
+      },
+      async getWeekProgramSheet(params) {
+        calls.push(`sheet:${params.weekId}`);
+        return {
+          weekId: params.weekId ?? '2026-11-30',
+          weekDisplay: '30/11/2026',
+          congregation: { name: 'Congregação Teste', schoolSize: 1 },
+          events: [],
+          parts: [],
+        };
+      },
+      async reassignMidweekPart(input) {
+        calls.push(`reassign:${input.partId}:${input.newPublisherId}`);
+        return {
+          partId: input.partId,
+          weekId: '2026-11-30',
+          previousPublisherName: 'Antigo',
+          newPublisherId: input.newPublisherId,
+          newPublisherName: 'Novo',
+          isSubstitution: true,
+          status: 'DESIGNADA',
+        };
+      },
+      async setReassignmentFlag(input) {
+        calls.push(`flag:${input.partId}:${input.needsReassignment}`);
+        return {
+          partId: input.partId,
+          needsReassignment: input.needsReassignment,
+          reassignmentReason: input.reason ?? null,
+        };
+      },
+    };
+
+    const viewerOnly: ActionActorContext = {
+      isAdmin: false,
+      actorPublisherId: 'pub-view',
+      actorCongregationId: 'cong-1',
+      capabilities: new Set<CanonicalCapabilityKey>(['governance.ui.desktop_suite', 'schedules.view']),
+    };
+
+    const srvm: ActionActorContext = {
+      isAdmin: false,
+      actorPublisherId: 'pub-srvm',
+      actorCongregationId: 'cong-1',
+      capabilities: new Set<CanonicalCapabilityKey>([
+        'governance.ui.desktop_suite',
+        'schedules.view',
+        'schedules.midweek.manage',
+      ]),
+    };
+
+    const okMatrix = await runMidweekGetRotationAuditMatrix({ monthsBack: 6 }, viewerOnly, { shell: 'desktop_suite' }, mockDeps);
+    assert.equal(okMatrix.ok, true);
+    assert.equal(okMatrix.data?.monthsBack, 6);
+
+    const okSheet = await runMidweekGetProgramSheet({ weekId: '2026-11-30' }, viewerOnly, { shell: 'desktop_suite' }, mockDeps);
+    assert.equal(okSheet.ok, true);
+
+    // Viewer não pode redesignar nem sinalizar substituição
+    const deniedReassign = await runMidweekReassignPart(
+      { partId: 'part-1', newPublisherId: 'pub-2' },
+      viewerOnly,
+      { shell: 'desktop_suite', confirmed: true },
+      mockDeps
+    );
+    assert.equal(deniedReassign.ok, false);
+    assert.equal(deniedReassign.deniedAtLevel, 'capability');
+
+    // SRVM exige confirmação humana
+    const unconfirmed = await runMidweekReassignPart(
+      { partId: 'part-1', newPublisherId: 'pub-2' },
+      srvm,
+      { shell: 'desktop_suite', confirmed: false },
+      mockDeps
+    );
+    assert.equal(unconfirmed.ok, false);
+    assert.equal(unconfirmed.deniedAtLevel, 'confirmation');
+
+    const okReassign = await runMidweekReassignPart(
+      { partId: 'part-1', newPublisherId: 'pub-2', reason: 'Viagem' },
+      srvm,
+      { shell: 'desktop_suite', confirmed: true },
+      mockDeps
+    );
+    assert.equal(okReassign.ok, true);
+
+    const okFlag = await runMidweekSetReassignmentFlag(
+      { partId: 'part-1', needsReassignment: true, reason: 'Ausência informada' },
+      srvm,
+      { shell: 'desktop_suite', confirmed: true },
+      mockDeps
+    );
+    assert.equal(okFlag.ok, true);
+
+    assert.deepEqual(calls, ['matrix:6', 'sheet:2026-11-30', 'reassign:part-1:pub-2', 'flag:part-1:true']);
   });
 });

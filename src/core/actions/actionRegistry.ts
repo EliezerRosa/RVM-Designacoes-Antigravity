@@ -1418,6 +1418,74 @@ export const ATOMIC_ACTIONS: readonly AtomicActionSpec[] = [
             ui4Module: 'support',
         },
     },
+
+    // =========================================================================
+    // 12. FASE 3 — MEIO DE SEMANA OPERACIONAL, AUDITORIA & S-140 / FOLHA PRESIDENTE
+    // =========================================================================
+    {
+        actionId: 'midweek.getRotationAuditMatrix',
+        title: 'Consultar matriz de auditoria de rotação (Pessoas × Tipo de Parte)',
+        domain: 'midweek',
+        kind: 'query',
+        requiredCapability: 'schedules.view',
+        scopeRule: 'congregation',
+        risk: 'low',
+        requiresConfirmation: false,
+        rpcName: 'midweek_get_rotation_audit_matrix',
+        uiExposure: {
+            shells: ['classic_rvm', 'conversa', 'mobile', 'desktop_suite'],
+            ui3MiniApp: 'midweek',
+            ui4Module: 'midweek',
+        },
+    },
+    {
+        actionId: 'midweek.getProgramSheet',
+        title: 'Gerar Folha do Presidente e visualização/impressão S-140 da semana',
+        domain: 'midweek',
+        kind: 'document',
+        requiredCapability: 'schedules.view',
+        scopeRule: 'congregation',
+        risk: 'low',
+        requiresConfirmation: false,
+        rpcName: 'midweek_get_week_program_sheet',
+        uiExposure: {
+            shells: ['classic_rvm', 'conversa', 'mobile', 'desktop_suite'],
+            ui3MiniApp: 'midweek',
+            ui4Module: 'midweek',
+        },
+    },
+    {
+        actionId: 'midweek.reassignPart',
+        title: 'Redesignar ou substituir publicador em uma parte do Meio de Semana',
+        domain: 'midweek',
+        kind: 'command',
+        requiredCapability: 'schedules.midweek.manage',
+        scopeRule: 'congregation',
+        risk: 'high',
+        requiresConfirmation: true,
+        rpcName: 'midweek_reassign_part',
+        uiExposure: {
+            shells: ['classic_rvm', 'conversa', 'mobile', 'desktop_suite'],
+            ui3MiniApp: 'midweek',
+            ui4Module: 'midweek',
+        },
+    },
+    {
+        actionId: 'midweek.setReassignmentFlag',
+        title: 'Marcar ou limpar sinalização de substituição necessária na parte',
+        domain: 'midweek',
+        kind: 'command',
+        requiredCapability: 'schedules.midweek.manage',
+        scopeRule: 'congregation',
+        risk: 'medium',
+        requiresConfirmation: true,
+        rpcName: 'midweek_set_reassignment_flag',
+        uiExposure: {
+            shells: ['classic_rvm', 'conversa', 'mobile', 'desktop_suite'],
+            ui3MiniApp: 'midweek',
+            ui4Module: 'midweek',
+        },
+    },
 ] as const;
 
 const ACTION_BY_ID = new Map<string, AtomicActionSpec>(
