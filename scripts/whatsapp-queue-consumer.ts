@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { zapiOrchestrator } from '../src/services/zapiOrchestrator';
+import { shouldTriggerUpcomingSummaryAfterReminder } from '../src/services/publisherUpcomingAssignmentsService';
 import {
   captureBotException,
   flushBotSentry,
@@ -102,13 +103,13 @@ async function main() {
          await logToCanonical(partId, item.type, phone, result.success ? 'SUCCESS' : 'ERROR', result.messageId);
       }
 
-      // 3.1. Resumo Desacoplado de Designações Futuras pós-lembrete de falta de confirmação
-      const isLackOfConfirmation = Boolean(
-        item.payload?.isLackOfConfirmation ||
-        item.type === 'COBRANCA_72H'
+      // 3.1. Resumo Desacoplado de Próximas Designações pós-lembrete (D-9, D-7, D-2, D-1, 72h / cobrança)
+      const shouldSendUpcomingSummary = shouldTriggerUpcomingSummaryAfterReminder(
+        item.type,
+        Boolean(item.payload?.isLackOfConfirmation)
       );
 
-      if (result.success && isLackOfConfirmation) {
+      if (result.success && shouldSendUpcomingSummary) {
         let targetPublisherId = item.payload?.publisherId;
         if (!targetPublisherId && partId) {
           const cleanPartId = String(partId).replace(/-(titular|ajudante)$/i, '');

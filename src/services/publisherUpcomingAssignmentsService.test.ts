@@ -7,6 +7,7 @@ import {
     classifyMechanicalRole,
     formatUpcomingSummaryMessage,
     isRealUpcomingAssignment,
+    shouldTriggerUpcomingSummaryAfterReminder,
     type UpcomingAssignmentItem,
     type UpcomingMechanicalItem,
 } from './publisherUpcomingAssignmentsService';
@@ -151,6 +152,8 @@ test('buildChronologicalUpcomingTimeline intercala RVM e mecânicas em ordem cro
     assert.match(msg, /> 🔧 `ESCALA MECÂNICA \/ APOIO` · _quinta-feira, 17 de dezembro de 2026_/);
     assert.match(msg, /> 🎧 \*Operador de Áudio\*/);
     assert.match(msg, /2️⃣ \*quinta-feira, 24 de dezembro de 2026\*/);
+    // Linha divisória por dia-parte (3 datas distintas => 3 divisórias)
+    assert.equal((msg.match(/────────────────────/g) || []).length, 3, 'Deve renderizar 1 linha divisória por dia-parte distinto');
     // Ordem cronológica garantida no texto final
     assert.ok(msg.indexOf('10 de dezembro') < msg.indexOf('17 de dezembro'));
     assert.ok(msg.indexOf('17 de dezembro') < msg.indexOf('24 de dezembro'));
@@ -210,6 +213,21 @@ test('buildChronologicalUpcomingTimeline + formatUpcomingSummaryMessage detecta 
     assert.match(msg, /> 🚨 \*CONFLITO NA MESMA REUNIÃO \(10\/12\) —\* `ESCALA MECÂNICA \/ APOIO`/);
     assert.match(msg, /> 🎤 \*Microfone Volante 1\*/);
     assert.match(msg, /Choque de designação nesta mesma reunião/i);
+    // Mesmo dia (RVM + Mecânica) fica agrupado sob 1 única divisória do dia
+    assert.equal((msg.match(/────────────────────/g) || []).length, 1);
+});
+
+test('shouldTriggerUpcomingSummaryAfterReminder ativa após lembretes de contagem regressiva (D-9, D-7, D-2, D-1) e cobranças, nunca em alertas internos', () => {
+    assert.equal(shouldTriggerUpcomingSummaryAfterReminder('LEMBRETE_D9', false), true);
+    assert.equal(shouldTriggerUpcomingSummaryAfterReminder('LEMBRETE_D7', false), true);
+    assert.equal(shouldTriggerUpcomingSummaryAfterReminder('LEMBRETE_D2', false), true);
+    assert.equal(shouldTriggerUpcomingSummaryAfterReminder('LEMBRETE_D1', false), true);
+    assert.equal(shouldTriggerUpcomingSummaryAfterReminder('COBRANCA_72H', false), true);
+    assert.equal(shouldTriggerUpcomingSummaryAfterReminder('COBRANCA_D9', false), true);
+    assert.equal(shouldTriggerUpcomingSummaryAfterReminder('OUTRO', true), true);
+    assert.equal(shouldTriggerUpcomingSummaryAfterReminder('RELATORIO_LIDERANCA', false), false);
+    assert.equal(shouldTriggerUpcomingSummaryAfterReminder('ALERTA_GHOSTING', false), false);
+    assert.equal(shouldTriggerUpcomingSummaryAfterReminder('REPARO_ZAPI', false), false);
 });
 
 test('buildUpcomingAssignmentsSummary - returns null when publisher has less than 2 published parts', async () => {

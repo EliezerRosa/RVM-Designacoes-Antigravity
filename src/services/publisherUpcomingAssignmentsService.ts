@@ -83,6 +83,29 @@ const DIAS_PT = [
 
 const DEFAULT_MEETING_DOW = 4; // Quinta-feira
 
+const REMINDER_TYPES_WITH_UPCOMING_SUMMARY = new Set([
+    'COBRANCA_72H',
+    'COBRANCA_D9',
+    'LEMBRETE_D9',
+    'LEMBRETE_D7',
+    'LEMBRETE_D2',
+    'LEMBRETE_D1',
+]);
+
+/**
+ * Define se um item da fila WhatsApp deve disparar o resumo desacoplado de
+ * "Próximas Designações" logo após o envio bem-sucedido.
+ * Ativo para todos os lembretes de contagem regressiva (D-9, D-7, D-2, D-1) e cobranças de confirmação.
+ */
+export function shouldTriggerUpcomingSummaryAfterReminder(
+    queueItemType?: string | null,
+    isLackOfConfirmation?: boolean
+): boolean {
+    if (isLackOfConfirmation) return true;
+    const normalized = String(queueItemType || '').trim().toUpperCase();
+    return REMINDER_TYPES_WITH_UPCOMING_SUMMARY.has(normalized);
+}
+
 /**
  * Determina se a parte é uma designação litúrgica real e independente para o publicador,
  * descartando partes secundárias/automáticas implícitas de quando designado presidente:
@@ -455,17 +478,24 @@ export function formatUpcomingSummaryMessage(params: {
     }
 
     const numberEmojis = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'];
+    const DAY_DIVIDER = '────────────────────';
     let rvmIndex = 0;
 
     for (let i = 0; i < timeline.length; i++) {
         const entry = timeline[i];
+        const prevEntry = timeline[i - 1];
         const nextEntry = timeline[i + 1];
+        const isNewDayBlock = i === 0 || prevEntry?.actualDate !== entry.actualDate;
         const nextIsSameDayMechanical = Boolean(
             entry.kind === 'rvm' &&
             nextEntry &&
             nextEntry.kind === 'mechanical' &&
             nextEntry.actualDate === entry.actualDate
         );
+
+        if (isNewDayBlock) {
+            text += `${DAY_DIVIDER}\n`;
+        }
 
         if (entry.kind === 'rvm') {
             const item = entry.item;
