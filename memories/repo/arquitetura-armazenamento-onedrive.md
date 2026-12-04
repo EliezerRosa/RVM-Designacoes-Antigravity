@@ -133,3 +133,83 @@ powershell -NoProfile -ExecutionPolicy Bypass -File C:\Users\Eliez\.gemini\scrip
 **Como desfazer uma junção** (exemplo `C:\Drivers`): `cmd /c rmdir C:\Drivers` remove só a junção; depois mova a pasta de volta de `OneDrive\Artefatos_IDEs\Instaladores_Sistema\Drivers`.
 
 **Pendências**: as que dependem de decisão do operador ou de terminal elevado estão na nota local de sessão `saneamento-disco-c-2026-12-03.md`, em `memories\session\` do workspace (fora do repositório). Depois do próximo reinício, rodar em terminal elevado `C:\Users\Eliez\.gemini\scripts\saneamento-pos-reinicio.ps1` (cache de download do Windows Update e limpeza de componentes).
+
+---
+
+## 6. Protocolo de Saneamento do `C:` (Como Repetir)
+
+Roteiro seguido em 2026-12-03, escrito para ser repetido por qualquer agente ou IDE. A ordem é fixa: medir, classificar, agir do menos para o mais arriscado, conferir e registrar.
+
+### 6.1 Regras que valem o tempo todo
+
+1. Medir só por metadados (`diskscan.ps1`). Nunca ler conteúdo em pasta desidratada.
+2. Sem pedir, só se limpa o que se recria sozinho e está com o dono parado. Todo o resto é decisão do operador, apresentada com tamanho, risco e se exige administrador.
+3. Medir o espaço livre antes e depois de cada etapa e registrar o ganho de cada uma.
+4. Antes de apagar uma árvore, confirmar que ela não é junção e que não há junção dentro (`cmd /c dir /AL /S /B <pasta>`). Apagar com `cmd /c rd /s /q`.
+5. Antes de desinstalar, desligar as junções da pasta de dados do programa e religar depois (Seção 4, regra 8), conferindo o alvo no OneDrive antes e depois.
+6. Se o Windows negar uma ação mesmo com administrador (ACL de proteção), parar e levar ao operador. Não trocar de conta nem alterar permissões por conta própria.
+
+### 6.2 Fase 1: diagnóstico, sem alterar nada
+
+| O que levantar | Como |
+| :--- | :--- |
+| Pastas e arquivos que pesam | `diskscan.ps1 -Root C: -MB -OutFile <relatório>`; olhar as pastas com 2 GB ou mais e a lista de maiores arquivos |
+| Arquivos de sistema | `Get-ChildItem C:\ -Force -File` (`pagefile.sys`, `hiberfil.sys`), `Win32_PageFileUsage` e a data do último boot |
+| OneDrive | seção `ONEDRIVE` do relatório (hidratado contra só na nuvem); junções com `(Get-Item <caminho> -Force).LinkType` e `.Target` |
+| Reinício pendente | chaves `HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending` e `HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired` |
+
+Classificar cada consumidor em uma destas categorias: recria sozinho; arquivável por junção (parado, com poucos arquivos grandes); desidratável (já está no OneDrive); programa a desinstalar; sistema (exige administrador); não tocar.
+
+### 6.3 Fase 2: ações sem administrador
+
+1. Desidratar o OneDrive: `dehydrate-onedrive-geral.ps1 -OlderThanDays 14 -MinKB 1024 -Apply` (sem `-Apply`, só simula).
+2. Limpar caches que se recriam: `npm cache clean --force` (preservar `_npx` com servidores MCP rodando), `%APPDATA%\Code\CachedExtensionVSIXs` com mais de 1 dia, `%USERPROFILE%\.gradle\caches` se estiver parado e snapshots de inicialização rápida de emuladores.
+3. Extensões do VS Code: as pastas listadas em `.obsolete` saem sozinhas ao reabrir. As pastas `.<GUID>` são órfãs quando têm mais de 1 dia e não constam em `extensions.json`; conferir o hash de `extensions.json` antes e depois de apagar.
+4. Arquivar por junção o que está parado: conferir que nenhum serviço, driver ou processo usa o caminho, mover para `OneDrive\Artefatos_IDEs\<grupo>`, criar o `mklink /J` e acrescentar a linha na Seção 2. O espaço volta quando o upload termina.
+5. Reiniciar o Windows para recriar o `pagefile.sys` e deixar o VS Code remover as extensões antigas.
+
+### 6.4 Fase 3: itens que dependem do operador
+
+Apresentar uma lista de múltipla escolha, em ordem de ganho por risco, com o tamanho de cada item e a marca dos que exigem administrador. Deixar pré-marcado só o que não tem risco. Executar apenas o que foi marcado, no escopo descrito.
+
+Antes de executar, levantar os fatos de cada item:
+
+- entrada de desinstalação no registro e tipo do desinstalador;
+- processos em uso, variáveis de ambiente e projetos ativos que dependem do programa;
+- junções dentro das árvores a apagar;
+- linha de base dos alvos no OneDrive, com `diskscan.ps1 -Root <alvo> -MaxDepth 1 -MinDirMB 0 -MB` (MB na nuvem e número de arquivos);
+- ACL das pastas protegidas.
+
+### 6.5 Fase 4: execução com administrador
+
+1. Escrever um roteiro único, só com caracteres ASCII (o Windows PowerShell 5.1 lê arquivo sem BOM como ANSI), com log por etapa, ganho medido por etapa e tempo limite para cada processo externo.
+2. Validar a sintaxe sem executar: `[System.Management.Automation.Language.Parser]::ParseFile(<roteiro>, [ref]$tokens, [ref]$errors)`.
+3. Iniciar com `Start-Process powershell -Verb RunAs -ArgumentList '-NoProfile -ExecutionPolicy Bypass -File <roteiro>'` e acompanhar pelo log. O operador aprova uma vez.
+
+| Item | Comando ou regra | Observado em 2026-12-03 |
+| :--- | :--- | :--- |
+| Hibernação | `powercfg /h off` | removeu o `hiberfil.sys` na hora (`6,3 GB`) |
+| Desinstalador NSIS | `uninstall.exe /S _?=<pasta>`; apagar a sobra só se sair com código 0 | Android Studio e MIT App Inventor, cerca de 3 s cada |
+| Logs de instalação | `C:\Windows\Panther`, com mais de 30 dias: `*.log`, `*.etl`, `MigLog.xml` e `*_APPRAISER_*` | 41 arquivos apagados |
+| Cache do Visual Studio | gravar `KeepDownloadedPayloads=0` em `HKLM\SOFTWARE\Microsoft\VisualStudio\Setup` | `modify --nocache` sem mudanças devolveu 0 e não limpou; os pacotes devem sair na próxima atualização |
+| Componentes do Windows | `DISM /Online /Cleanup-Image /StartComponentCleanup` | falhou com `0x800f0806` por reinício pendente |
+| Cache do Windows Update | parar `wuauserv` e `bits`, esvaziar `C:\Windows\SoftwareDistribution\Download` e religar os serviços | não executado; está no roteiro pós-reinício |
+| Logs do antivírus | protegidos por ACL até contra administrador | exclusão negada nos 156 arquivos; mantidos por decisão do operador |
+
+### 6.6 Fase 5: conferência
+
+Conferir o espaço livre, `pagefile.sys` e `hiberfil.sys`, a saída de `powercfg /a`, as junções (tipo e alvo corretos, com o alvo no OneDrive igual à linha de base), o hash de `extensions.json` e as sobras do que foi desinstalado (pasta do programa, atalhos no Menu Iniciar e entrada de desinstalação). Por fim, rodar a varredura completa de novo e guardá-la como linha de base. Em 2026-12-03 essa varredura final não foi feita; fica para depois do roteiro pós-reinício.
+
+### 6.7 Fase 6: registro
+
+Nesta ordem: nota de sessão, este documento, `_ESTADO-ATUAL.md` e seu espelho, estado do workspace, os quatro resumos listados no cabeçalho, commit e push. Pendência anotada em mais de um lugar leva a instrução de removê-la quando for resolvida.
+
+### 6.8 Ferramentas e registros
+
+| Arquivo em `C:\Users\Eliez\.gemini\scripts\` | Papel |
+| :--- | :--- |
+| `diskscan.ps1` | medição só por metadados |
+| `dehydrate-onedrive-geral.ps1` | desidratação geral do OneDrive |
+| `saneamento-pos-reinicio.ps1` | cache do Windows Update e limpeza de componentes, depois de reiniciar |
+| `registros\saneamento-elevado-2026-12-03.ps1` e `registros\saneamento-elevado-2-2026-12-03.ps1` | roteiros elevados que rodaram, com guarda contra execução acidental; servem de modelo para as funções auxiliares |
+| `registros\saneamento-elevado-2026-12-03.log`, `registros\saneamento-elevado-2-2026-12-03.log` e `registros\diskscan-c-2026-12-03-pos-reinicio.txt` | logs dessas execuções e a varredura feita após o reinício de 2026-12-03 |

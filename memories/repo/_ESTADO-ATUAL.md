@@ -36,6 +36,7 @@
   - Nova tarefa diária `\OneDrive-AutoDehydrate-Geral` (`C:\Users\Eliez\.gemini\scripts\dehydrate-onedrive-geral.ps1`): desidrata o restante do OneDrive (arquivos sincronizados com 1 MB ou mais, sem uso há 14 dias e não fixados). Fixar um item o isenta.
   - Medição só por metadados: `C:\Users\Eliez\.gemini\scripts\diskscan.ps1`. Não apagar `C:\OneDriveTemp`.
   - Segunda rodada: Android Studio, Android SDK e MIT App Inventor desinstalados (os emuladores seguem arquivados nas junções), hibernação desligada (`powercfg /h off`) e cache do instalador do Visual Studio desativado (`KeepDownloadedPayloads=0`). Pendente: rodar `C:\Users\Eliez\.gemini\scripts\saneamento-pos-reinicio.ps1` em terminal elevado depois do próximo reinício.
+  - Protocolo para repetir o saneamento (fases, comandos e o que não funcionou): Seção 6 de `memories/repo/arquitetura-armazenamento-onedrive.md`. Roteiros executados e logs em `C:\Users\Eliez\.gemini\scripts\registros\`.
 - **Regras Invioláveis para Agentes**:
   1. **Proibido** criar `node_modules` ou `.venv` dentro de pastas mapeadas para o OneDrive.
   2. **Proibido** rodar `grep`/leitura de conteúdo recursiva sobre pastas de vídeo/mídia desidratadas (evita re-download desnecessário da nuvem).
