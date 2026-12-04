@@ -19,6 +19,12 @@ export interface RankedEligibleCandidate {
     samePartBlocked: boolean;
     /** Data (ISO) da ocorrência mais próxima da mesma parte na janela (para exibição). */
     samePartConflictDate?: string;
+    /** Gate cruzado de Alta Visibilidade (Presidente ↔ Dirigente EBC em ±HIGH_VISIBILITY_ELDER_RADIUS_WEEKS). */
+    highVisibilityBlocked: boolean;
+    /** Data (ISO) do outro papel de Alta Visibilidade na janela (para exibição). */
+    highVisibilityConflictDate?: string;
+    /** Tipo da parte de Alta Visibilidade conflitante (ex.: 'Presidente', 'Dirigente EBC'). */
+    highVisibilityConflictPart?: string;
     /** Soft Gate: possui outras partes elegíveis na mesma seção que AINDA NÃO realizou desde a última vez em targetPart. */
     sectionBlocked?: boolean;
     /** Quantidade de outras partes elegíveis pendentes na mesma seção. */
@@ -37,6 +43,17 @@ export interface RankedEligibleOptions {
     excludedPublisherNames?: string[];
 }
 
+export interface GateRelaxationInfo {
+    /** True se o gate cruzado de Alta Visibilidade (Presidente ↔ Dirigente EBC) precisou ser relaxado para o 1º colocado. */
+    highVisibilityRelaxed: boolean;
+    /** True se o gate de mesma parte (±HEAVY_ROLE_RADIUS) precisou ser relaxado para o 1º colocado. */
+    samePartRelaxed: boolean;
+    /** True se o soft gate intra-seção foi relaxado ou dispensado para preservar candidato descansado/faixa. */
+    sectionRelaxed: boolean;
+    /** True se os gates FSM (Q2/Q3) precisaram ser relaxados para o 1º colocado. */
+    engineGateRelaxed: boolean;
+}
+
 export interface RankedEligibleResult {
     allCandidates: RankedEligibleCandidate[];
     eligibleCandidates: RankedEligibleCandidate[];
@@ -45,6 +62,7 @@ export interface RankedEligibleResult {
     scoringPartType: string;
     historyForScoring: HistoryRecord[];
     referenceDate: Date;
+    gateRelaxation: GateRelaxationInfo;
 }
 
 function toReferenceDate(part: WorkbookPart): Date {
@@ -191,6 +209,20 @@ export function countPresidenciesInCycle(publisher: Publisher, history: HistoryR
 }
 
 /**
+ * Fila cíclica de Dirigente do EBC (decisão Eliezer 2026-12-04): nº de conduções do EBC na janela ±CBS_CONDUCTOR_CYCLE_WINDOW_WEEKS.
+ * Usado como bucket → quem dirigiu menos vem antes; ninguém dirige pela (k+1)-ésima vez enquanto houver elegível com k.
+ */
+export function countCbsConductsInCycle(publisher: Publisher, history: HistoryRecord[], referenceDate: Date, windowWeeks: number): number {
+    return recordsInSymmetricWindow(publisher, history, referenceDate, windowWeeks)
+        .filter(h => {
+            if (h.funcao === 'Ajudante') return false;
+            const norm = normalizePartType(h.tipoParte);
+            return norm.includes('dirigente') && norm.includes('ebc');
+        })
+        .length;
+}
+
+/**
  * Garantia de parte de estudante (decisão Eliezer 2026-10-09, atualizada 2026-11-17):
  * Ancião/SM sem NENHUMA parte FSM (titular ou ajudante) em ±STUDENT_PART_GUARANTEE_WEEKS está "em seca" → bucket 0.
  * REGRA ANCIÃO (2026-11-17): Ancião só é promovido à seca (bucket 0) se possuir explicitamente a flag
@@ -239,6 +271,13 @@ function computePriorityBucket(
 
     if (targetPart.funcao === EnumFuncao.TITULAR && modalidade === EnumModalidade.PRESIDENCIA) {
         return countPresidenciesInCycle(publisher, history, referenceDate, config.PRESIDENCY_CYCLE_WINDOW_WEEKS ?? 52);
+    }
+
+    if (targetPart.funcao === EnumFuncao.TITULAR && modalidade === EnumModalidade.DIRIGENTE_EBC) {
+        const cbsWindow = config.CBS_CONDUCTOR_CYCLE_WINDOW_WEEKS ?? 52;
+        if (cbsWindow > 0) {
+            return countCbsConductsInCycle(publisher, history, referenceDate, cbsWindow);
+        }
     }
 
     if (targetPart.funcao === EnumFuncao.TITULAR && modalidade === EnumModalidade.LEITOR_EBC) {
@@ -381,6 +420,9 @@ export function getRankedEligibleForPart(
             priorityBucket: computePriorityBucket(targetPart, modalidade, publisher, inOtherPartSameWeek, currentPresident, applyEngineRules, historyForScoring, referenceDate, config, droughtPromotionOpen),
             samePartBlocked: !!scoreData.details.samePartConflict,
             samePartConflictDate: scoreData.details.samePartConflictDate || undefined,
+            highVisibilityBlocked: !!scoreData.details.highVisibilityConflict,
+            highVisibilityConflictDate: scoreData.details.highVisibilityConflictDate || undefined,
+            highVisibilityConflictPart: scoreData.details.highVisibilityConflictPart || undefined,
             sectionBlocked,
             sectionDebt,
             unperformedSectionParts,
@@ -406,28 +448,71 @@ export function getRankedEligibleForPart(
         return map;
     };
 
-    // GATE DURO (Camada 1) — NÃO REPETIR a MESMA parte na janela de proximidade (±radius, simétrico).
-    // SOFT GATE — ROTAÇÃO INTRA-SEÇÃO (`sectionBlocked`): evita repetir a mesma parte se deve outras da seção.
+    // GATE DURO (Camada 1) — NÃO REPETIR a MESMA parte na janela de proximidade (±HEAVY_ROLE_RADIUS, simétrico).
+    // GATE CRUZADO ALTA VISIBILIDADE — NÃO COLAR Presidente ↔ Dirigente EBC em ±HIGH_VISIBILITY_ELDER_RADIUS_WEEKS.
+    // SOFT GATE — ROTAÇÃO INTRA-SEÇÃO (`sectionBlocked`): aplicado sem nunca piorar a faixa (priorityBucket)
+    // nem trocar candidato descansado (proximityCost === 0) por alguém com parte recente.
     // GATES DO MOTOR Q2/Q3 (`engineGateReason`): alternância FSM e par recente.
     // Relaxamento em cascata para nunca deixar a parte desamparada:
-    // 1. Q2/Q3 + mesma-parte + seção → 2. Q2/Q3 + mesma-parte → 3. só Q2/Q3 → 4. nenhum gate.
+    // 1. Q2/Q3 + mesma-parte + alta-visibilidade → 2. Q2/Q3 + mesma-parte → 3. só Q2/Q3 → 4. nenhum gate.
     const hardSamePartGate = (candidate: RankedEligibleCandidate) => !(applyEngineRules && candidate.samePartBlocked);
+    const highVisibilityGate = (candidate: RankedEligibleCandidate) => !(applyEngineRules && candidate.highVisibilityBlocked);
     const sectionGate = (candidate: RankedEligibleCandidate) => !(applyEngineRules && config.ENABLE_SECTION_ROTATION_GATE && candidate.sectionBlocked);
     const engineGate = (candidate: RankedEligibleCandidate) => !candidate.engineGateReason;
 
-    let rankedById = buildRankedMap(c => engineGate(c) && hardSamePartGate(c) && sectionGate(c));
-    if (rankedById.size === 0) {
-        rankedById = buildRankedMap(c => engineGate(c) && hardSamePartGate(c));
+    let stageIndex = 0;
+    let stagePredicate: (candidate: RankedEligibleCandidate) => boolean =
+        c => engineGate(c) && hardSamePartGate(c) && highVisibilityGate(c);
+    let baseRanked = buildRankedMap(stagePredicate);
+
+    if (baseRanked.size === 0) {
+        stageIndex = 1;
+        stagePredicate = c => engineGate(c) && hardSamePartGate(c);
+        baseRanked = buildRankedMap(stagePredicate);
     }
-    if (rankedById.size === 0) {
-        rankedById = buildRankedMap(engineGate);
+    if (baseRanked.size === 0) {
+        stageIndex = 2;
+        stagePredicate = engineGate;
+        baseRanked = buildRankedMap(stagePredicate);
     }
-    if (rankedById.size === 0) {
-        rankedById = buildRankedMap(() => true);
+    if (baseRanked.size === 0) {
+        stageIndex = 3;
+        stagePredicate = () => true;
+        baseRanked = buildRankedMap(stagePredicate);
+    }
+
+    let rankedById = baseRanked;
+    let sectionRelaxedFlag = false;
+    if (applyEngineRules && config.ENABLE_SECTION_ROTATION_GATE && baseRanked.size > 0) {
+        const sectionRanked = buildRankedMap(c => stagePredicate(c) && sectionGate(c));
+        if (sectionRanked.size > 0) {
+            const bestBase = baseRanked.values().next().value as RankedEligibleCandidate;
+            const bestSec = sectionRanked.values().next().value as RankedEligibleCandidate;
+            const baseProx = bestBase.scoreData.details.proximityCost ?? 0;
+            const secProx = bestSec.scoreData.details.proximityCost ?? 0;
+            const worsensBucket = bestSec.priorityBucket > bestBase.priorityBucket;
+            const tradesRestedForRecent = baseProx === 0 && secProx > 0;
+            const forcesCloseProximity = secProx > baseProx && secProx >= 0.5;
+
+            if (!worsensBucket && !tradesRestedForRecent && !forcesCloseProximity) {
+                rankedById = sectionRanked;
+            } else {
+                sectionRelaxedFlag = true;
+            }
+        } else {
+            sectionRelaxedFlag = true;
+        }
     }
 
     const eligibleCandidates = [...rankedById.values()];
-    // Elegíveis barrados por gate (samePart/section) ficam visíveis em allCandidates com seus flags;
+    const topSelected = eligibleCandidates[0];
+    const gateRelaxation: GateRelaxationInfo = {
+        highVisibilityRelaxed: stageIndex >= 1 && !!topSelected?.highVisibilityBlocked,
+        samePartRelaxed: stageIndex >= 2 && !!topSelected?.samePartBlocked,
+        engineGateRelaxed: stageIndex >= 3 && !!topSelected?.engineGateReason,
+        sectionRelaxed: sectionRelaxedFlag && !!topSelected?.sectionBlocked,
+    };
+    // Elegíveis barrados por gate (samePart/highVisibility/section) ficam visíveis em allCandidates com seus flags;
     // antes sumiam de ambas as listas e a UI não conseguia explicar a ausência.
     const gatedOutCandidates = precomputedCandidates
         .filter(candidate => candidate.eligible && !rankedById.has(candidate.publisher.id))
@@ -444,5 +529,6 @@ export function getRankedEligibleForPart(
         scoringPartType,
         historyForScoring,
         referenceDate,
+        gateRelaxation,
     };
 }

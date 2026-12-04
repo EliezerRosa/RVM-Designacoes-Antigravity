@@ -7,7 +7,7 @@ invariants:
   - "A ordem lexicográfica e as faixas (buckets) são a ÚNICA fonte de decisão; não reintroduzir score aditivo"
 ---
 
-# Motor de Designações — Invariantes (2026-10-09, atualizado 2026-11-17, versão de regras 2026-11-17.01)
+# Motor de Designações — Invariantes (2026-10-09, atualizado 2026-12-04, versão de regras 2026-12-04.01)
 
 > Documento canônico. Em caso de conflito, a regra aqui prevalece sobre o código.
 > Decisões registradas do Eliezer em 2026-10-09 (itens 3.1–3.7 do parecer do motor).
@@ -18,7 +18,7 @@ invariants:
 - **Não existe score numérico.** A escolha é: FAIXA (bucket, menor primeiro) e, dentro da faixa, ordem ESTRITA
   proximidade MAIN ±4 sem › carga ±12 sem › frescor nesta parte › mais esquecido › menos partes no ano › nome.
 - `explanation` e toda superfície (UI, agente) descrevem estas chaves — nunca uma fórmula.
-- Gates relaxáveis em cascata (nunca deixam parte vazia): Q2/Q3 + mesma-parte + seção → Q2/Q3 + mesma-parte → Q2/Q3 → nenhum.
+- Gates relaxáveis em cascata (nunca deixam parte vazia): Q2/Q3 + mesma-parte + alta-visibilidade → Q2/Q3 + mesma-parte → Q2/Q3 → nenhum. O soft gate intra-seção (`M-7`) atua dentro do estágio vencedor sem nunca piorar a faixa nem trocar um candidato descansado (`proximityCost = 0`) por alguém em semana recente.
 - Gates absolutos: elegibilidade estrutural, disponibilidade, uma parte por semana (exceto Oração Final).
 
 ## M-1. Presidência é fila cíclica (3.1/decisão 2026-10-09 = ciclo (a))
@@ -54,9 +54,10 @@ invariants:
   Fonte única: `historyAdapter` (`DEAD_PARTICIPATION_STATUSES`, `partsToHistoryRecords`).
 - Higiene de propostas recusadas/expiradas é responsabilidade do ciclo de vida, não do motor.
 
-## M-7. Gate de seção só compara partes da mesma classe
+## M-7. Gate de seção só compara partes da mesma classe e nunca piora espaçamento
 - Tesouros: Discurso Tesouros ↔ Joias. Vida Cristã: Parte Vida Cristã ↔ Dirigente EBC.
 - Leitura da Bíblia e Leitor EBC NÃO entram na dívida de seção (caso Israel Vieira).
+- **Precedência de espaçamento (decisão 2026-12-04)**: o soft gate intra-seção nunca pode piorar a faixa (`priorityBucket`), nem descartar um candidato descansado (`proximityCost = 0`) ou mais espaçado para forçar alguém em semanas adjacentes (`proximityCost >= 0.5`).
 
 ## M-8. Semânticas de partes especiais
 - Oração Final: isenta de proximidade; não conta como carga ao avaliar OUTRAS partes; conta ao avaliar a própria; pode ser 2ª parte da semana; nunca o presidente.
@@ -84,3 +85,9 @@ invariants:
 - Fora da semana a recusa é neutra: nem crédito (M-6) nem penalidade.
 - Aplicação: `getRankedEligibleForPart` lê substituições de `allWeekParts` e recebe recusas via `excludedPublisherNames` (`refusalMemoryService`).
 - Troca manual em semana NÃO publicada não grava `substituted_publisher_name` (é remanejo, não ausência) — não gera exclusão.
+
+## M-13. Proteção de Alta Visibilidade Pública — Papéis Exclusivos de Anciãos (decisão 2026-12-04)
+- **Classe de Alta Visibilidade**: `Presidente` da RVM e `Dirigente do EBC` (partes âncora públicas exclusivas de anciãos; derivadas do Presidente e Ajudante não contam).
+- **Fila cíclica do Dirigente do EBC**: faixa = nº de conduções do EBC na janela ±`CBS_CONDUCTOR_CYCLE_WINDOW_WEEKS` (52, simétrica; `0` desliga), garantindo equilíbrio anual igual ao da Presidência (`M-1`).
+- **Gate cruzado `Presidente ↔ Dirigente EBC`**: quem assumiu um dos dois papéis não recebe o outro dentro de ±`HIGH_VISIBILITY_ELDER_RADIUS_WEEKS` (3 semanas, simétrico: passado e futuro; `0` desliga). Não duplica `samePartConflict` (repetição da mesma parte continua sob ±`HEAVY_ROLE_RADIUS`).
+- **Cascata + Alerta Opção B (escopo estrito)**: se o pool esgotar em substituição automática (`replacementOrchestratorService`), o motor relaxa o gate para não deixar a parte descoberta, mas dispara alerta destacado indicando o motivo do relaxamento e eventuais partes `PROPOSTA` próximas do substituto **exclusivamente para SRVM, seus Ajudantes e Admin** (nunca CCA, Secretário, SS ou demais publicadores).

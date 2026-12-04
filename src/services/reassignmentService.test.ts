@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildWorkbookPart } from '../test/factories';
 import type { Publisher } from '../types';
-import { consultReassignmentSuggestion } from './reassignmentService';
+import { buildHighVisibilityRelaxationAlert, consultReassignmentSuggestion } from './reassignmentService';
 
 function buildPublisher(overrides: Partial<Publisher> = {}): Publisher {
     return {
@@ -60,4 +60,52 @@ test('consultReassignmentSuggestion returns the top eligible candidate for the t
     assert.equal(ranked.selectedPublisher?.id, 'pub-1');
     assert.equal(ranked.rankedCandidates[0].publisher.id, 'pub-1');
     assert.equal(ranked.rankedCandidates.some(candidate => candidate.publisher.id === 'pub-2'), false);
+});
+
+test('buildHighVisibilityRelaxationAlert reports relaxed Presidente/EBC with nearby PROPOSTA parts and ignores normal parts', () => {
+    const renato = buildPublisher({ id: '19', name: 'Renato Oliveira' });
+    const presDec14 = buildWorkbookPart({
+        id: 'part-pres-1214',
+        weekId: '2026-12-14',
+        date: '2026-12-14',
+        tipoParte: 'Presidente',
+        modalidade: 'Presidência',
+        tituloParte: 'Presidente',
+    });
+    const joiasDec28 = buildWorkbookPart({
+        id: 'part-joias-1228',
+        weekId: '2026-12-28',
+        date: '2026-12-28',
+        tipoParte: 'Joias Espirituais',
+        resolvedPublisherId: '19',
+        resolvedPublisherName: 'Renato Oliveira',
+        status: 'PROPOSTA',
+    });
+    const farProposed = buildWorkbookPart({
+        id: 'part-far',
+        weekId: '2027-02-15',
+        date: '2027-02-15',
+        tipoParte: 'Discurso Tesouros',
+        resolvedPublisherId: '19',
+        resolvedPublisherName: 'Renato Oliveira',
+        status: 'PROPOSTA',
+    });
+
+    const relaxedCand: any = {
+        publisher: renato,
+        samePartBlocked: true,
+        samePartConflictDate: '2026-11-30',
+        highVisibilityBlocked: false,
+    };
+
+    const alert = buildHighVisibilityRelaxationAlert(presDec14, relaxedCand, [presDec14, joiasDec28, farProposed]);
+    assert.ok(alert);
+    assert.equal(alert?.samePartRelaxed, true);
+    assert.equal(alert?.highVisibilityRelaxed, false);
+    assert.match(alert?.reason || '', /repetiu Presidente.*2026-11-30/);
+    assert.deepEqual(alert?.upcomingProposedParts, [{ weekId: '2026-12-28', date: '2026-12-28', tipoParte: 'Joias Espirituais' }]);
+
+    const cleanCand: any = { publisher: renato, samePartBlocked: false, highVisibilityBlocked: false };
+    assert.equal(buildHighVisibilityRelaxationAlert(presDec14, cleanCand, [presDec14]), null);
+    assert.equal(buildHighVisibilityRelaxationAlert(joiasDec28, relaxedCand, [joiasDec28]), null);
 });

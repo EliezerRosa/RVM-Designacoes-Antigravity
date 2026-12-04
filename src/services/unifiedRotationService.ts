@@ -74,6 +74,19 @@ export function isOracaoFinalPart(tipoParte: string): boolean {
 }
 
 /**
+ * Papéis públicos de Alta Visibilidade exclusivos de Anciãos:
+ * Presidente da RVM e Dirigente do Estudo Bíblico de Congregação (EBC).
+ * Partes derivadas do Presidente (Oração Inicial, Comentários, Elogios) e Ajudante são excluídos.
+ */
+export function isHighVisibilityElderPart(tipoParte: string, funcao: string = 'Titular'): boolean {
+    if (!tipoParte) return false;
+    if ((funcao || '').toLowerCase() === 'ajudante') return false;
+    if (isAutoAssignedToChairman(tipoParte)) return false;
+    const norm = normPartType(tipoParte);
+    return norm.includes('presidente') || (norm.includes('dirigente') && norm.includes('ebc'));
+}
+
+/**
  * Determina se uma parte é "MAIN" — conta para a Penalidade de Proximidade (Camada 2).
  * Verdadeiro para qualquer parte designável, exceto Oração Final, auto-presidente e cânticos.
  */
@@ -108,6 +121,12 @@ export interface RotationScore {
         samePartConflict: boolean;
         /** Data (ISO) da ocorrência mais próxima da mesma parte na janela, para exibição/explicação. */
         samePartConflictDate: string | null;
+        /** True se o candidato assumiu o OUTRO papel de Alta Visibilidade (Presidente ↔ Dirigente EBC) em ±HIGH_VISIBILITY_ELDER_RADIUS_WEEKS. */
+        highVisibilityConflict: boolean;
+        /** Data (ISO) da ocorrência mais próxima de outro papel de Alta Visibilidade na janela. */
+        highVisibilityConflictDate: string | null;
+        /** Tipo da parte de Alta Visibilidade conflitante (ex.: 'Presidente' ou 'Dirigente EBC'). */
+        highVisibilityConflictPart: string | null;
         specificAdjustments: string[];
     };
     explanation: string;
@@ -342,6 +361,9 @@ export function calculateScore(
         proximityCost: 0,
         samePartConflict: false,
         samePartConflictDate: null as string | null,
+        highVisibilityConflict: false,
+        highVisibilityConflictDate: null as string | null,
+        highVisibilityConflictPart: null as string | null,
         specificAdjustments: [] as string[],
     };
 
@@ -462,12 +484,18 @@ export function calculateScore(
     // Cada ocorrência soma independentemente. Exclui a própria data.
     {
         const heavyRadius = CURRENT_SCORING_CONFIG.HEAVY_ROLE_RADIUS;
+        const hvRadius = CURRENT_SCORING_CONFIG.HIGH_VISIBILITY_ELDER_RADIUS_WEEKS ?? 3;
+        const targetIsHighVis = hvRadius > 0 && isHighVisibilityElderPart(partType);
         const refMs = referenceDate.getTime();
         const hwWinMs = heavyRadius * 7 * 24 * 60 * 60 * 1000;
         const hwStartStr = new Date(refMs - hwWinMs).toISOString().split('T')[0];
         const hwEndStr = new Date(refMs + hwWinMs).toISOString().split('T')[0];
+        const hvWinMs = hvRadius * 7 * 24 * 60 * 60 * 1000;
+        const hvStartStr = new Date(refMs - hvWinMs).toISOString().split('T')[0];
+        const hvEndStr = new Date(refMs + hvWinMs).toISOString().split('T')[0];
         let proximityCost = 0;
         let samePartClosestWeeks = Infinity;
+        let highVisClosestWeeks = Infinity;
         for (const h of history) {
             // Option A: raw só como fallback quando não há identidade resolvida.
             const isThisPublisher = h.resolvedPublisherId
@@ -476,10 +504,24 @@ export function calculateScore(
             if (!isThisPublisher) continue;
             const d = h.date || '';
             if (!d || d === refDateStrForFilter) continue;
-            if (d < hwStartStr || d > hwEndStr) continue;
+            const inHeavyWindow = d >= hwStartStr && d <= hwEndStr;
+            const inHvWindow = targetIsHighVis && d >= hvStartStr && d <= hvEndStr;
+            if (!inHeavyWindow && !inHvWindow) continue;
             const weeksAway = Math.abs(new Date(d + 'T12:00:00').getTime() - refMs) / (7 * 24 * 60 * 60 * 1000);
+            const samePart = isSamePartType(h);
+            // Gate cruzado de Alta Visibilidade (Presidente ↔ Dirigente EBC) em ±hvRadius (simétrico).
+            // Só dispara para o OUTRO papel de alta visibilidade (!samePart) para não duplicar samePartConflict.
+            if (inHvWindow && !samePart && isHighVisibilityElderPart(h.tipoParte || '', h.funcao || 'Titular')) {
+                details.highVisibilityConflict = true;
+                if (weeksAway < highVisClosestWeeks) {
+                    highVisClosestWeeks = weeksAway;
+                    details.highVisibilityConflictDate = d;
+                    details.highVisibilityConflictPart = h.tipoParte || null;
+                }
+            }
+            if (!inHeavyWindow) continue;
             // Gate relaxável de NÃO-REPETIÇÃO da MESMA parte na janela (±radius, simétrico).
-            if (isSamePartType(h)) {
+            if (samePart) {
                 details.samePartConflict = true;
                 if (weeksAway < samePartClosestWeeks) {
                     samePartClosestWeeks = weeksAway;
@@ -523,6 +565,7 @@ export function calculateScore(
         }
     }
     if (details.samePartConflict) explanationParts.push(`Mesma parte em ${details.samePartConflictDate}`);
+    if (details.highVisibilityConflict) explanationParts.push(`Alta visibilidade (${details.highVisibilityConflictPart || 'Presidente/EBC'} em ${details.highVisibilityConflictDate})`);
     if (blocked) explanationParts.push('Intervalo ativo');
 
     const explanation = explanationParts.join(' · ');
@@ -705,6 +748,9 @@ export function generateNaturalLanguageExplanation(
     }
     if (details.samePartConflict && details.samePartConflictDate) {
         narrative += ` Atenção: mesma parte em ${details.samePartConflictDate} — bloqueado pelo gate de não-repetição salvo se não houver alternativa.`;
+    }
+    if (details.highVisibilityConflict && details.highVisibilityConflictDate) {
+        narrative += ` Atenção: assumiu outro papel de alta visibilidade (${details.highVisibilityConflictPart || 'Presidente/Dirigente EBC'}) em ${details.highVisibilityConflictDate} — motor evita colar Presidência e Dirigente EBC salvo se não houver alternativa.`;
     }
 
     return `${narrative}\n\n📅 ${datesText}`;

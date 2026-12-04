@@ -242,13 +242,16 @@ export const PublisherSelect = ({ part, publishers, value, displayName, onChange
     // Avisos informativos das regras do Motor automático (Q2 alternância FSM, Q3 par recente).
     // NÃO bloqueiam designação manual — só informam que o Motor evitaria.
     const motorWarnings = useMemo(() => {
-        const warnings: { kind: 'alternation' | 'pair' | 'samePart' | 'section'; message: string }[] = [];
+        const warnings: { kind: 'alternation' | 'pair' | 'samePart' | 'highVisibility' | 'section'; message: string }[] = [];
         if (!foundPublisher) return warnings;
         const cfg = getRotationConfig();
 
         // Gates relaxáveis do motor já calculados pela fonte única (rankedEligibleService).
         if (selectedCandidate?.samePartBlocked) {
             warnings.push({ kind: 'samePart', message: `Fez esta mesma parte em ${selectedCandidate.samePartConflictDate || 'data próxima'} (±${cfg.HEAVY_ROLE_RADIUS} sem.) — Motor evita repetir; manual: permitido.` });
+        }
+        if (selectedCandidate?.highVisibilityBlocked) {
+            warnings.push({ kind: 'highVisibility', message: `Papel de alta visibilidade (${selectedCandidate.highVisibilityConflictPart || 'Presidente/Dirigente EBC'} em ${selectedCandidate.highVisibilityConflictDate || 'data próxima'}, ±${cfg.HIGH_VISIBILITY_ELDER_RADIUS_WEEKS} sem.) — Motor evita colar Presidência e EBC; manual: permitido.` });
         }
         if (selectedCandidate?.sectionBlocked && (selectedCandidate.unperformedSectionParts || []).length > 0) {
             warnings.push({ kind: 'section', message: `Ainda deve ${selectedCandidate.unperformedSectionParts!.join(' e ')} nesta seção antes de repetir — Motor prefere rodar; manual: permitido.` });
@@ -612,14 +615,15 @@ export const PublisherSelect = ({ part, publishers, value, displayName, onChange
                         ⚠️ {selectedIneligibleOption.publisher.name} ({selectedIneligibleOption.reason || 'não elegível no contexto'})
                     </option>
                 )}
-                {visibleOptions.map(({ publisher: p, cooldownInfo, samePartBlocked, sectionBlocked, engineGateReason }) => {
+                {visibleOptions.map(({ publisher: p, cooldownInfo, samePartBlocked, highVisibilityBlocked, highVisibilityConflictPart, highVisibilityConflictDate, sectionBlocked, engineGateReason }) => {
                     // Marcadores de gate relaxável: o motor pularia enquanto houver alternativa; manual continua livre.
-                    const gateIcon = samePartBlocked ? '🔁 ' : sectionBlocked ? '🧩 ' : engineGateReason ? '↔️ ' : '';
+                    const gateIcon = samePartBlocked ? '🔁 ' : highVisibilityBlocked ? '⭐ ' : sectionBlocked ? '🧩 ' : engineGateReason ? '↔️ ' : '';
                     const candAv = findAvAssignmentForPublisher(avAssignments, p.id, p.name, part.weekId, part.date);
                     const avIcon = candAv ? '🎧 ' : '';
                     const icon = `${gateIcon}${avIcon}${cooldownInfo?.isInCooldown ? '⏳ ' : ''}`;
                     const avTitle = candAv ? `🎧 Escalado em Áudio/Vídeo nesta reunião: ${candAv.label} (Hourglass)` : '';
                     const gateTitle = samePartBlocked ? '🔁 Fez esta mesma parte em ±4 sem. — motor evita repetir'
+                        : highVisibilityBlocked ? `⭐ Alta visibilidade: ${highVisibilityConflictPart || 'Presidente/EBC'} em ${highVisibilityConflictDate || 'semana próxima'} — motor evita colar Presidência e Dirigente EBC`
                         : sectionBlocked ? '🧩 Deve outras partes da seção — motor prefere rodar'
                         : engineGateReason ? `↔️ ${engineGateReason}` : '';
 

@@ -29,6 +29,8 @@ const KEY_DESCRIPTIONS: Record<string, string> = {
     HEAVY_ROLE_RADIUS: 'Raio (±semanas) da Proximidade MAIN — 1ª chave da ordenação e janela do gate de não-repetição da mesma parte. Passado + futuro.',
     MAX_LOOKBACK_WEEKS: 'Janela histórica máxima (semanas): cap do frescor nesta parte (3ª chave) e janela do total de participações (5ª chave).',
     PRESIDENCY_CYCLE_WINDOW_WEEKS: 'Fila cíclica de presidência: faixa = nº de presidências em ±N semanas; quem presidiu menos vem antes. Ninguém preside pela k+1ª vez enquanto houver elegível com k.',
+    CBS_CONDUCTOR_CYCLE_WINDOW_WEEKS: 'Fila cíclica de Dirigente do EBC: faixa = nº de conduções do EBC em ±N semanas; quem dirigiu menos vem antes. Ninguém dirige pela k+1ª vez enquanto houver elegível com k. 0 desliga.',
+    HIGH_VISIBILITY_ELDER_RADIUS_WEEKS: 'Gate relaxável cruzado de Alta Visibilidade (Presidente ↔ Dirigente EBC): evita colar os 2 papéis públicos exclusivos de anciãos dentro de ±N semanas (passado + futuro). 0 desliga.',
     STUDENT_PART_GUARANTEE_WEEKS: 'Garantia de parte de estudante: ancião/SM sem nenhuma parte de estudante (titular ou ajudante) em ±N semanas vai à faixa 0 (antes das irmãs) em leitura/demonstração/discurso de estudante.',
     STUDENT_GUARANTEE_MAX_PER_WEEK: 'Teto semanal da garantia acima: no máximo N titulares ancião/SM em partes de estudante por semana (equilíbrio com o ensino).',
     ROLE_ALTERNATION_WINDOW_WEEKS: 'Gate relaxável — janela (semanas) de alternância Titular↔Ajudante em partes FSM. Escape: publicador "Só Ajudante". 0 desliga.',

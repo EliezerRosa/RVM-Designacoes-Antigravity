@@ -390,3 +390,111 @@ test('Q2 ALTERNÂNCIA: bloqueia enquanto há alternativa, mas relaxa (4º estág
         [fsmTitular(mockSister, 'q2-a', '2026-07-27'), fsmTitular(sisterB, 'q2-b', '2026-07-27')]);
     assert.equal(result.eligibleCandidates.length, 2, 'Parte nunca fica desamparada por Q2');
 });
+
+test('FILA DE DIRIGENTE EBC: bucket = nº de conduções do EBC na janela; quem dirigiu menos vem antes', () => {
+    const elderB: Publisher = { ...mockElder, id: 'pub-elder-b', name: 'Ancião B' };
+    const ebcPart: WorkbookPart = {
+        ...targetTreasuresPart,
+        id: 'part-ebc',
+        section: 'Nossa Vida Cristã',
+        tipoParte: 'Dirigente EBC',
+        modalidade: 'Dirigente de EBC',
+        tituloParte: 'Estudo Bíblico de Congregação',
+    };
+    const history = [
+        h(mockElder, { id: 'e1', weekId: '2026-10', date: '2026-03-02', section: 'Nossa Vida Cristã', tipoParte: 'Dirigente EBC', modalidade: 'Dirigente de EBC' }),
+        h(mockElder, { id: 'e2', weekId: '2026-18', date: '2026-04-27', section: 'Nossa Vida Cristã', tipoParte: 'Dirigente EBC', modalidade: 'Dirigente de EBC' }),
+        h(elderB, { id: 'e3', weekId: '2026-14', date: '2026-03-30', section: 'Nossa Vida Cristã', tipoParte: 'Dirigente EBC', modalidade: 'Dirigente de EBC' }),
+        h(elderB, { id: 'j1', weekId: '2026-29', date: '2026-07-27', section: TESOUROS, tipoParte: 'Joias Espirituais', modalidade: 'Discurso de Ensino' }),
+    ];
+
+    const result = getRankedEligibleForPart(ebcPart, [ebcPart], [mockElder, elderB], history);
+    const a = result.allCandidates.find(c => c.publisher.id === mockElder.id);
+    const b = result.allCandidates.find(c => c.publisher.id === elderB.id);
+
+    assert.equal(a?.priorityBucket, 2);
+    assert.equal(b?.priorityBucket, 1);
+    assert.equal(result.eligibleCandidates[0]?.publisher.id, elderB.id, 'Fila cíclica de EBC vence proximidade/carga');
+});
+
+test('ALTA VISIBILIDADE + SECTION GATE (Cenário Renato 03/12 + 10/12): ancião descansado com sectionBlocked vence quem presidiu 1 semana antes', () => {
+    const renato: Publisher = { ...mockElder, id: 'pub-renato', name: 'Renato Oliveira' };
+    const domingos: Publisher = { ...mockElder, id: 'pub-domingos', name: 'Domingos Leite' };
+    const ebcDec07: WorkbookPart = {
+        ...targetTreasuresPart,
+        id: 'part-ebc-1207',
+        weekId: '2026-12-07',
+        date: '2026-12-07',
+        section: 'Nossa Vida Cristã',
+        tipoParte: 'Dirigente EBC',
+        modalidade: 'Dirigente de EBC',
+        tituloParte: 'Estudo Bíblico de Congregação',
+    };
+    const history = [
+        // Renato fez EBC em 21/09 e PVC em 28/09 (sectionBlocked=false), MAS presidiu 1 semana antes (30/11)!
+        h(renato, { id: 'r-ebc', weekId: '2026-09-21', date: '2026-09-21', section: 'Nossa Vida Cristã', tipoParte: 'Dirigente EBC', modalidade: 'Dirigente de EBC' }),
+        h(renato, { id: 'r-pvc', weekId: '2026-09-28', date: '2026-09-28', section: 'Nossa Vida Cristã', tipoParte: 'Parte Vida Cristã', modalidade: 'Discurso de Ensino' }),
+        h(renato, { id: 'r-pres', weekId: '2026-11-30', date: '2026-11-30', section: 'Início da Reunião', tipoParte: 'Presidente', modalidade: 'Presidência' }),
+        // Domingos fez EBC em 14/09 (sectionBlocked=true pois deve PVC), MAS está 100% descansado (proximityCost=0)!
+        h(domingos, { id: 'd-ebc', weekId: '2026-09-14', date: '2026-09-14', section: 'Nossa Vida Cristã', tipoParte: 'Dirigente EBC', modalidade: 'Dirigente de EBC' }),
+    ];
+
+    const result = getRankedEligibleForPart(ebcDec07, [ebcDec07], [renato, domingos], history);
+    assert.deepEqual(result.eligibleCandidates.map(c => c.publisher.id), [domingos.id], 'Domingos (descansado) deve vencer Renato (presidiu há 1 semana)');
+    const renatoCand = result.allCandidates.find(c => c.publisher.id === renato.id);
+    assert.equal(renatoCand?.highVisibilityBlocked, true);
+    assert.equal(renatoCand?.highVisibilityConflictPart, 'Presidente');
+    assert.equal(result.gateRelaxation.highVisibilityRelaxed, false);
+});
+
+test('SECTION GATE NÃO DESTRUTIVO: não troca candidato descansado (proximityCost=0) por alguém com parte comum na semana anterior', () => {
+    const recentElder: Publisher = { ...mockElder, id: 'pub-recent', name: 'Ancião Semana Anterior' };
+    const restedElder: Publisher = { ...mockElder, id: 'pub-rested', name: 'Ancião Descansado' };
+    const history = [
+        // recentElder quitou dívida de seção com Joias há 1 semana (sectionBlocked=false, mas proximityCost=0.75)
+        h(recentElder, { id: 'rec-dt', weekId: '2026-22', date: '2026-06-15', section: TESOUROS, tipoParte: 'Discurso Tesouros', modalidade: 'Discurso de Ensino' }),
+        h(recentElder, { id: 'rec-je', weekId: '2026-29', date: '2026-08-03', section: TESOUROS, tipoParte: 'Joias Espirituais', modalidade: 'Discurso de Ensino' }),
+        // restedElder deve Joias (sectionBlocked=true), mas está há 6 semanas sem parte (proximityCost=0)
+        h(restedElder, { id: 'res-dt', weekId: '2026-24', date: '2026-06-29', section: TESOUROS, tipoParte: 'Discurso Tesouros', modalidade: 'Discurso de Ensino' }),
+    ];
+
+    const result = getRankedEligibleForPart(targetTreasuresPart, [targetTreasuresPart], [recentElder, restedElder], history);
+    assert.equal(result.eligibleCandidates[0]?.publisher.id, restedElder.id, 'Candidato descansado vence sectionGate para não forçar semanas seguidas');
+    assert.equal(result.gateRelaxation.sectionRelaxed, true);
+});
+
+test('ALTA VISIBILIDADE: relaxa em cascata quando não há outro ancião livre e reporta gateRelaxation com precisão', () => {
+    const renato: Publisher = { ...mockElder, id: 'pub-renato', name: 'Renato Oliveira' };
+    const presDec14: WorkbookPart = {
+        ...targetTreasuresPart,
+        id: 'part-pres-1214',
+        weekId: '2026-12-14',
+        date: '2026-12-14',
+        section: 'Início da Reunião',
+        tipoParte: 'Presidente',
+        modalidade: 'Presidência',
+        tituloParte: 'Presidente',
+    };
+    const historySamePart = [
+        h(renato, { id: 'r-p1', weekId: '2026-11-30', date: '2026-11-30', section: 'Início da Reunião', tipoParte: 'Presidente', modalidade: 'Presidência' }),
+    ];
+    const resSame = getRankedEligibleForPart(presDec14, [presDec14], [renato], historySamePart);
+    assert.equal(resSame.eligibleCandidates[0]?.publisher.id, renato.id);
+    assert.equal(resSame.gateRelaxation.samePartRelaxed, true);
+    assert.equal(resSame.gateRelaxation.highVisibilityRelaxed, false);
+
+    const ebcDec07: WorkbookPart = {
+        ...presDec14,
+        id: 'part-ebc-1207',
+        weekId: '2026-12-07',
+        date: '2026-12-07',
+        section: 'Nossa Vida Cristã',
+        tipoParte: 'Dirigente EBC',
+        modalidade: 'Dirigente de EBC',
+        tituloParte: 'Dirigente EBC',
+    };
+    const resCross = getRankedEligibleForPart(ebcDec07, [ebcDec07], [renato], historySamePart);
+    assert.equal(resCross.eligibleCandidates[0]?.publisher.id, renato.id);
+    assert.equal(resCross.gateRelaxation.highVisibilityRelaxed, true);
+    assert.equal(resCross.gateRelaxation.samePartRelaxed, false);
+});

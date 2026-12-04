@@ -442,11 +442,11 @@ export const agentActionService = {
                     if (candidateSnapshot) {
                         lines.push(`Pode participar agora: **${candidateSnapshot.eligible ? 'sim' : `não (${candidateSnapshot.reason})`}**`);
                         const rankPos = rankedResult.eligibleCandidates.findIndex(c => c.publisher.id === publisher.id);
-                        lines.push(`Posição na fila desta parte: **${rankPos >= 0 ? `${rankPos + 1}º de ${rankedResult.eligibleCandidates.length}` : 'fora da fila'}** — faixa ${candidateSnapshot.priorityBucket}${candidateSnapshot.sectionBlocked ? ' · deve outras partes da seção' : ''}${candidateSnapshot.engineGateReason ? ` · ${candidateSnapshot.engineGateReason}` : ''}`);
+                        lines.push(`Posição na fila desta parte: **${rankPos >= 0 ? `${rankPos + 1}º de ${rankedResult.eligibleCandidates.length}` : 'fora da fila'}** — faixa ${candidateSnapshot.priorityBucket}${candidateSnapshot.highVisibilityBlocked ? ` · alta visibilidade (${candidateSnapshot.highVisibilityConflictPart || 'Presidente/EBC'} em ${fmtDate(candidateSnapshot.highVisibilityConflictDate || '')})` : ''}${candidateSnapshot.sectionBlocked ? ' · deve outras partes da seção' : ''}${candidateSnapshot.engineGateReason ? ` · ${candidateSnapshot.engineGateReason}` : ''}`);
                     }
                     lines.push('');
                     lines.push(`**Como o sistema decide quem entra (em ordem de prioridade):**`);
-                    lines.push(`0º) Faixa: regras categóricas (fila de presidência, garantia de estudante para anciãos/SMs, irmãs em demonstrações).`);
+                    lines.push(`0º) Faixa: regras categóricas (fila cíclica de Presidência e de Dirigente do EBC, garantia de estudante para anciãos/SMs, irmãs em demonstrações).`);
                     lines.push(`1º) Quem não tem outra parte importante em semanas próximas — este é o critério principal.`);
                     lines.push(`2º) Em caso de empate: quem tem menos partes nas últimas e próximas semanas.`);
                     lines.push(`3º) Em novo empate: quem está há mais tempo sem fazer esta parte.`);
@@ -486,6 +486,11 @@ export const agentActionService = {
                         lines.push(`🚫 Sim — fez esta mesma parte em ${fmtDate(sd.details.samePartConflictDate || '')}. Por isso fica de fora desta parte, a não ser que não sobre mais ninguém disponível.`);
                     } else {
                         lines.push(`Não fez esta mesma parte nas 4 semanas anteriores ou seguintes.`);
+                    }
+                    if (sd.details.highVisibilityConflict) {
+                        lines.push('');
+                        lines.push(`**Papel público de Alta Visibilidade próximo (Presidente ↔ Dirigente EBC):**`);
+                        lines.push(`⭐ Sim — assumiu *${sd.details.highVisibilityConflictPart || 'outro papel público de ancião'}* em ${fmtDate(sd.details.highVisibilityConflictDate || '')}. O motor evita colar Presidência e Dirigente do EBC, salvo se não houver alternativa.`);
                     }
                     lines.push('');
                     lines.push(`**Participou há pouco?** (aviso ⏳ de ${cooldownWeeks} semanas — é só um lembrete, não tira pontos nem bloqueia):`);

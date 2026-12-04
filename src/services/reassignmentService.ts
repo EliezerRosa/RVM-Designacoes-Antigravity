@@ -1,21 +1,96 @@
 import { supabase } from '../lib/supabase';
+import { isAutoAssignedToChairman } from '../constants/mappings';
 import { loadCompletedParticipations } from './historyAdapter';
 import { loadRefusedNamesForWeek } from './refusalMemoryService';
-import { getRankedEligibleForPart, type RankedEligibleCandidate } from './rankedEligibleService';
+import { getRankedEligibleForPart, type GateRelaxationInfo, type RankedEligibleCandidate } from './rankedEligibleService';
+import { getRotationConfig, isHighVisibilityElderPart } from './unifiedRotationService';
 import { workbookAssignmentService } from './workbookAssignmentService';
 import { workbookService } from './workbookService';
 import type { HistoryRecord, Publisher, WorkbookPart } from '../types';
+
+export interface HighVisibilityRelaxationAlert {
+    partId: string;
+    weekId: string;
+    partLabel: string;
+    selectedPublisherId: string;
+    selectedPublisherName: string;
+    reason: string;
+    samePartRelaxed: boolean;
+    highVisibilityRelaxed: boolean;
+    upcomingProposedParts: Array<{ weekId: string; date?: string; tipoParte: string }>;
+}
 
 export interface ReassignResult {
     success: boolean;
     partsGenerated: number;
     warnings: string[];
+    highVisibilityRelaxations?: HighVisibilityRelaxationAlert[];
 }
 
 export interface ReassignmentSuggestion {
     targetPart: WorkbookPart;
     selectedPublisher: Publisher | null;
+    selectedCandidate?: RankedEligibleCandidate | null;
     rankedCandidates: RankedEligibleCandidate[];
+    gateRelaxation?: GateRelaxationInfo;
+}
+
+export function buildHighVisibilityRelaxationAlert(
+    targetPart: WorkbookPart,
+    selectedCandidate: RankedEligibleCandidate | null | undefined,
+    allWorkbookParts: WorkbookPart[]
+): HighVisibilityRelaxationAlert | null {
+    if (!selectedCandidate) return null;
+    if (!isHighVisibilityElderPart(targetPart.tipoParte, targetPart.funcao)) return null;
+    if (!selectedCandidate.samePartBlocked && !selectedCandidate.highVisibilityBlocked) return null;
+
+    const cfg = getRotationConfig();
+    const reasons: string[] = [];
+    if (selectedCandidate.samePartBlocked) {
+        reasons.push(
+            `repetiu ${targetPart.tipoParte} (outra em ${selectedCandidate.samePartConflictDate || 'data próxima'}, dentro de ±${cfg.HEAVY_ROLE_RADIUS} sem.)`
+        );
+    }
+    if (selectedCandidate.highVisibilityBlocked) {
+        reasons.push(
+            `colou com ${selectedCandidate.highVisibilityConflictPart || 'outro papel de alta visibilidade'} em ${selectedCandidate.highVisibilityConflictDate || 'data próxima'} (dentro de ±${cfg.HIGH_VISIBILITY_ELDER_RADIUS_WEEKS ?? 3} sem.)`
+        );
+    }
+
+    const refDateStr = targetPart.date || targetPart.weekId;
+    const refMs = refDateStr ? new Date(refDateStr.includes('T') ? refDateStr : `${refDateStr}T12:00:00`).getTime() : NaN;
+    const windowMs = Math.max(cfg.HEAVY_ROLE_RADIUS, 4) * 7 * 24 * 60 * 60 * 1000;
+
+    const upcomingProposedParts = allWorkbookParts
+        .filter(p => {
+            if (p.id === targetPart.id || p.weekId === targetPart.weekId) return false;
+            if (p.status !== 'PROPOSTA') return false;
+            if (isAutoAssignedToChairman(p.tipoParte)) return false;
+            const matchesPub = p.resolvedPublisherId
+                ? p.resolvedPublisherId === selectedCandidate.publisher.id
+                : (p.resolvedPublisherName || p.rawPublisherName) === selectedCandidate.publisher.name;
+            if (!matchesPub) return false;
+            if (Number.isNaN(refMs)) return true;
+            const pDateStr = p.date || p.weekId;
+            if (!pDateStr) return false;
+            const pMs = new Date(pDateStr.includes('T') ? pDateStr : `${pDateStr}T12:00:00`).getTime();
+            if (Number.isNaN(pMs)) return false;
+            return Math.abs(pMs - refMs) <= windowMs;
+        })
+        .map(p => ({ weekId: p.weekId, date: p.date, tipoParte: p.tipoParte }))
+        .sort((a, b) => (a.date || a.weekId).localeCompare(b.date || b.weekId));
+
+    return {
+        partId: targetPart.id,
+        weekId: targetPart.weekId,
+        partLabel: targetPart.tituloParte || targetPart.tipoParte,
+        selectedPublisherId: selectedCandidate.publisher.id,
+        selectedPublisherName: selectedCandidate.publisher.name,
+        reason: reasons.join(' e '),
+        samePartRelaxed: !!selectedCandidate.samePartBlocked,
+        highVisibilityRelaxed: !!selectedCandidate.highVisibilityBlocked,
+        upcomingProposedParts,
+    };
 }
 
 function clearPartLocally(part: WorkbookPart): WorkbookPart {
@@ -71,7 +146,9 @@ export async function consultReassignmentSuggestion(
     return {
         targetPart,
         selectedPublisher: rankedResult.eligibleCandidates[0]?.publisher || null,
+        selectedCandidate: rankedResult.eligibleCandidates[0] || null,
         rankedCandidates: rankedResult.eligibleCandidates,
+        gateRelaxation: rankedResult.gateRelaxation,
     };
 }
 
@@ -115,6 +192,7 @@ export async function reassignParts(
     const idsSet = new Set(partIds);
     let workingParts = workbookParts.map(part => idsSet.has(part.id) ? clearPartLocally(part) : part);
     const warnings: string[] = [];
+    const highVisibilityRelaxations: HighVisibilityRelaxationAlert[] = [];
     let partsGenerated = 0;
 
     for (const partId of partIds) {
@@ -160,6 +238,11 @@ export async function reassignParts(
             );
 
             partsGenerated += 1;
+            const hvAlert = buildHighVisibilityRelaxationAlert(currentPart, suggestion.selectedCandidate, workingParts);
+            if (hvAlert) {
+                highVisibilityRelaxations.push(hvAlert);
+                warnings.push(`Alta visibilidade relaxada em ${hvAlert.partLabel} (${hvAlert.weekId}): ${hvAlert.selectedPublisherName} — ${hvAlert.reason}.`);
+            }
             workingParts = workingParts.map(part =>
                 part.id === partId
                     ? {
@@ -190,5 +273,6 @@ export async function reassignParts(
         success: true,
         partsGenerated,
         warnings,
+        highVisibilityRelaxations,
     };
 }

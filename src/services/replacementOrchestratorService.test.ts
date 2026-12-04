@@ -226,3 +226,56 @@ test('ReplacementOrchestrator - executeNotificationPipeline skips notifying old 
         communicationService.prepareS89Message = origPrepare;
     }
 });
+
+test('ReplacementOrchestrator - high-visibility relaxation alert notifies ONLY Admin, SRVM and SRVM Ajds with upcoming PROPOSTA parts', async () => {
+    const origGetAdminPhones = zapiOrchestrator.getAdminPhones;
+    const origSendTextDirect = zapiOrchestrator.sendTextDirect;
+    const sentMessages: Array<{ phone: string; text: string }> = [];
+
+    zapiOrchestrator.getAdminPhones = async () => ['27999990000'];
+    zapiOrchestrator.sendTextDirect = async (phone: string, text: string) => {
+        sentMessages.push({ phone, text });
+        return { success: true, messageId: 'ok' };
+    };
+
+    try {
+        const srvm = makePub('pub-srvm', 'Edmardo', '27999990011', 'Superintendente da Reunião Vida e Ministério');
+        const ajd1 = makePub('pub-aj1', 'Eliezer', '27999990012', 'Ajudante do Superintendente da Reunião Vida e Ministério');
+        const ajd2 = makePub('pub-aj2', 'Ajudante 2', '27999990016', '2º Ajudante do Superintendente da Reunião Vida e Ministério');
+        const cca = makePub('pub-cca', 'Israel', '27999990013', 'Coordenador do Corpo de Anciãos');
+        const sec = makePub('pub-sec', 'Marcos', '27999990014', 'Secretário');
+        const ss = makePub('pub-ss', 'Domingos', '27999990015', 'Superintendente de Serviço');
+        const regularElder = makePub('pub-renato', 'Renato', '27999990019', 'Ancião');
+        const part = makePart({ tipoParte: 'Presidente', tituloParte: 'Presidente', weekId: '2026-12-14', date: '2026-12-14' });
+
+        await replacementOrchestratorService.alertLeadershipAboutReplacement(
+            part,
+            'Edmardo Queiroz',
+            'Renato Oliveira',
+            [srvm, ajd1, ajd2, cca, sec, ss, regularElder],
+            false,
+            undefined,
+            undefined,
+            {
+                partId: part.id,
+                weekId: '2026-12-14',
+                partLabel: 'Presidente',
+                selectedPublisherId: '19',
+                selectedPublisherName: 'Renato Oliveira',
+                reason: 'repetiu Presidente (outra em 2026-11-30, dentro de ±4 sem.)',
+                samePartRelaxed: true,
+                highVisibilityRelaxed: false,
+                upcomingProposedParts: [{ weekId: '2026-12-28', date: '2026-12-28', tipoParte: 'Joias Espirituais' }],
+            }
+        );
+
+        const phones = sentMessages.map(m => m.phone).sort();
+        assert.deepEqual(phones, ['27999990000', '27999990011', '27999990012', '27999990016']);
+        assert.match(sentMessages[0].text, /Alta Visibilidade com Intervalo Relaxado/);
+        assert.match(sentMessages[0].text, /repetiu Presidente/);
+        assert.match(sentMessages[0].text, /Joias Espirituais \(2026-12-28\)/);
+    } finally {
+        zapiOrchestrator.getAdminPhones = origGetAdminPhones;
+        zapiOrchestrator.sendTextDirect = origSendTextDirect;
+    }
+});

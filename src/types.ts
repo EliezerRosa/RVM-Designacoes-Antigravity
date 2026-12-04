@@ -421,6 +421,10 @@ export interface EngineConfig {
     ENABLE_SECTION_ROTATION_GATE: boolean;
     /** Presidência como fila cíclica: bucket = nº de presidências na janela ±N semanas; quem presidiu menos vem antes. */
     PRESIDENCY_CYCLE_WINDOW_WEEKS: number;
+    /** Dirigente do EBC como fila cíclica: bucket = nº de conduções do EBC na janela ±N semanas; quem dirigiu menos vem antes. 0 desliga. */
+    CBS_CONDUCTOR_CYCLE_WINDOW_WEEKS: number;
+    /** Gate relaxável cruzado de Alta Visibilidade (Presidente ↔ Dirigente EBC): evita colar os 2 papéis públicos exclusivos de anciãos em ±N semanas (passado + futuro). 0 desliga. */
+    HIGH_VISIBILITY_ELDER_RADIUS_WEEKS: number;
     /** Ancião/SM sem parte de estudante (titular ou ajudante) há N semanas vai ao bucket 0 nas modalidades de estudante. */
     STUDENT_PART_GUARANTEE_WEEKS: number;
     /** Equilíbrio: no máximo N titulares ancião/SM em partes de estudante por semana via bucket 0 (evita inundação no arranque). */
@@ -434,6 +438,8 @@ export const DEFAULT_ENGINE_CONFIG: EngineConfig = {
     PAIR_REPETITION_WINDOW_WEEKS: 4,
     ENABLE_SECTION_ROTATION_GATE: true,
     PRESIDENCY_CYCLE_WINDOW_WEEKS: 52,
+    CBS_CONDUCTOR_CYCLE_WINDOW_WEEKS: 52,
+    HIGH_VISIBILITY_ELDER_RADIUS_WEEKS: 3,
     STUDENT_PART_GUARANTEE_WEEKS: 13,
     STUDENT_GUARANTEE_MAX_PER_WEEK: 2,
 };

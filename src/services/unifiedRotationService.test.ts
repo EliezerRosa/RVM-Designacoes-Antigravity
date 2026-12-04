@@ -210,3 +210,50 @@ test('FSM: titular de demonstração conta como "mesma parte" para o tipo canôn
     const sdOther = calculateScore(mkPub('p-ana', 'Ana'), 'Discurso Tesouros', hist, ref);
     assert.equal(sdOther.details.samePartConflict, false, 'para outro tipo de parte a demo não é "mesma parte"');
 });
+
+// ---------- Gate cruzado de Alta Visibilidade (Presidente ↔ Dirigente EBC em ±3 semanas) ----------
+
+test('ALTA VISIBILIDADE: Presidente 1 semana ANTES de Dirigente EBC dispara highVisibilityConflict (simétrico)', () => {
+    const renato = mkPub('p-renato', 'Renato Oliveira');
+    const hist: HistoryRecord[] = [
+        mkHist({ name: 'Renato Oliveira', date: '2026-11-30', weekId: '2026-11-30', tipoParte: 'Presidente' }),
+    ];
+    const sd = calculateScore(renato, 'Dirigente EBC', hist, new Date('2026-12-07T12:00:00'));
+    assert.equal(sd.details.highVisibilityConflict, true);
+    assert.equal(sd.details.highVisibilityConflictDate, '2026-11-30');
+    assert.equal(sd.details.highVisibilityConflictPart, 'Presidente');
+    assert.equal(sd.details.samePartConflict, false, 'não deve duplicar samePartConflict');
+});
+
+test('ALTA VISIBILIDADE: Dirigente EBC 2 semanas DEPOIS (futuro) de Presidente também dispara conflito cruzado', () => {
+    const elder = mkPub('p-elder', 'Ancião Futuro');
+    const hist: HistoryRecord[] = [
+        mkHist({ name: 'Ancião Futuro', date: '2026-12-21', weekId: '2026-12-21', tipoParte: 'Dirigente do EBC' }),
+    ];
+    const sd = calculateScore(elder, 'Presidente', hist, new Date('2026-12-07T12:00:00'));
+    assert.equal(sd.details.highVisibilityConflict, true);
+    assert.equal(sd.details.highVisibilityConflictDate, '2026-12-21');
+    assert.equal(sd.details.samePartConflict, false);
+});
+
+test('ALTA VISIBILIDADE: fora da janela (±3 sem → 4 sem de distância) ou parte comum não dispara conflito', () => {
+    const elder = mkPub('p-elder', 'Ancião Livre');
+    const histFar: HistoryRecord[] = [
+        mkHist({ name: 'Ancião Livre', date: '2026-11-09', weekId: '2026-11-09', tipoParte: 'Presidente' }),
+    ];
+    const sdFar = calculateScore(elder, 'Dirigente EBC', histFar, new Date('2026-12-07T12:00:00'));
+    assert.equal(sdFar.details.highVisibilityConflict, false, '4 semanas está fora do raio ±3 de alta visibilidade');
+
+    const histCommon: HistoryRecord[] = [
+        mkHist({ name: 'Ancião Livre', date: '2026-11-30', weekId: '2026-11-30', tipoParte: 'Joias Espirituais' }),
+    ];
+    const sdCommon = calculateScore(elder, 'Dirigente EBC', histCommon, new Date('2026-12-07T12:00:00'));
+    assert.equal(sdCommon.details.highVisibilityConflict, false, 'Joias Espirituais não é papel de alta visibilidade');
+
+    const histSame: HistoryRecord[] = [
+        mkHist({ name: 'Ancião Livre', date: '2026-11-30', weekId: '2026-11-30', tipoParte: 'Presidente' }),
+    ];
+    const sdSame = calculateScore(elder, 'Presidente', histSame, new Date('2026-12-14T12:00:00'));
+    assert.equal(sdSame.details.samePartConflict, true);
+    assert.equal(sdSame.details.highVisibilityConflict, false, 'mesma parte fica em samePartConflict sem duplicar');
+});

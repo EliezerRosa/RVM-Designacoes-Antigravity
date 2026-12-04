@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Publisher } from '../types';
 import { EnumModalidade, EnumFuncao, EnumSecao } from '../types';
-import { checkEligibility, canDisplayPresidePrivilege, confirmPresidePrivilegeChange } from './eligibilityService';
+import { checkEligibility, canDisplayPresidePrivilege, confirmPresidePrivilegeChange, ELIGIBILITY_RULES_VERSION } from './eligibilityService';
+import { RULES_TEXT_VERSION } from './contextBuilder';
 
 const elder: Publisher = {
     id: 'e1', name: 'Ancião Teste', gender: 'brother', condition: 'Ancião', funcao: null, phone: '',
@@ -292,6 +293,11 @@ test('confirmPresidePrivilegeChange: SM ativando aborta se qualquer etapa for ca
         return step === 1; // true no 1, false no 2
     });
     assert.equal(res2, false);
+});
+
+test('ELIGIBILITY_RULES_VERSION permanece sincronizada com RULES_TEXT_VERSION (invariante de motor)', () => {
+    assert.match(ELIGIBILITY_RULES_VERSION, /^\d{4}-\d{2}-\d{2}\.\d{2}$/);
+    assert.equal(ELIGIBILITY_RULES_VERSION, RULES_TEXT_VERSION);
 });
 
 

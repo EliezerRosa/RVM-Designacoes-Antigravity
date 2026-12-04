@@ -1,5 +1,5 @@
 import type { WorkbookPart, Publisher } from '../types';
-import { reassignParts } from './reassignmentService';
+import { reassignParts, type HighVisibilityRelaxationAlert } from './reassignmentService';
 import { zapiOrchestrator } from './zapiOrchestrator';
 import { communicationService } from './communicationService';
 import { supabase } from '../lib/supabase';
@@ -127,7 +127,9 @@ export const replacementOrchestratorService = {
             ? String(freshPart.reassignment_reason)
             : undefined;
 
-        // Alertar liderança sobre o resultado real da automação (incluindo eventuais falhas de envio!)
+        // Alertar liderança (apenas SRVM, seus Ajds e Admin) sobre o resultado real da automação
+        // (incluindo eventuais falhas de envio e relaxamento emergencial de Alta Visibilidade)
+        const highVisibilityAlert = result.highVisibilityRelaxations?.find(a => a.partId === partId);
         await this.alertLeadershipAboutReplacement(
             updatedPart,
             oldPublisherName,
@@ -135,7 +137,8 @@ export const replacementOrchestratorService = {
             publishers,
             false,
             deliveryReport,
-            triggerReason
+            triggerReason,
+            highVisibilityAlert
         );
 
         // Gancho Aditivo S-140: se o ajuste for na semana em curso, aciona o Modo 2 (agora igual à troca manual)
@@ -286,19 +289,21 @@ export const replacementOrchestratorService = {
         publishers: Publisher[],
         isManual: boolean,
         delivery?: NotificationDeliveryReport,
-        triggerReason?: string
+        triggerReason?: string,
+        highVisibilityAlert?: HighVisibilityRelaxationAlert
     ) {
         try {
             const targetPhones = new Set<string>(await zapiOrchestrator.getAdminPhones());
             
             for (const pub of publishers) {
                 const funcao = pub.funcao || '';
+                const funcaoLower = funcao.toLowerCase();
                 const phone = pub.phone;
                 if (!phone) continue;
                 
-                // Invariante Estrito de Notificação (SRVM e Ajudante primário):
-                const isSrvm = funcao.includes("Superintendente da Reunião Vida e Ministério") && !funcao.includes("Ajudante");
-                const isAjdSrvm = funcao.includes("Ajudante do Superintendente da Reunião Vida e Ministério");
+                // Invariante Estrito de Notificação (apenas SRVM, seus Ajudantes e Admin):
+                const isSrvm = funcao.includes("Superintendente da Reunião Vida e Ministério") && !funcaoLower.includes("ajudante");
+                const isAjdSrvm = funcaoLower.includes("ajudante") && funcao.includes("Superintendente da Reunião Vida e Ministério");
                 
                 if (isSrvm || isAjdSrvm) {
                     targetPhones.add(phone);
@@ -315,7 +320,9 @@ export const replacementOrchestratorService = {
 
             const header = hasFailures
                 ? (isManual ? `⚠️ *RVM Gestão: Substituição Manual com Falha de Notificação!*` : `⚠️ *RVM Auto-Healing: Substituição Realizada com Falha de Notificação!*`)
-                : (isManual ? `👤 *RVM Gestão: Substituição Manual Realizada!*` : `🤖 *RVM Auto-Healing: Substituição Realizada!*`);
+                : highVisibilityAlert
+                    ? `⚠️ *RVM Auto-Healing: Substituição de Alta Visibilidade com Intervalo Relaxado!*`
+                    : (isManual ? `👤 *RVM Gestão: Substituição Manual Realizada!*` : `🤖 *RVM Auto-Healing: Substituição Realizada!*`);
             const adv = isManual ? 'manualmente' : 'automaticamente';
 
             let notificationSummary = 'Ambos já foram notificados!';
@@ -337,7 +344,23 @@ export const replacementOrchestratorService = {
             }
             
             const reasonLine = triggerReason ? `\nMotivo: ${triggerReason}` : '';
-            const successMsg = `${header}\n\nA parte de *${part.tituloParte || part.tipoParte}* (${part.date || part.weekId}) foi ${adv} transferida de *${oldPublisherName}* para *${newPublisherName}*.${reasonLine}\n\n${notificationSummary}`;
+            let hvBlock = '';
+            if (highVisibilityAlert) {
+                const hvLines: string[] = [
+                    `⚠️ *ALERTA DE ALTA VISIBILIDADE (Presidente / Dirigente EBC):*`,
+                    `Não havia outro ancião livre dentro do intervalo de proteção; a substituição foi mantida automaticamente para não deixar a parte descoberta, mas o intervalo precisou ser relaxado (${highVisibilityAlert.reason}).`,
+                ];
+                if (highVisibilityAlert.upcomingProposedParts.length > 0) {
+                    const list = highVisibilityAlert.upcomingProposedParts
+                        .map(p => `${p.tipoParte} (${p.date || p.weekId})`)
+                        .join(', ');
+                    hvLines.push(`• Partes ainda em aberto (PROPOSTA) próximas de *${newPublisherName}* que podem ser reequilibradas facilmente: ${list}.`);
+                }
+                hvLines.push(`• Se preferir evitar a proximidade, avalie uma permuta manual na semana.`);
+                hvBlock = `\n\n${hvLines.join('\n')}`;
+            }
+
+            const successMsg = `${header}\n\nA parte de *${part.tituloParte || part.tipoParte}* (${part.date || part.weekId}) foi ${adv} transferida de *${oldPublisherName}* para *${newPublisherName}*.${reasonLine}${hvBlock}\n\n${notificationSummary}`;
             
             for (const phone of targetPhones) {
                 await zapiOrchestrator.sendTextDirect(phone, successMsg);
