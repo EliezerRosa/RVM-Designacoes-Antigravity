@@ -545,11 +545,14 @@ class ZApiOrchestrator {
             console.warn('[zapiOrchestrator] Falha ao obter availabilityUrl para resumo:', err);
         }
         const summary = await buildUpcomingAssignmentsSummary(publisherId, options.publishers, availabilityUrl);
-        if (!summary || summary.assignments.length < 2) {
-            return { success: true, skipped: true }; // Menos de 2 partes futuras publicadas
+        const totalUpcoming = summary ? (summary.timeline?.length ?? summary.assignments.length) : 0;
+        if (!summary || totalUpcoming < 2) {
+            return { success: true, skipped: true }; // Menos de 2 designações futuras (RVM + apoio meio de semana)
         }
 
-        console.log(`[zapiOrchestrator] Disparando resumo de ${summary.assignments.length} próximas partes para ${summary.publisher.name} (${phone})...`);
+        const mechCount = summary.mechanicalAssignments?.length ?? 0;
+        const conflictCount = summary.conflictDates?.length ?? 0;
+        console.log(`[zapiOrchestrator] Disparando resumo de ${summary.assignments.length} partes RVM + ${mechCount} apoio(s) (conflitos: ${conflictCount}) para ${summary.publisher.name} (${phone})...`);
 
         // 3. Envia os botões nativos de resposta rápida da Z-API (máx 3)
         let sendResult: { success: boolean; messageId?: string; error?: string };
@@ -580,17 +583,23 @@ class ZApiOrchestrator {
                 publisherId
             );
 
+            const titleSuffix = mechCount > 0
+                ? `${summary.assignments.length} RVM + ${mechCount} apoio${conflictCount > 0 ? ` · ${conflictCount} conflito(s)` : ''}`
+                : `${summary.assignments.length} partes`;
+
             await communicationService.logNotification({
                 type: 'SYSTEM',
                 recipient_name: summary.publisher.name,
                 recipient_phone: phone,
-                title: `Resumo de Próximas Designações (${summary.assignments.length} partes)`,
+                title: `Resumo de Próximas Designações (${titleSuffix})`,
                 content: summary.messageText,
                 status: 'SENT',
                 metadata: {
                     channel: 'z-api',
                     publisherId,
                     totalParts: summary.assignments.length,
+                    mechanicalCount: mechCount,
+                    conflictDates: summary.conflictDates || [],
                     messageId: sendResult.messageId,
                 },
             });
