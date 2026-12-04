@@ -44,8 +44,11 @@ function resolveRvmLeadershipRecipients(publishers: Publisher[]): LeadershipReci
         addRecipient(srvm.name, srvm.phone || srvm.contact_phone, 'SRVM');
     }
 
-    // 2. Ajudantes do SRVM (Patrick de Oliveira, Eliezer Rosa, etc.)
-    const ajdList = publishers.filter(p => p.funcao === 'Ajudante do Superintendente da Reunião Vida e Ministério');
+    // 2. Ajudantes do SRVM (todos os ajudantes cadastrados do SRVM)
+    const ajdList = publishers.filter(p => {
+        const f = p.funcao || '';
+        return f.toLowerCase().includes('ajudante') && f.includes('Superintendente da Reunião Vida e Ministério');
+    });
     for (const ajd of ajdList) {
         addRecipient(ajd.name, ajd.phone || ajd.contact_phone, 'Ajudante SRVM');
     }
@@ -112,6 +115,7 @@ export const AutomationWorker: React.FC<AutomationWorkerProps> = ({ token }) => 
             appendLog('✅ Token autorizado com sucesso.');
 
             // --- AUTO-IMPORT MENSAL (D-60) ---
+            const failedAutoImportDetails: Array<{ weekId: string; error: string }> = [];
             try {
                 appendLog('Verificando pendências de importação mensal...');
                 const { data: importFlag } = await supabase
@@ -124,19 +128,40 @@ export const AutomationWorker: React.FC<AutomationWorkerProps> = ({ token }) => 
                     appendLog(`[Auto-Import] Detectadas ${importFlag.value.weeks.length} semanas pendentes. Iniciando extração do jw.org...`);
                     
                     let successCount = 0;
+                    const failedWeeks: string[] = [];
                     for (const weekId of importFlag.value.weeks) {
                         try {
                             const [y, m, d] = weekId.split('-').map(Number);
                             const result = await importWorkbookFromJwOrg(new Date(y, m - 1, d));
-                            if (result.success) successCount++;
+                            if (result.success) {
+                                successCount++;
+                            } else {
+                                failedWeeks.push(weekId);
+                                failedAutoImportDetails.push({ weekId, error: result.error || result.message || 'Falha desconhecida' });
+                            }
                             appendLog(`[Auto-Import] Semana ${weekId}: ${result.success ? `Sucesso (${result.totalParts} partes)` : `Falha - ${result.message}`}`);
                         } catch (err: any) {
+                            failedWeeks.push(weekId);
+                            failedAutoImportDetails.push({ weekId, error: err?.message || String(err) });
                             appendLog(`[Auto-Import] Exceção pontual na semana ${weekId}: ${err.message}`);
                         }
                     }
                     
-                    await supabase.from('app_settings').delete().eq('key', 'pending_auto_import');
-                    appendLog(`[Auto-Import] Concluído. ${successCount} semanas importadas com sucesso.`);
+                    if (failedWeeks.length === 0) {
+                        await supabase.from('app_settings').delete().eq('key', 'pending_auto_import');
+                        appendLog(`[Auto-Import] Concluído. ${successCount} semanas importadas com sucesso.`);
+                    } else {
+                        await supabase.from('app_settings').upsert({
+                            key: 'pending_auto_import',
+                            value: {
+                                ...importFlag.value,
+                                weeks: failedWeeks,
+                                last_retry_at: new Date().toISOString(),
+                                last_errors: failedAutoImportDetails.slice(0, 6),
+                            },
+                        }, { onConflict: 'key' });
+                        appendLog(`[Auto-Import] Parcial/Falha: ${successCount} sucesso(s), ${failedWeeks.length} mantida(s) para retry automático (${failedWeeks.join(', ')}).`);
+                    }
                 }
             } catch (globalErr: any) {
                 appendLog(`[Auto-Import] Erro isolado na rotina de importação: ${globalErr.message}. Continuando para as demais automações...`);
@@ -155,6 +180,20 @@ export const AutomationWorker: React.FC<AutomationWorkerProps> = ({ token }) => 
                 // Resolução dos destinatários restritos (Admin + SRVM + Ajd SRVM)
                 const leadershipRecipients = resolveRvmLeadershipRecipients(publishers);
                 appendLog(`Destinatários de liderança RVM identificados: ${leadershipRecipients.map(r => `${r.role}: ${r.name}`).join(', ')}`);
+
+                if (failedAutoImportDetails.length > 0) {
+                    const failLines = failedAutoImportDetails.map(f => `• ${f.weekId}: ${f.error.slice(0, 140)}`).join('\n');
+                    const failMsg = `⚠️ *Robô RVM — Pendência na Auto-Importação da Apostila*\n\n` +
+                        `Algumas semanas ainda não puderam ser importadas e foram mantidas na fila para nova tentativa automática amanhã:\n\n${failLines}`;
+                    for (const recipient of leadershipRecipients) {
+                        try {
+                            await zapiOrchestrator.sendTextDirect(recipient.phone, failMsg);
+                        } catch (alertErr: unknown) {
+                            const errMsg = alertErr instanceof Error ? alertErr.message : String(alertErr);
+                            appendLog(`⚠️ Falha ao alertar ${recipient.name} sobre auto-import: ${errMsg}`);
+                        }
+                    }
+                }
 
                 // Carrega mapa de semanas publicadas
                 const publishedWeeksMap = await getPublishedWeeks();

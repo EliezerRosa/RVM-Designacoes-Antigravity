@@ -52,13 +52,26 @@ async function checkAndConsumeFlags() {
                 }
             }
 
-            // Limpar a flag
-            await supabase.from('app_settings').delete().eq('key', 'pending_auto_import');
-
-            // Gravar flag de geração com as semanas importadas com sucesso
+            // Manter na flag apenas semanas que falharam (retry automático) e apagar quando todas tiverem sucesso
             const successWeeks = results
                 .filter(r => r.success)
                 .map(r => r.weekId);
+            const failedWeeks = results
+                .filter(r => !r.success)
+                .map(r => r.weekId);
+
+            if (failedWeeks.length === 0) {
+                await supabase.from('app_settings').delete().eq('key', 'pending_auto_import');
+            } else {
+                await supabase.from('app_settings').upsert({
+                    key: 'pending_auto_import',
+                    value: {
+                        ...importFlag.value,
+                        weeks: failedWeeks,
+                        last_retry_at: new Date().toISOString(),
+                    }
+                }, { onConflict: 'key' });
+            }
 
             if (successWeeks.length > 0) {
                 await supabase.from('app_settings').upsert({
@@ -69,10 +82,9 @@ async function checkAndConsumeFlags() {
 
             // Reportar ao SRVM
             await notifySrvm(
-                `✅ *Import Automático Concluído*\n\n` +
-                `${successWeeks.length} semanas importadas com sucesso.\n` +
-                `${results.length - successWeeks.length} falharam (se houver, tente novamente abrindo o sistema).\n\n` +
-                `As designações serão geradas automaticamente na próxima abertura do sistema.`
+                failedWeeks.length === 0
+                    ? `✅ *Import Automático Concluído*\n\n${successWeeks.length} semanas importadas com sucesso.\n\nAs designações serão geradas automaticamente na próxima abertura do sistema.`
+                    : `⚠️ *Import Automático Parcial*\n\n✅ ${successWeeks.length} semana(s) importada(s) com sucesso.\n⏳ ${failedWeeks.length} semana(s) mantida(s) para nova tentativa automática: ${failedWeeks.join(', ')}.`
             );
 
             console.log('[useAutoFlags] Import concluído:', successWeeks.length, 'semanas');

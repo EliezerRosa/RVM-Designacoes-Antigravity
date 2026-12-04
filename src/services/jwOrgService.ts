@@ -38,6 +38,7 @@ const TIPO_TO_MODALIDADE: Record<string, string> = {
     'Cultivando o Interesse': 'Demonstração',
     'Fazendo Discípulos': 'Demonstração',
     'Explicando Suas Crenças': 'Demonstração',
+    'O que você diria?': 'Discurso de Ensino',
     'Discurso de Estudante': 'Discurso de Estudante',
     'Dirigente EBC': 'Dirigente de EBC',
     'Leitor EBC': 'Leitor de EBC',
@@ -279,7 +280,7 @@ async function fetchWeekHtml(weekDate: Date): Promise<{ html: string; articleUrl
  * - H3 dentro de uma seção são as partes numeradas
  * - H3 sem número de parte podem ser cânticos ou headers especiais
  */
-function parseWorkbookHtml(html: string, weekDate: Date): JwFetchResult {
+export function parseWorkbookHtml(html: string, weekDate: Date): JwFetchResult {
     const parser = new DOMParser();
     const doc = parser.parseFromString(html, 'text/html');
     const normalizedWeekDate = normalizeToWeekStart(weekDate);
@@ -558,6 +559,21 @@ function parseWorkbookHtml(html: string, weekDate: Date): JwFetchResult {
         const lower = p.tipoParte.toLowerCase().trim();
         return !AUTO_PART_TYPES.includes(lower);
     });
+
+    // Blindagem anti-batch-fantasma (2026-12-04):
+    // Nunca invocar buildWorkbookParts([]) quando o HTML não trouxe partes reais da apostila
+    // (ex.: Sentinela baixada por engano ou semana não publicada) — antes isso gerava 8 linhas
+    // vazias com week_id = "" e date = "" e marcava success=true.
+    if (filteredParts.length === 0 || !weekId || !/^\d{4}-\d{2}-\d{2}$/.test(weekId)) {
+        return {
+            success: false,
+            parts: [],
+            weekDisplay,
+            weekId,
+            totalParts: 0,
+            error: 'Nenhuma parte da apostila encontrada no HTML (semana ainda não publicada ou página incompatível)',
+        };
+    }
 
     // Aplicar builder para inserir partes automáticas e horários padronizados
     // Passar números dos 3 cânticos extraídos do HTML
