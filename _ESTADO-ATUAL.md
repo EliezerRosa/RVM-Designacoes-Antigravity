@@ -31,10 +31,11 @@
   - Todas as pastas de artefatos pesados dos 3 projetos (`paradigma`, `IDD Paradigma`, `producao_yt`, `motion_graphics_renderer`, `apresentacao`, `artefatos`, `_render_work` e legados `S-89`/`CRUD`/`Form RVM`) apontam via **Junção NTFS (`mklink /J`)** para `C:\Users\Eliez\OneDrive\Artefatos_IDEs\*`.
   - Os ~50 projetos antigos/protótipos inativos foram limpos de `node_modules`/`.venv` e arquivados em `OneDrive\Artefatos_IDEs\Projetos_Arquivados_Raiz_C` e `Projetos_Arquivados_Usuario`.
   - A tarefa agendada `\OneDrive-AutoDehydrate-Artefatos` roda a cada 15 min aplicando `attrib +U -P` para liberar automaticamente o espaço no SSD `C:\` assim que o OneDrive conclui o upload.
-- **Extensão ampla de 2026-12-03 (saneamento do `C:`, de `13,3 GB` para `88,4 GB` livres após o upload das junções e o reinício do Windows)**:
+- **Extensão ampla de 2026-12-03 (saneamento do `C:`, de `13,3 GB` para `115,4 GB` livres, 25% do disco, em duas rodadas)**:
   - Novas junções para `OneDrive\Artefatos_IDEs`: emuladores Android parados (`C:\Users\Eliez\.android\avd`, `AppData\Roaming\AppInventor\avd` → `Android_Emuladores`) e mídias de instalação (`C:\Drivers`, `C:\SQL2019` → `Instaladores_Sistema`).
   - Nova tarefa diária `\OneDrive-AutoDehydrate-Geral` (`C:\Users\Eliez\.gemini\scripts\dehydrate-onedrive-geral.ps1`): desidrata o restante do OneDrive (arquivos sincronizados com 1 MB ou mais, sem uso há 14 dias e não fixados). Fixar um item o isenta.
   - Medição só por metadados: `C:\Users\Eliez\.gemini\scripts\diskscan.ps1`. Não apagar `C:\OneDriveTemp`.
+  - Segunda rodada: Android Studio, Android SDK e MIT App Inventor desinstalados (os emuladores seguem arquivados nas junções), hibernação desligada (`powercfg /h off`) e cache do instalador do Visual Studio desativado (`KeepDownloadedPayloads=0`). Pendente: rodar `C:\Users\Eliez\.gemini\scripts\saneamento-pos-reinicio.ps1` em terminal elevado depois do próximo reinício.
 - **Regras Invioláveis para Agentes**:
   1. **Proibido** criar `node_modules` ou `.venv` dentro de pastas mapeadas para o OneDrive.
   2. **Proibido** rodar `grep`/leitura de conteúdo recursiva sobre pastas de vídeo/mídia desidratadas (evita re-download desnecessário da nuvem).
