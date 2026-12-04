@@ -152,6 +152,7 @@ Roteiro seguido em 2026-12-03, escrito para ser repetido por qualquer agente ou 
 4. Antes de apagar uma árvore, confirmar que ela não é junção e que não há junção dentro (`cmd /c dir /AL /S /B <pasta>`). Apagar com `cmd /c rd /s /q`.
 5. Antes de desinstalar, desligar as junções da pasta de dados do programa e religar depois (Seção 4, regra 8), conferindo o alvo no OneDrive antes e depois.
 6. Se o Windows negar uma ação mesmo com administrador (ACL de proteção), parar e levar ao operador. Não trocar de conta nem alterar permissões por conta própria.
+7. A varredura completa do `C:` e a limpeza de componentes do Windows ocupam o disco por vários minutos. Avisar o operador antes de rodá-las com serviços locais ativos: em 2026-12-04, uma automação local sensível a tempo de resposta falhou por timeout durante a varredura.
 
 ### 6.2 Fase 1: diagnóstico, sem alterar nada
 
