@@ -100,7 +100,12 @@ As quatro últimas linhas foram criadas em 2026-12-03. Antes de mover, foi confe
 | Snapshots de inicialização rápida dos emuladores Android (de 2024) | `7,1 GB` |
 | Junções novas da Seção 2 (liberadas conforme o upload termina) | `18,9 GB` |
 
-Resultado imediato: de `13,3 GB` para `38,4 GB` livres, antes do upload das junções novas.
+Resultado: de `13,3 GB` para `38,4 GB` livres de imediato, `50,9 GB` com o upload das junções novas concluído e **`88,4 GB` (19%) após reiniciar o Windows** na mesma noite. O reinício recriou o `pagefile.sys` (de `44,6` para `25,2 GB`) e deixou o VS Code remover as versões antigas de extensões (`.vscode\extensions` de `14,5` para `9,8 GB`).
+
+**Lições para a próxima vez**:
+
+- Com a Inicialização Rápida ativa, "Desligar" não recria o arquivo de paginação; só "Reiniciar" devolve esse espaço.
+- Ao reabrir, o VS Code apaga sozinho as pastas listadas em `.vscode\extensions\.obsolete`. As pastas temporárias `.<GUID>` de instalações interrompidas ele não apaga: não constam em `extensions.json` e nunca são carregadas.
 
 **Como medir de novo** (cerca de 5 min para o `C:` inteiro):
 
