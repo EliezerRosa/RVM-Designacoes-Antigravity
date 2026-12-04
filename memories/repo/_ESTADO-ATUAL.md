@@ -22,7 +22,7 @@
 
 ## 0.A Arquitetura de Armazenamento, Junções NTFS & OneDrive 1 TB (2026-11-05; ampliada em 2026-12-03)
 
-- **Memória Canônica Completa**: [`memories/repo/arquitetura-armazenamento-onedrive.md`](memories/repo/arquitetura-armazenamento-onedrive.md) (resumida em `C:\Users\Eliez\.gemini\GEMINI.md` e `C:\Users\Eliez\OneDrive\Artefatos_IDEs\README-ARQUITETURA-ONEDRIVE.md`; o antigo espelho `C:\MAPA-PROJETOS-E-ONEDRIVE.md` não existe mais).
+- **Memória Canônica Completa**: [`memories/repo/arquitetura-armazenamento-onedrive.md`](memories/repo/arquitetura-armazenamento-onedrive.md) (resumida em `C:\Users\Eliez\.gemini\GEMINI.md` e `C:\Users\Eliez\OneDrive\Artefatos_IDEs\README-ARQUITETURA-ONEDRIVE.md`; o antigo espelho `C:\MAPA-PROJETOS-E-ONEDRIVE.md` não existe mais, mas há um mapa resumido na raiz dos outros dois projetos: `C:\IDE IDD Claude-VS Code\MAPA-PROJETOS-E-ONEDRIVE.md` e `C:\Antigravity - IDD Refrigeração\MAPA-PROJETOS-E-ONEDRIVE.md`). Ao mudar o esquema, atualize os quatro resumos junto.
 - **Os 3 Únicos Projetos Ativos em Curso no Disco `C:\`**:
   1. **RVM Designações**: `C:\Antigravity - RVM Designações\rvm-designacoes-unified`
   2. **idd-ide**: `C:\IDE IDD Claude-VS Code\idd-ide`

@@ -3,7 +3,8 @@
 > **Data de Implantação**: 2026-11-05  
 > **Última extensão**: 2026-12-03 — saneamento amplo do `C:`, novas junções e desidratação geral do OneDrive (Seção 5).  
 > **Escopo**: Global para todos os IDEs (Antigravity, VS Code, Cursor, Claude Code, Roo Code, GitHub Copilot, Windsurf) no computador `DELL-PESSOAL` (`C:\Users\Eliez`).  
-> **Responsável Epistêmico**: Eliezer Rosa
+> **Responsável Epistêmico**: Eliezer Rosa  
+> **Resumos para outras IDEs (atualizar junto com este documento)**: `C:\Users\Eliez\.gemini\GEMINI.md`, `C:\Users\Eliez\OneDrive\Artefatos_IDEs\README-ARQUITETURA-ONEDRIVE.md` e `MAPA-PROJETOS-E-ONEDRIVE.md` na raiz de `C:\IDE IDD Claude-VS Code` e de `C:\Antigravity - IDD Refrigeração`.
 
 ---
 
