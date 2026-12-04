@@ -1,7 +1,7 @@
 # Arquitetura de Armazenamento, Junções NTFS & OneDrive (1 TB) — Governança Multi-IDE
 
 > **Data de Implantação**: 2026-11-05  
-> **Última extensão**: 2026-12-03 — saneamento amplo do `C:`, novas junções e desidratação geral do OneDrive (Seção 5).  
+> **Última extensão**: 2026-12-03 — saneamento amplo do `C:`, novas junções e desidratação geral do OneDrive (Seção 5); roteiro pós-reinício e linha de base final em 2026-12-04.  
 > **Escopo**: Global para todos os IDEs (Antigravity, VS Code, Cursor, Claude Code, Roo Code, GitHub Copilot, Windsurf) no computador `DELL-PESSOAL` (`C:\Users\Eliez`).  
 > **Responsável Epistêmico**: Eliezer Rosa  
 > **Resumos para outras IDEs (atualizar junto com este documento)**: `C:\Users\Eliez\.gemini\GEMINI.md`, `C:\Users\Eliez\OneDrive\Artefatos_IDEs\README-ARQUITETURA-ONEDRIVE.md` e `MAPA-PROJETOS-E-ONEDRIVE.md` na raiz de `C:\IDE IDD Claude-VS Code` e de `C:\Antigravity - IDD Refrigeração`.
@@ -117,12 +117,16 @@ Resultado: de `13,3 GB` para `38,4 GB` livres de imediato, `50,9 GB` com o uploa
 | Backup local antigo do Antigravity e instalador já usado em `Downloads` | `4,0 GB` |
 | Logs antigos de instalação do Windows (`C:\Windows\Panther`) | `0,5 GB` |
 
+**Roteiro pós-reinício (2026-12-04)**: com o Windows reiniciado e sem operação pendente, `saneamento-pos-reinicio.ps1` rodou em 9 min e saiu com código 0. O cache de download do Windows Update já estava vazio (21 itens removidos, ganho nulo) e a limpeza de componentes liberou `0,24 GB`. O disco ficou com **`102,4 GB` livres (22%)**, e não com os `115,4 GB` da véspera, porque o reinício recriou o `pagefile.sys` com `34,8 GB` (eram `25,2 GB`).
+
 **Lições para a próxima vez**:
 
 - Com a Inicialização Rápida ativa, "Desligar" não recria o arquivo de paginação; só "Reiniciar" devolve esse espaço. Com a hibernação desligada desde 2026-12-03, a Inicialização Rápida deixou de existir nesta máquina.
 - Ao reabrir, o VS Code apaga sozinho as pastas listadas em `.vscode\extensions\.obsolete`. As pastas temporárias `.<GUID>` de instalações interrompidas ele não apaga: não constam em `extensions.json` e nunca são carregadas.
 - O `--nocache` do instalador do Visual Studio só limpa o cache quando há operação real: `setup.exe modify --installPath <instância> --nocache --quiet` sem mudanças devolve 0 e não remove nada. Ficou gravado `KeepDownloadedPayloads=0` em `HKLM\SOFTWARE\Microsoft\VisualStudio\Setup`; pela documentação, os `8,5 GB` de `C:\ProgramData\Microsoft\VisualStudio\Packages` saem na próxima atualização de cada instalação.
 - `DISM /Online /Cleanup-Image /StartComponentCleanup` falha com `0x800f0806` enquanto houver atualização do Windows aguardando reinício.
+- O espaço livre depois de um reinício varia com o `pagefile.sys`, que o Windows redimensiona sozinho: `44,6 GB` antes do saneamento, `25,2 GB` no reinício de 2026-12-03 e `34,8 GB` no de 2026-12-04. Ao comparar medições, desconte esse arquivo.
+- O roteiro pós-reinício rende pouco. Em 2026-12-04 o cache de download já estava vazio depois do reinício que instalou a atualização pendente, e a limpeza de componentes devolveu `0,24 GB`. Vale como higiene, não como fonte de espaço.
 
 **Como medir de novo** (cerca de 5 min para o `C:` inteiro):
 
@@ -132,7 +136,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File C:\Users\Eliez\.gemini\scrip
 
 **Como desfazer uma junção** (exemplo `C:\Drivers`): `cmd /c rmdir C:\Drivers` remove só a junção; depois mova a pasta de volta de `OneDrive\Artefatos_IDEs\Instaladores_Sistema\Drivers`.
 
-**Pendências**: as que dependem de decisão do operador ou de terminal elevado estão na nota local de sessão `saneamento-disco-c-2026-12-03.md`, em `memories\session\` do workspace (fora do repositório). Depois do próximo reinício, rodar em terminal elevado `C:\Users\Eliez\.gemini\scripts\saneamento-pos-reinicio.ps1` (cache de download do Windows Update e limpeza de componentes).
+**Pendências**: as que dependem de decisão do operador ou de terminal elevado estão na nota local de sessão `saneamento-disco-c-2026-12-03.md`, em `memories\session\` do workspace (fora do repositório). O roteiro pós-reinício rodou em 2026-12-04; não resta roteiro a executar.
 
 ---
 
@@ -192,13 +196,13 @@ Antes de executar, levantar os fatos de cada item:
 | Desinstalador NSIS | `uninstall.exe /S _?=<pasta>`; apagar a sobra só se sair com código 0 | Android Studio e MIT App Inventor, cerca de 3 s cada |
 | Logs de instalação | `C:\Windows\Panther`, com mais de 30 dias: `*.log`, `*.etl`, `MigLog.xml` e `*_APPRAISER_*` | 41 arquivos apagados |
 | Cache do Visual Studio | gravar `KeepDownloadedPayloads=0` em `HKLM\SOFTWARE\Microsoft\VisualStudio\Setup` | `modify --nocache` sem mudanças devolveu 0 e não limpou; os pacotes devem sair na próxima atualização |
-| Componentes do Windows | `DISM /Online /Cleanup-Image /StartComponentCleanup` | falhou com `0x800f0806` por reinício pendente |
-| Cache do Windows Update | parar `wuauserv` e `bits`, esvaziar `C:\Windows\SoftwareDistribution\Download` e religar os serviços | não executado; está no roteiro pós-reinício |
+| Componentes do Windows | `DISM /Online /Cleanup-Image /StartComponentCleanup` | falhou com `0x800f0806` por reinício pendente; em 2026-12-04, após reiniciar, concluiu em 9 min e liberou `0,24 GB` |
+| Cache do Windows Update | parar `wuauserv` e `bits`, esvaziar `C:\Windows\SoftwareDistribution\Download` e religar os serviços | executado em 2026-12-04 pelo roteiro pós-reinício: 21 itens removidos, ganho nulo (o cache de `1,75 GB` já estava vazio depois do reinício) |
 | Logs do antivírus | protegidos por ACL até contra administrador | exclusão negada nos 156 arquivos; mantidos por decisão do operador |
 
 ### 6.6 Fase 5: conferência
 
-Conferir o espaço livre, `pagefile.sys` e `hiberfil.sys`, a saída de `powercfg /a`, as junções (tipo e alvo corretos, com o alvo no OneDrive igual à linha de base), o hash de `extensions.json` e as sobras do que foi desinstalado (pasta do programa, atalhos no Menu Iniciar e entrada de desinstalação). Por fim, rodar a varredura completa de novo e guardá-la como linha de base. Em 2026-12-03 essa varredura final não foi feita; fica para depois do roteiro pós-reinício.
+Conferir o espaço livre, `pagefile.sys` e `hiberfil.sys`, a saída de `powercfg /a`, as junções (tipo e alvo corretos, com o alvo no OneDrive igual à linha de base), o hash de `extensions.json` e as sobras do que foi desinstalado (pasta do programa, atalhos no Menu Iniciar e entrada de desinstalação). Por fim, rodar a varredura completa de novo e guardá-la como linha de base. A linha de base vigente é a de 2026-12-04, feita depois do roteiro pós-reinício: `registros\diskscan-c-2026-12-04-linha-de-base.txt` (`101,3 GB` livres).
 
 ### 6.7 Fase 6: registro
 
@@ -213,3 +217,4 @@ Nesta ordem: nota de sessão, este documento, `_ESTADO-ATUAL.md` e seu espelho, 
 | `saneamento-pos-reinicio.ps1` | cache do Windows Update e limpeza de componentes, depois de reiniciar |
 | `registros\saneamento-elevado-2026-12-03.ps1` e `registros\saneamento-elevado-2-2026-12-03.ps1` | roteiros elevados que rodaram, com guarda contra execução acidental; servem de modelo para as funções auxiliares |
 | `registros\saneamento-elevado-2026-12-03.log`, `registros\saneamento-elevado-2-2026-12-03.log` e `registros\diskscan-c-2026-12-03-pos-reinicio.txt` | logs dessas execuções e a varredura feita após o reinício de 2026-12-03 |
+| `registros\saneamento-pos-reinicio-2026-12-04.log` e `registros\diskscan-c-2026-12-04-linha-de-base.txt` | log do roteiro pós-reinício e a varredura final de 2026-12-04, que é a linha de base para a próxima medição |
