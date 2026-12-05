@@ -279,3 +279,91 @@ test('ReplacementOrchestrator - high-visibility relaxation alert notifies ONLY A
         zapiOrchestrator.sendTextDirect = origSendTextDirect;
     }
 });
+
+test('ReplacementOrchestrator - executeNotificationPipeline avisa o designado anterior pelo id quando o nome gravado na parte difere do cadastro', async () => {
+    const origManualAlert = zapiOrchestrator.dispatchManualReplacementAlert;
+
+    const oldAlerts: string[] = [];
+    zapiOrchestrator.dispatchManualReplacementAlert = async (oldPhone: string) => {
+        oldAlerts.push(oldPhone);
+        return true;
+    };
+
+    try {
+        // Cadastro renomeado depois da designação: a parte ainda guardava "Anterior Antigo"
+        const oldPub = makePub('pub-old', 'Anterior Renomeado no Cadastro', '27999990001');
+        const newPub = makePub('pub-new', 'Substituto Teste', '27999990002');
+        const part = makePart({ funcao: 'Titular', tipoParte: 'Leitura da Bíblia', tituloParte: '3. Leitura da Bíblia' });
+        const run = (oldPublisherId?: string) => replacementOrchestratorService.executeNotificationPipeline(
+            part,
+            'Anterior Antigo',
+            [oldPub, newPub],
+            [part],
+            { notifyOld: true, notifyNew: false, notifyPartner: false },
+            async () => 'base64png',
+            oldPublisherId
+        );
+
+        const report = await run('pub-old');
+        assert.equal(report.oldAttempted, true);
+        assert.equal(report.oldNotified, true);
+        assert.deepEqual(oldAlerts, ['27999990001']);
+
+        // O id do novo designado nunca identifica quem saiu
+        oldAlerts.length = 0;
+        const guarded = await run('pub-new');
+        assert.equal(guarded.oldAttempted, false);
+        assert.deepEqual(oldAlerts, []);
+    } finally {
+        zapiOrchestrator.dispatchManualReplacementAlert = origManualAlert;
+    }
+});
+
+test('ReplacementOrchestrator - par é localizado pelo id quando o nome gravado difere do cadastro, e o nome exato prevalece sobre id defasado', async () => {
+    const origSendS89 = zapiOrchestrator.sendS89Direct;
+    const origPrepare = communicationService.prepareS89Message;
+
+    const sent: Array<{ partId: string; phone: string }> = [];
+    zapiOrchestrator.sendS89Direct = async (partId: string, phone: string) => {
+        sent.push({ partId, phone });
+        return { success: true, messageId: 'm4' };
+    };
+    communicationService.prepareS89Message = async () => ({ content: 'msg', availabilityUrl: '' });
+
+    try {
+        const newPub = makePub('pub-new', 'Substituto Teste', '27999990002');
+        const partnerPub = makePub('pub-partner', 'Titular Renomeado no Cadastro', '27999990003');
+        const other = makePub('pub-other', 'Outro Teste', '27999990004');
+        const partAjudante = makePart({});
+        const partTitular = makePart({
+            id: 'part-titular',
+            tipoParte: 'Iniciando Conversas',
+            tituloParte: '4. Iniciando conversas',
+            funcao: 'Titular',
+            seq: 9,
+            resolvedPublisherId: 'pub-partner',
+            resolvedPublisherName: 'Titular Antigo',
+            rawPublisherName: 'Titular Antigo'
+        });
+
+        const report = await replacementOrchestratorService.executeNotificationPipeline(
+            partAjudante,
+            'Anterior Teste',
+            [other, newPub, partnerPub],
+            [partTitular, partAjudante],
+            { notifyOld: false, notifyNew: false, notifyPartner: true },
+            async () => 'base64png'
+        );
+        assert.equal(report.partnerAttempted, true);
+        assert.equal(report.partnerNotified, true);
+        assert.deepEqual(sent, [{ partId: 'part-titular', phone: '27999990003' }]);
+
+        // Estado otimista da tela: nome já atualizado, id ainda do designado anterior
+        const staleIdTitular = { ...partTitular, resolvedPublisherId: 'pub-other', resolvedPublisherName: 'Titular Renomeado no Cadastro' };
+        const found = replacementOrchestratorService.findPartner(partAjudante, [staleIdTitular, partAjudante], [other, newPub, partnerPub]);
+        assert.equal(found?.id, 'pub-partner');
+    } finally {
+        zapiOrchestrator.sendS89Direct = origSendS89;
+        communicationService.prepareS89Message = origPrepare;
+    }
+});

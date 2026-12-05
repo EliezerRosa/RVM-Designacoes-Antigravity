@@ -5,6 +5,36 @@ import { communicationService } from './communicationService';
 import { supabase } from '../lib/supabase';
 import { loadLastRefusedNameForPart } from './refusalMemoryService';
 
+const normalizePublisherName = (name?: string | null): string =>
+    (name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+/**
+ * Localiza o publicador pelo nome gravado na parte e, se o nome não casar, pelo id.
+ * O cadastro pode ser renomeado depois da designação: a parte guarda o nome antigo e só o id identifica a pessoa.
+ * O nome vem antes porque o estado otimista da tela pode trazer nome novo com id ainda defasado.
+ */
+function findPublisherByNameOrId(
+    publishers: Publisher[],
+    names: Array<string | null | undefined>,
+    id?: string | null
+): Publisher | undefined {
+    const wanted = names.filter((n): n is string => Boolean(n && n.trim()));
+    for (const name of wanted) {
+        const exact = publishers.find(p => p.name === name);
+        if (exact) return exact;
+    }
+    if (id) {
+        const byId = publishers.find(p => String(p.id) === String(id));
+        if (byId) return byId;
+    }
+    for (const name of wanted) {
+        const target = normalizePublisherName(name);
+        const loose = publishers.find(p => normalizePublisherName(p.name) === target);
+        if (loose) return loose;
+    }
+    return undefined;
+}
+
 export interface ReplacementOptions {
     notifyOld: boolean;
     notifyNew: boolean;
@@ -107,10 +137,7 @@ export const replacementOrchestratorService = {
         const updatedPart: WorkbookPart = { ...part, resolvedPublisherId: newPubId, resolvedPublisherName: publishers.find(p => p.id === newPubId)?.name || '', isSubstitution: true, substitutedPublisherName: oldPublisherName || undefined };
 
         // Proteção pastoral: nunca enviar WhatsApp automático para publicador inativo/removido (isServing === false)
-        const oldPubRecord = publishers.find(p =>
-            (part.resolvedPublisherId && p.id === part.resolvedPublisherId) ||
-            (oldPublisherName && p.name === oldPublisherName)
-        );
+        const oldPubRecord = findPublisherByNameOrId(publishers, [oldPublisherName], part.resolvedPublisherId);
         const shouldNotifyOld = !oldPubRecord || oldPubRecord.isServing !== false;
 
         // Agora executa o pipeline universal e captura o relatório real de entregas
@@ -120,7 +147,8 @@ export const replacementOrchestratorService = {
             publishers,
             parts,
             { notifyOld: shouldNotifyOld, notifyNew: true, notifyPartner: true },
-            s89Provider
+            s89Provider,
+            part.resolvedPublisherId
         );
 
         const triggerReason = !freshPart.had_refusal && freshPart.reassignment_reason
@@ -177,8 +205,13 @@ export const replacementOrchestratorService = {
         // 1. Gravar atualização e metadados de substituição em um único UPDATE atômico no banco
         await this.directExecutePublisherUpdate(partId, newPublisherId, newPublisherName, part, oldPublisherName);
 
+        // `part` é a parte antes da troca: o id dela identifica o designado anterior mesmo com o cadastro renomeado
+        const oldPublisherId = part.resolvedPublisherId && part.resolvedPublisherId !== newPublisherId
+            ? part.resolvedPublisherId
+            : undefined;
+
         if (options.pauseOldPublisher) {
-            const oldPub = publishers.find(p => p.name === oldPublisherName || (part.substitutedPublisherName && part.substitutedPublisherName === p.name));
+            const oldPub = findPublisherByNameOrId(publishers, [oldPublisherName, part.substitutedPublisherName], oldPublisherId);
             if (oldPub) {
                 console.log(`[ReplacementOrchestrator] Pausando publicador antigo ${oldPub.name}...`);
                 const pauseReasonToSave = options.pauseReason || 'Substituição Manual RVM (Ausência reportada)';
@@ -200,7 +233,8 @@ export const replacementOrchestratorService = {
             publishers,
             parts,
             options,
-            s89Provider
+            s89Provider,
+            oldPublisherId
         );
 
         // Alertar liderança sobre o resultado real da substituição manual
@@ -370,7 +404,7 @@ export const replacementOrchestratorService = {
         }
     },
 
-    findPartner(part: WorkbookPart, parts: WorkbookPart[], publishers: Publisher[]) {
+    findPartnerPart(part: WorkbookPart, parts: WorkbookPart[]): WorkbookPart | undefined {
         const partNumMatch = (part.tituloParte || part.tipoParte || '').match(/^(\d+)/);
         const partNum = partNumMatch ? partNumMatch[1] : null;
         const partIsSalaB = part.modalidade?.toLowerCase().includes('b') || false;
@@ -378,7 +412,7 @@ export const replacementOrchestratorService = {
         const isLeitorEBC = part.tipoParte?.toLowerCase().includes('leitor') && part.tipoParte?.toLowerCase().includes('ebc');
         const isDirigenteEBC = part.tipoParte?.toLowerCase().includes('dirigente') && part.tipoParte?.toLowerCase().includes('ebc');
 
-        const partnerPart = parts.find(p => {
+        return parts.find(p => {
             if (p.weekId !== part.weekId || p.id === part.id) return false;
             if (!p.resolvedPublisherName && !p.rawPublisherName && !p.resolvedPublisherId) return false;
 
@@ -400,10 +434,16 @@ export const replacementOrchestratorService = {
 
             return p.tipoParte === part.tipoParte && p.funcao !== part.funcao && pIsSalaB === partIsSalaB;
         });
+    },
 
+    findPartner(part: WorkbookPart, parts: WorkbookPart[], publishers: Publisher[]) {
+        const partnerPart = this.findPartnerPart(part, parts);
         if (!partnerPart) return null;
-        const partnerPubName = partnerPart.resolvedPublisherName || partnerPart.rawPublisherName;
-        return publishers.find(p => p.name === partnerPubName);
+        return findPublisherByNameOrId(
+            publishers,
+            [partnerPart.resolvedPublisherName || partnerPart.rawPublisherName],
+            partnerPart.resolvedPublisherId
+        );
     },
 
     async executeNotificationPipeline(
@@ -412,7 +452,8 @@ export const replacementOrchestratorService = {
         publishers: Publisher[],
         parts: WorkbookPart[],
         options: ReplacementOptions,
-        s89Provider: S89Provider
+        s89Provider: S89Provider,
+        oldPublisherId?: string | null
     ): Promise<NotificationDeliveryReport> {
         const report: NotificationDeliveryReport = {
             oldAttempted: false,
@@ -429,11 +470,15 @@ export const replacementOrchestratorService = {
             return report;
         }
 
-        const oldPub = publishers.find(p => p.name === oldPublisherName || (part.substitutedPublisherName === p.name));
+        // Em `part` (já atualizada) o id é o do novo designado; um id anterior igual a ele não identifica quem saiu
+        const oldIdHint = oldPublisherId && String(oldPublisherId) !== String(part.resolvedPublisherId || '')
+            ? oldPublisherId
+            : undefined;
+        const oldPub = findPublisherByNameOrId(publishers, [oldPublisherName, part.substitutedPublisherName], oldIdHint);
         const newPub = publishers.find(p => (part.resolvedPublisherId && p.id === part.resolvedPublisherId) || p.name === part.resolvedPublisherName);
 
         const isAjudante = part.funcao === 'Ajudante';
-        const partnerPart = parts.find(p => p.weekId === part.weekId && p.id !== part.id && this.findPartner(part, parts, publishers)?.name === (p.resolvedPublisherName || p.rawPublisherName));
+        const partnerPart = this.findPartnerPart(part, parts);
         const partnerPub = this.findPartner(part, parts, publishers);
 
         console.log(`[ReplacementOrchestrator] oldPub: ${oldPub?.name}, newPub: ${newPub?.name}, partner: ${partnerPub?.name}`);
