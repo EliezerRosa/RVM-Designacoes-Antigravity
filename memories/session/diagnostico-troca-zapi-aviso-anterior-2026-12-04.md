@@ -36,8 +36,13 @@ Decisão do Eliezer: trabalhar só a causa; as notificações que faltaram ele j
 - Publicação (commit `f00ef60`, push às 21:28): o robô de troca usa o `main` a cada execução; `Deploy to GitHub Pages` e `Deterministic Gate & Verify CI` terminaram com sucesso; o deploy de produção da Vercel foi aberto pelo `vercel[bot]` e concluído. Conferido às 21:30 que a produção serve o chunk `replacementOrchestratorService` com `findPartnerPart`.
 - Não houve troca real depois da publicação; o comportamento novo está coberto pelos testes, não por um caso ao vivo.
 
-## Próximos passos (não pedidos nesta rodada)
-1. Fazer o alerta da liderança dizer quando o anterior ou o par não foram localizados.
-2. Passar a substituição da aba Agente pelo mesmo orquestrador.
+## Meta declarada pelo Eliezer e adiada (2026-12-04 21:56)
+Meta: identificar o publicador sempre pelo id, em todas as funcionalidades. Situação: só o orquestrador de substituição foi corrigido, e nele o nome exato ainda vem antes do id. Oferecida a extensão (levantamento, pontos conhecidos ou tudo); resposta dele: "não agora".
+
+## Próximos passos (adiados)
+1. Levantar todas as buscas de publicador por nome no sistema. Não foi feito: só o fluxo de troca/recusa foi investigado.
+2. Fazer a atualização otimista da tela gravar também o id; só depois disso inverter a ordem para id primeiro.
 3. Dar a mesma busca por id a `communicationService.prepareS89Message`.
-4. Decidir se as partes futuras devem ter o nome realinhado ao cadastro (alteração de dados em produção).
+4. Passar a substituição da aba Agente pelo mesmo orquestrador.
+5. Fazer o alerta da liderança dizer quando o anterior ou o par não foram localizados.
+6. Decidir se as partes futuras devem ter o nome realinhado ao cadastro (alteração de dados em produção).
