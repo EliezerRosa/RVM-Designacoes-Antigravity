@@ -33,6 +33,8 @@ Decisão do Eliezer: trabalhar só a causa; as notificações que faltaram ele j
 - O nome exato continua primeiro porque a atualização otimista da tela (`WorkbookManager.executePublisherUpdate`) troca o nome e deixa o id defasado até recarregar.
 - `+2` testes em `replacementOrchestratorService.test.ts`, que falham contra o código anterior. Suíte completa `282/282`, `vite build` Exit 0. `tsc -b` com os mesmos `194` erros de antes; ESLint com os mesmos `6` erros de antes nesses dois arquivos.
 - Nenhum dado foi alterado e nenhuma mensagem foi reenviada.
+- Publicação (commit `f00ef60`, push às 21:28): o robô de troca usa o `main` a cada execução; `Deploy to GitHub Pages` e `Deterministic Gate & Verify CI` terminaram com sucesso; o deploy de produção da Vercel foi aberto pelo `vercel[bot]` e concluído. Conferido às 21:30 que a produção serve o chunk `replacementOrchestratorService` com `findPartnerPart`.
+- Não houve troca real depois da publicação; o comportamento novo está coberto pelos testes, não por um caso ao vivo.
 
 ## Próximos passos (não pedidos nesta rodada)
 1. Fazer o alerta da liderança dizer quando o anterior ou o par não foram localizados.
