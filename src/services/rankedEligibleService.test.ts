@@ -373,6 +373,78 @@ test('M-12 MEMÓRIA DE RECUSA: excludedPublisherNames (refusal_logs) torna o rec
     assert.match(result.allCandidates.find(c => c.publisher.id === mockElder.id)?.reason || '', /Memória de Recusa/);
 });
 
+test('M-12 MEMÓRIA DE RECUSA: reconhece aliases históricos, nome preferencial e nome civil sem colisão pai/filho', () => {
+    const renamedPub: Publisher = {
+        ...mockElder,
+        id: 'pub-renamed',
+        name: 'Emerson Souza',
+        aliases: ['Emerson França'],
+        canonicalProfile: {
+            contractVersion: '2026-12-06.01',
+            firstName: 'Emerson',
+            middleName: 'França',
+            lastName: 'Souza',
+            nameSuffix: null,
+            preferredName: 'Emerson F.',
+            extendedPrivileges: [],
+            congregationRoles: [],
+            domainCapabilities: [],
+        },
+    };
+    const fatherPub: Publisher = {
+        ...mockElder,
+        id: 'pub-father',
+        name: 'José Luiz Maciel',
+        aliases: ['Fouraux'],
+        canonicalProfile: {
+            contractVersion: '2026-12-06.01',
+            firstName: 'José Luiz',
+            middleName: 'Fouraux',
+            lastName: 'Maciel',
+            nameSuffix: null,
+            preferredName: 'Fouraux',
+            extendedPrivileges: [],
+            congregationRoles: [],
+            domainCapabilities: [],
+        },
+    };
+    const sonPub: Publisher = {
+        ...mockElder,
+        id: 'pub-son',
+        name: 'José Luiz Maciel Júnior',
+        aliases: [],
+        canonicalProfile: {
+            contractVersion: '2026-12-06.01',
+            firstName: 'José Luiz',
+            middleName: 'Fouraux',
+            lastName: 'Maciel',
+            nameSuffix: 'Júnior',
+            preferredName: 'Júnior Fouraux',
+            extendedPrivileges: [],
+            congregationRoles: [],
+            domainCapabilities: [],
+        },
+    };
+
+    // Recusa histórica gravada sob alias antigo (e sem acento) + nome preferencial do filho
+    const result = getRankedEligibleForPart(
+        targetTreasuresPart,
+        [targetTreasuresPart],
+        [renamedPub, fatherPub, sonPub],
+        [],
+        { excludedPublisherNames: ['emerson franca', 'Junior Fouraux'] }
+    );
+
+    assert.deepEqual(
+        result.eligibleCandidates.map(c => c.publisher.id),
+        [fatherPub.id],
+        'Alias histórico e nome preferencial do filho devem bloquear os respectivos publicadores sem bloquear o pai'
+    );
+    assert.match(result.allCandidates.find(c => c.publisher.id === renamedPub.id)?.reason || '', /Memória de Recusa/);
+    assert.match(result.allCandidates.find(c => c.publisher.id === sonPub.id)?.reason || '', /Memória de Recusa/);
+    assert.equal(result.allCandidates.find(c => c.publisher.id === fatherPub.id)?.eligible, true);
+});
+
 test('Q2 ALTERNÂNCIA: bloqueia enquanto há alternativa, mas relaxa (4º estágio) quando todos estão barrados', () => {
     const sisterB: Publisher = { ...mockSister, id: 'pub-sister-2', name: 'Irmã B' };
     const fsmTitular = (pub: Publisher, id: string, date: string) =>

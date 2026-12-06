@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
     CANONICAL_CONTRACT_VERSION,
+    collectPublisherKnownNames,
     filterNonGovernanceCapabilities,
     formatFullCivilName,
     formatOperationalDisplayName,
@@ -9,6 +10,7 @@ import {
     isTechnicalGovernanceCapability,
     normalizeCanonicalProfile,
     normalizeNamePart,
+    normalizePublisherLookupKey,
     projectLegacyPrivilegesFromCanonical,
     resolvePrimaryCanonicalFuncao,
     upsertExternalLink,
@@ -199,4 +201,41 @@ test('canonicalPublisherContract - preserves structured name parts and disambigu
 
     assert.equal(formatFullCivilName(null, 'Fallback Exemplo'), 'Fallback Exemplo');
     assert.equal(formatOperationalDisplayName({}, 'Fallback Exemplo'), 'Fallback Exemplo');
+});
+
+test('canonicalPublisherContract - collectPublisherKnownNames aggregates operational, civil, preferred and aliases without father/son bleed', () => {
+    assert.equal(normalizePublisherLookupKey('  José   Álvares  '), 'jose alvares');
+
+    const sonKnown = collectPublisherKnownNames({
+        name: 'José Luiz Maciel Júnior',
+        aliases: ['Júnior Maciel'],
+        canonicalProfile: {
+            firstName: 'José Luiz',
+            middleName: 'Fouraux',
+            lastName: 'Maciel',
+            nameSuffix: 'Júnior',
+            preferredName: 'Júnior Fouraux',
+        },
+    });
+    assert.equal(sonKnown.has('jose luiz maciel junior'), true);
+    assert.equal(sonKnown.has('jose luiz fouraux maciel junior'), true);
+    assert.equal(sonKnown.has('junior fouraux'), true);
+    assert.equal(sonKnown.has('junior maciel'), true);
+    assert.equal(sonKnown.has('jose luiz maciel'), false);
+
+    const fatherKnown = collectPublisherKnownNames({
+        name: 'José Luiz Maciel',
+        aliases: ['Fouraux'],
+        canonicalProfile: {
+            firstName: 'José Luiz',
+            middleName: 'Fouraux',
+            lastName: 'Maciel',
+            nameSuffix: null,
+            preferredName: 'Fouraux',
+        },
+    });
+    assert.equal(fatherKnown.has('jose luiz maciel'), true);
+    assert.equal(fatherKnown.has('jose luiz fouraux maciel'), true);
+    assert.equal(fatherKnown.has('fouraux'), true);
+    assert.equal(fatherKnown.has('jose luiz maciel junior'), false);
 });

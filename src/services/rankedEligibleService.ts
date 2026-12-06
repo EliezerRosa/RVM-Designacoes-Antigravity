@@ -1,5 +1,6 @@
 import { EnumFuncao, EnumModalidade, type HistoryRecord, type Publisher, type WorkbookPart } from '../types';
 import { getModalidadeFromTipo, isAutoAssignedToChairman } from '../constants/mappings';
+import { collectPublisherKnownNames, normalizePublisherLookupKey } from '../contracts/canonicalPublisherContract';
 import { getBlockInfo, isBlocked, type CooldownInfo } from './cooldownService';
 import { buildEligibilityContext, checkEligibility, getCompatiblePartTypes, isElderOrMS, isElderCondition } from './eligibilityService';
 import { calculateScore, getMostRecentFSMRole, getRankedCandidates, getRotationConfig, type RotationScore, wasRecentlyPairedWith, calculateSectionDebt, isFSMHistoryRecord } from './unifiedRotationService';
@@ -317,12 +318,13 @@ export function getRankedEligibleForPart(
     const excludeAssignedInSameWeek = options.excludeAssignedInSameWeek ?? true;
     // M-12: quem recusou/foi substituído nesta semana não volta em nenhuma parte dela.
     // Recusas vêm do caller (refusal_logs); substituições são lidas das próprias partes da semana.
+    // Comparação normalizada (sem acento/caixa) contra nome operacional, aliases, nome preferencial e nome civil completo.
     const weekExcludedNames = new Set<string>([
         ...(options.excludedPublisherNames || []),
         ...allWeekParts
             .filter(p => p.weekId === targetPart.weekId && p.substitutedPublisherName)
-            .map(p => String(p.substitutedPublisherName).trim()),
-    ].map(n => n.trim()).filter(Boolean));
+            .map(p => String(p.substitutedPublisherName)),
+    ].map(n => normalizePublisherLookupKey(n)).filter(Boolean));
 
     const config = getRotationConfig();
     const titularNameResolved = resolveTitularName(targetPart, allWeekParts, publishers, eligibilityContext.titularPublisherId);
@@ -336,8 +338,18 @@ export function getRankedEligibleForPart(
             eligibilityContext,
         );
 
-        if (eligibility.eligible && weekExcludedNames.has(publisher.name.trim())) {
-            eligibility = { eligible: false, reason: 'Recusou ou foi substituído nesta semana (Memória de Recusa)' };
+        if (eligibility.eligible && weekExcludedNames.size > 0) {
+            const knownNames = collectPublisherKnownNames(publisher);
+            let matchedExcluded = false;
+            for (const known of knownNames) {
+                if (weekExcludedNames.has(known)) {
+                    matchedExcluded = true;
+                    break;
+                }
+            }
+            if (matchedExcluded) {
+                eligibility = { eligible: false, reason: 'Recusou ou foi substituído nesta semana (Memória de Recusa)' };
+            }
         }
 
         const inOtherPartSameWeek = inWeekMap.get(publisher.name);

@@ -145,7 +145,12 @@ export interface CreateDirectoryPublisherInput {
     congregationId?: string;
     fieldGroupId?: string | null;
     fieldGroupName?: string | null;
-    name: string;
+    name?: string;
+    firstName?: string | null;
+    middleName?: string | null;
+    lastName?: string | null;
+    nameSuffix?: string | null;
+    preferredName?: string | null;
     gender: Gender;
     condition: Condition;
     serviceStatus?: CanonicalServiceStatus;
@@ -153,7 +158,6 @@ export interface CreateDirectoryPublisherInput {
     phone?: string;
     email?: string;
     ageGroup?: AgeGroup;
-    preferredName?: string | null;
     birthDate?: string | null;
     baptismDate?: string | null;
     extendedPrivileges?: CanonicalPrivilegeKey[];

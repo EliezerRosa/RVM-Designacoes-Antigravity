@@ -241,6 +241,56 @@ export function formatOperationalDisplayName(
     return joined || normalizeNamePart(fallbackName) || '';
 }
 
+/**
+ * Normaliza um nome para comparação canônica (sem acentos, minúsculo e espaços colapsados).
+ */
+export function normalizePublisherLookupKey(raw: string | null | undefined): string {
+    return String(raw ?? '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+/**
+ * Coleta todas as formas conhecidas e normalizadas do nome de um publicador
+ * (nome operacional, aliases históricos, nome preferencial e nome civil completo)
+ * para correspondência robusta em memórias de recusa (M-12) e seletores de busca.
+ */
+export function collectPublisherKnownNames(subject: {
+    name?: string | null;
+    aliases?: ReadonlyArray<string> | null;
+    canonicalProfile?: Pick<
+        PublisherStructuredName,
+        'firstName' | 'middleName' | 'lastName' | 'nameSuffix' | 'preferredName'
+    > | null;
+}): Set<string> {
+    const keys = new Set<string>();
+    const add = (value: string | null | undefined) => {
+        const key = normalizePublisherLookupKey(value);
+        if (key) keys.add(key);
+    };
+
+    add(subject.name);
+    if (Array.isArray(subject.aliases)) {
+        for (const alias of subject.aliases) {
+            add(alias);
+        }
+    }
+
+    const profile = subject.canonicalProfile;
+    if (profile) {
+        add(profile.preferredName);
+        if (profile.firstName || profile.lastName) {
+            add(formatOperationalDisplayName(profile));
+            add(formatFullCivilName(profile));
+        }
+    }
+
+    return keys;
+}
+
 const PRIVILEGE_DEF_BY_KEY = new Map<CanonicalPrivilegeKey, CanonicalPrivilegeDefinition>(
     CANONICAL_PRIVILEGE_CATALOG.map((item) => [item.key, item])
 );

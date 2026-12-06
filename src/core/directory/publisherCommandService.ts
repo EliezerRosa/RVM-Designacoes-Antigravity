@@ -9,8 +9,11 @@
 
 import {
     CANONICAL_CONGREGATION_ROLES,
+    formatOperationalDisplayName,
     isPrivilegeAllowedForPublisher,
     normalizeCanonicalProfile,
+    normalizeNamePart,
+    normalizePublisherLookupKey,
     projectLegacyPrivilegesFromCanonical,
     resolvePrimaryCanonicalFuncao,
     type CanonicalCongregationRoleKey,
@@ -52,14 +55,50 @@ export async function createDirectoryPublisher(
     input: CreateDirectoryPublisherInput,
     deps: DirectoryDataSource = supabaseDirectoryDataSource
 ): Promise<DirectoryCommandResult<{ id: string; publisher: Publisher; congregationId: string }>> {
-    const cleanName = String(input.name || '').trim();
-    if (!cleanName) {
-        return { ok: false, error: 'Nome do publicador é obrigatório.' };
-    }
-
     const existing = input.id?.trim()
         ? await deps.getUnifiedPublisherById(input.id.trim())
         : null;
+
+    const prevCanonical = existing?.rawData?.canonicalProfile;
+    const resolvedFirstName =
+        input.firstName !== undefined ? normalizeNamePart(input.firstName) : (prevCanonical?.firstName ?? null);
+    const resolvedMiddleName =
+        input.middleName !== undefined ? normalizeNamePart(input.middleName) : (prevCanonical?.middleName ?? null);
+    const resolvedLastName =
+        input.lastName !== undefined ? normalizeNamePart(input.lastName) : (prevCanonical?.lastName ?? null);
+    const resolvedNameSuffix =
+        input.nameSuffix !== undefined ? normalizeNamePart(input.nameSuffix) : (prevCanonical?.nameSuffix ?? null);
+    const resolvedPreferredName =
+        input.preferredName !== undefined
+            ? normalizeNamePart(input.preferredName)
+            : (prevCanonical?.preferredName ?? null);
+
+    const hasStructuredUpdate =
+        input.firstName !== undefined ||
+        input.lastName !== undefined ||
+        input.nameSuffix !== undefined;
+    const structuredOperationalName =
+        resolvedFirstName && resolvedLastName
+            ? formatOperationalDisplayName({
+                  firstName: resolvedFirstName,
+                  lastName: resolvedLastName,
+                  nameSuffix: resolvedNameSuffix,
+              })
+            : '';
+
+    const cleanName =
+        normalizeNamePart(input.name) ||
+        structuredOperationalName ||
+        (hasStructuredUpdate ? formatOperationalDisplayName({
+            firstName: resolvedFirstName,
+            lastName: resolvedLastName,
+            nameSuffix: resolvedNameSuffix,
+        }) : '') ||
+        '';
+
+    if (!cleanName) {
+        return { ok: false, error: 'Nome do publicador é obrigatório.' };
+    }
 
     const serviceStatus =
         input.serviceStatus ||
@@ -102,7 +141,6 @@ export async function createDirectoryPublisher(
     const id = existing?.id || input.id?.trim() || generateId();
     const congregationId = input.congregationId || existing?.congregationId || DEFAULT_CONGREGATION_ID;
 
-    const prevCanonical = existing?.rawData?.canonicalProfile;
     const canonicalProfile = normalizeCanonicalProfile(
         {
             ...(prevCanonical || {}),
@@ -114,10 +152,11 @@ export async function createDirectoryPublisher(
                 input.fieldGroupName !== undefined
                     ? input.fieldGroupName
                     : (existing?.fieldGroupName ?? prevCanonical?.fieldGroupName ?? null),
-            preferredName:
-                input.preferredName !== undefined
-                    ? input.preferredName
-                    : (prevCanonical?.preferredName ?? null),
+            firstName: resolvedFirstName,
+            middleName: resolvedMiddleName,
+            lastName: resolvedLastName,
+            nameSuffix: resolvedNameSuffix,
+            preferredName: resolvedPreferredName,
             extendedPrivileges: allowedPrivs,
             congregationRoles: validRoles,
             domainCapabilities: input.domainCapabilities ?? existing?.domainCapabilities ?? [],
@@ -127,8 +166,23 @@ export async function createDirectoryPublisher(
     );
 
     const nextAliases = existing?.rawData?.aliases ? [...existing.rawData.aliases] : [];
-    if (input.preferredName && input.preferredName.trim() !== cleanName && !nextAliases.includes(input.preferredName.trim())) {
-        nextAliases.push(input.preferredName.trim());
+    const addAliasIfNovel = (candidate: string | null | undefined) => {
+        const clean = normalizeNamePart(candidate);
+        if (!clean) return;
+        const candidateKey = normalizePublisherLookupKey(clean);
+        if (candidateKey === normalizePublisherLookupKey(cleanName)) return;
+        const exists = nextAliases.some((a) => normalizePublisherLookupKey(a) === candidateKey);
+        if (!exists) nextAliases.push(clean);
+    };
+    addAliasIfNovel(resolvedPreferredName);
+    if (existing?.name) {
+        const truncatedWithoutSuffix = [resolvedFirstName, resolvedLastName].filter(Boolean).join(' ');
+        const isTruncatedSuffixCollision =
+            Boolean(resolvedNameSuffix) &&
+            normalizePublisherLookupKey(existing.name) === normalizePublisherLookupKey(truncatedWithoutSuffix);
+        if (!isTruncatedSuffixCollision) {
+            addAliasIfNovel(existing.name);
+        }
     }
 
     const publisher: Publisher = existing

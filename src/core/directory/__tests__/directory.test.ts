@@ -274,6 +274,61 @@ test('publisherCommandService - privilégios preservam elderCanDoStudentParts, p
     assert.equal(db.get('elder-1')!.serviceStatus, 'inactive');
 });
 
+test('publisherCommandService - persiste 5 campos estruturados de nome e evita vazamento pai/filho nos aliases', async () => {
+    const { deps, db } = makeMockDataSource();
+
+    const created = await createDirectoryPublisher(
+        {
+            id: 'pub-son-1',
+            firstName: 'José Luiz',
+            middleName: 'Fouraux',
+            lastName: 'Maciel',
+            nameSuffix: 'Júnior',
+            preferredName: 'Júnior Fouraux',
+            gender: 'brother',
+            condition: 'Publicador',
+            serviceStatus: 'baptized_publisher',
+        },
+        deps
+    );
+    assert.equal(created.ok, true);
+    assert.equal(created.data?.publisher.name, 'José Luiz Maciel Júnior');
+    assert.equal(created.data?.publisher.canonicalProfile?.firstName, 'José Luiz');
+    assert.equal(created.data?.publisher.canonicalProfile?.middleName, 'Fouraux');
+    assert.equal(created.data?.publisher.canonicalProfile?.lastName, 'Maciel');
+    assert.equal(created.data?.publisher.canonicalProfile?.nameSuffix, 'Júnior');
+    assert.equal(created.data?.publisher.canonicalProfile?.preferredName, 'Júnior Fouraux');
+    assert.deepEqual(created.data?.publisher.aliases, ['Júnior Fouraux']);
+
+    // Simula registro antigo truncado sem sufixo sendo atualizado com nameSuffix='Júnior':
+    // não deve registrar "José Luiz Maciel" (nome do pai) como alias do filho.
+    const existing = db.get('pub-son-1')!;
+    db.set('pub-son-1', {
+        ...existing,
+        name: 'José Luiz Maciel',
+        rawData: { ...existing.rawData, name: 'José Luiz Maciel', aliases: [] },
+    });
+
+    const updated = await createDirectoryPublisher(
+        {
+            id: 'pub-son-1',
+            firstName: 'José Luiz',
+            middleName: 'Fouraux',
+            lastName: 'Maciel',
+            nameSuffix: 'Júnior',
+            preferredName: 'Júnior Fouraux',
+            gender: 'brother',
+            condition: 'Publicador',
+            serviceStatus: 'baptized_publisher',
+        },
+        deps
+    );
+    assert.equal(updated.ok, true);
+    assert.equal(updated.data?.publisher.name, 'José Luiz Maciel Júnior');
+    assert.equal(updated.data?.publisher.aliases.includes('José Luiz Maciel'), false);
+    assert.equal(updated.data?.publisher.aliases.includes('Júnior Fouraux'), true);
+});
+
 test('permissionService - extensão aditiva hasCapability/getCapabilities funciona sem quebrar chamadores legados', () => {
     const legacyGate = createPermissionGate({
         tabs: new Set(),
