@@ -3,9 +3,12 @@ import assert from 'node:assert/strict';
 import {
     CANONICAL_CONTRACT_VERSION,
     filterNonGovernanceCapabilities,
+    formatFullCivilName,
+    formatOperationalDisplayName,
     isPrivilegeAllowedForPublisher,
     isTechnicalGovernanceCapability,
     normalizeCanonicalProfile,
+    normalizeNamePart,
     projectLegacyPrivilegesFromCanonical,
     resolvePrimaryCanonicalFuncao,
     upsertExternalLink,
@@ -163,4 +166,37 @@ test('canonicalPublisherContract - upsertExternalLink is idempotent per provider
     assert.equal(updated.length, 1);
     assert.equal(updated[0].status, 'missing_in_source');
     assert.equal(updated[0].externalName, 'Publicador Atualizado');
+});
+
+test('canonicalPublisherContract - preserves structured name parts and disambiguates generational suffix', () => {
+    const father = normalizeCanonicalProfile({
+        firstName: '  José   Luiz ',
+        middleName: 'Fouraux',
+        lastName: 'Maciel',
+        nameSuffix: '   ',
+        preferredName: 'Fouraux',
+    });
+    const son = normalizeCanonicalProfile({
+        firstName: 'José Luiz',
+        middleName: 'Fouraux',
+        lastName: 'Maciel',
+        nameSuffix: 'Júnior',
+        preferredName: 'Júnior Fouraux',
+    });
+
+    assert.equal(normalizeNamePart('  A   B  '), 'A B');
+    assert.equal(normalizeNamePart('   '), null);
+    assert.equal(father.firstName, 'José Luiz');
+    assert.equal(father.nameSuffix, null);
+    assert.equal(son.nameSuffix, 'Júnior');
+
+    assert.equal(formatFullCivilName(father), 'José Luiz Fouraux Maciel');
+    assert.equal(formatFullCivilName(son), 'José Luiz Fouraux Maciel Júnior');
+
+    assert.equal(formatOperationalDisplayName(father), 'José Luiz Maciel');
+    assert.equal(formatOperationalDisplayName(son), 'José Luiz Maciel Júnior');
+    assert.notEqual(formatOperationalDisplayName(father), formatOperationalDisplayName(son));
+
+    assert.equal(formatFullCivilName(null, 'Fallback Exemplo'), 'Fallback Exemplo');
+    assert.equal(formatOperationalDisplayName({}, 'Fallback Exemplo'), 'Fallback Exemplo');
 });

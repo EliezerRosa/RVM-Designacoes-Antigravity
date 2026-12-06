@@ -16,7 +16,7 @@ import type {
     PublisherPrivilegesBySection,
 } from '../types';
 
-export const CANONICAL_CONTRACT_VERSION = '2026-11-27.01';
+export const CANONICAL_CONTRACT_VERSION = '2026-12-06.01';
 
 export type CanonicalServiceStatus =
     | 'unbaptized_publisher'
@@ -176,19 +176,69 @@ export interface ExternalIdentityLink {
     syncedAt: string;            // ISO UTC
 }
 
-export interface PublisherCanonicalProfile {
+export interface PublisherStructuredName {
+    firstName?: string | null;       // Nome(s) próprio(s) (ex.: "José Luiz", "Eliezer Josias")
+    middleName?: string | null;      // Nome(s) do meio (ex.: "Fouraux", "Pereira")
+    lastName?: string | null;        // Sobrenome final (ex.: "Maciel", "Rosa")
+    nameSuffix?: string | null;      // Sufixo geracional (ex.: "Júnior", "Filho", "Neto")
+    preferredName?: string | null;   // Nome preferencial / usual (ex.: "Júnior Fouraux", "Eliézer")
+}
+
+export interface PublisherCanonicalProfile extends PublisherStructuredName {
     contractVersion: string;
     congregationId?: string;
     serviceStatus?: CanonicalServiceStatus;
     birthDate?: string | null;       // YYYY-MM-DD
     baptismDate?: string | null;     // YYYY-MM-DD
     fieldGroupName?: string | null;
-    preferredName?: string | null;
     extendedPrivileges: CanonicalPrivilegeKey[];
     congregationRoles: CanonicalCongregationRoleKey[];
     domainCapabilities: CanonicalCapabilityKey[];
     tags?: string[];
     updatedAt?: string;              // ISO UTC
+}
+
+export function normalizeNamePart(raw: string | null | undefined): string | null {
+    const clean = String(raw ?? '').replace(/\s+/g, ' ').trim();
+    return clean.length > 0 ? clean : null;
+}
+
+/**
+ * Compõe o nome civil completo a partir dos componentes estruturados
+ * (`firstName + middleName + lastName + nameSuffix`), ideal para fichas oficiais (S-21)
+ * e desambiguação sem perda de dados.
+ */
+export function formatFullCivilName(
+    parts: Pick<PublisherStructuredName, 'firstName' | 'middleName' | 'lastName' | 'nameSuffix'> | null | undefined,
+    fallbackName?: string | null
+): string {
+    const joined = [
+        normalizeNamePart(parts?.firstName),
+        normalizeNamePart(parts?.middleName),
+        normalizeNamePart(parts?.lastName),
+        normalizeNamePart(parts?.nameSuffix),
+    ]
+        .filter((part): part is string => Boolean(part))
+        .join(' ');
+    return joined || normalizeNamePart(fallbackName) || '';
+}
+
+/**
+ * Compõe o nome operacional conciso e inequívoco (`firstName + lastName + nameSuffix`),
+ * preservando sufixos geracionais (ex.: "Júnior") para evitar colisões pai/filho.
+ */
+export function formatOperationalDisplayName(
+    parts: Pick<PublisherStructuredName, 'firstName' | 'lastName' | 'nameSuffix'> | null | undefined,
+    fallbackName?: string | null
+): string {
+    const joined = [
+        normalizeNamePart(parts?.firstName),
+        normalizeNamePart(parts?.lastName),
+        normalizeNamePart(parts?.nameSuffix),
+    ]
+        .filter((part): part is string => Boolean(part))
+        .join(' ');
+    return joined || normalizeNamePart(fallbackName) || '';
 }
 
 const PRIVILEGE_DEF_BY_KEY = new Map<CanonicalPrivilegeKey, CanonicalPrivilegeDefinition>(
@@ -402,7 +452,11 @@ export function normalizeCanonicalProfile(
         ...(input.birthDate !== undefined ? { birthDate: input.birthDate } : {}),
         ...(input.baptismDate !== undefined ? { baptismDate: input.baptismDate } : {}),
         ...(input.fieldGroupName !== undefined ? { fieldGroupName: input.fieldGroupName } : {}),
-        ...(input.preferredName !== undefined ? { preferredName: input.preferredName } : {}),
+        ...(input.firstName !== undefined ? { firstName: normalizeNamePart(input.firstName) } : {}),
+        ...(input.middleName !== undefined ? { middleName: normalizeNamePart(input.middleName) } : {}),
+        ...(input.lastName !== undefined ? { lastName: normalizeNamePart(input.lastName) } : {}),
+        ...(input.nameSuffix !== undefined ? { nameSuffix: normalizeNamePart(input.nameSuffix) } : {}),
+        ...(input.preferredName !== undefined ? { preferredName: normalizeNamePart(input.preferredName) } : {}),
         extendedPrivileges: extPrivs,
         congregationRoles: roles,
         domainCapabilities: caps,
