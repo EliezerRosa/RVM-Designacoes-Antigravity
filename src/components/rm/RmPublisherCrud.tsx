@@ -71,7 +71,7 @@ export function RmPublisherCrud() {
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12, alignItems: 'center' }}>
                 <input placeholder="Nome" value={form.name ?? ''} onChange={e => setForm({ ...form, name: e.target.value })} />
-                <input placeholder="Função (Glide)" value={form.funcao ?? ''} onChange={e => setForm({ ...form, funcao: e.target.value })} />
+                <input placeholder="Função" value={form.funcao ?? ''} onChange={e => setForm({ ...form, funcao: e.target.value })} />
                 <select value={form.gender ?? ''} onChange={e => setForm({ ...form, gender: (e.target.value || null) as Gender | null })}>
                     <option value="">— Sexo —</option><option value="M">M</option><option value="F">F</option>
                 </select>

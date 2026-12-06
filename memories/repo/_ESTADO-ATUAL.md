@@ -1481,6 +1481,14 @@ Para elevar o monitoramento ao mais alto padrão de usabilidade e governança te
   - **UI 4 — Console Desktop Modular (`desktop-ui`, repo privado `EliezerRosa/rvm-desktop-ui`)**:
     - `@rvm/core` sincronizado via `npm run sync:core`; `PublishersModule.tsx` atualizado nos formulários de cadastro e edição com os 5 campos estruturados + prévia ao vivo de Nome Operacional e Nome Civil (S-21) + subtítulo na listagem; `pickerUtils.ts` e `PublisherPicker.tsx` atualizados para buscar acento-insensivelmente por nome civil, preferencial e `aliases`.
   - **Validação**: `rvm-designacoes-unified` **`286/286`** testes PASS + `vite build` Exit 0 + `deterministic-gate` **`✅ [GATE-OK]`**; `desktop-ui` **`5/5`** testes PASS + `tsc --noEmit && vite build` Exit 0. Detalhes operacionais da ponte externa local registrados exclusivamente em `docs-local/_ESTADO-LOCAL.md` (§60).
+- **§43.67 Descomissionamento do Legado Glide (Onda B5 — Subfases 5a & 5b, Preservação Integral S-4/S-1 e Motor `M-0…M-13`, 2026-12-06 13:35 BRT)**:
+  - **Remoções Executadas (`Subfase 5a + 5b`)**:
+    - Extensão Chrome `extensions/glide-sync/` (`manifest.json`, `background.js`, `glide-content.js`, `rvm-content.js`);
+    - `7` scripts legados de bootstrap/RPA em `scripts/` (`glide-sync-bot.ts`, `test-extension.ts`, `import_rm_from_glide.py`, `run_rm_import.ts`, `_gen_rm_sql.py`, `check_ods_groups.ts`, `fix_groups.ts`) e atalho `"glide"` em `package.json` (arquivos locais legados arquivados em `docs-local/backups/legacy-glide/`);
+    - Serviço `src/services/glideExportService.ts`, botões/eventos de extensão Glide em `src/components/S140MultiModal.tsx` (preservando integralmente `📄 Gerar PDF`), efeito sentinela `sentinel-glide-sync` em `src/components/WorkbookManager.tsx`, importador `importGlideWorkbook` em `src/services/rm/rmSyncService.ts` + cartão de upload de planilha Glide em `src/components/rm/RmSyncPortal.tsx` e placeholder neutro `"Função"` em `src/components/rm/RmPublisherCrud.tsx`.
+  - **Invariantes 100% Preservadas**:
+    - Modais e telas S-4/S-1 (`RmS4Modal.tsx` cartão S-4-T 11/23 preenchível, `RmReportForm.tsx`, `RmS1ReportEditModal.tsx`, `RmS1View.tsx`, `RmS1PrintTemplate.tsx`, `MonthlyReportTab.tsx`), Fases A e B de `RmSyncPortal.tsx`, schema/migration `20260705235247_rm_glide_ids.sql` (`rmService.ts`) e todo o Motor `M-0…M-13` / Fila `local_needs` permanecem **100% intactos**.
+  - **Validação**: `rvm-designacoes-unified` **`286/286`** testes PASS (`npm test`), `vite build` Exit 0, `deterministic-gate --worktree` **`✅ [GATE-OK]`**; `desktop-ui` `verify:core` **`✅ @rvm/core verificado (51 arquivos)`**. Detalhes operacionais da ponte externa local registrados exclusivamente em `docs-local/_ESTADO-LOCAL.md` (§63).
 
 ---
 
