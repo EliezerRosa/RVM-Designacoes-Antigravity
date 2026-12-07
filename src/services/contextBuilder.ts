@@ -12,7 +12,7 @@ import { toLocalISODate } from '../utils/dateUtils';
 
 // Deve ser igual a ELIGIBILITY_RULES_VERSION sempre que o texto de regras lido pelo agente for atualizado
 // (AdminDashboard audita a sincronia). Bump manual = confirmação de que o prompt reflete o motor.
-export const RULES_TEXT_VERSION = '2026-12-04.01';
+export const RULES_TEXT_VERSION = '2026-12-07.01';
 
 // ===== Tipos =====
 
@@ -856,12 +856,12 @@ SISTEMA DE ROTAÇÃO (modelo lexicográfico — versão ${ELIGIBILITY_RULES_VERS
   · Presidente: faixa = nº de presidências nas últimas ${ROTATION_CONFIG.PRESIDENCY_CYCLE_WINDOW_WEEKS} semanas (fila cíclica: ninguém preside pela k+1ª vez enquanto houver elegível disponível com k).
   · Dirigente EBC: faixa = nº de conduções do EBC nas últimas ${ROTATION_CONFIG.CBS_CONDUCTOR_CYCLE_WINDOW_WEEKS} semanas (fila cíclica: ninguém dirige pela k+1ª vez enquanto houver elegível disponível com k).
   · Partes de estudante (leitura, demonstração, discurso de estudante): ancião/SM sem nenhuma parte de estudante (titular ou ajudante) em ±${ROTATION_CONFIG.STUDENT_PART_GUARANTEE_WEEKS} semanas → faixa 0 (antes das irmãs), no máximo ${ROTATION_CONFIG.STUDENT_GUARANTEE_MAX_PER_WEEK} por semana (no caso de ancião, requer privilégio elderCanDoStudentParts ativo). Fora disso: demonstração irmãs 1 › irmãos 2 › SM 3 › anciãos 4; leitura/discurso publicador 1 › SM 2 › ancião 3. Em Discurso de Estudante, aplica-se o Bônus de Ineditismo Anual (candidatos com 0 discursos no ano civil vêm primeiro).
-  · Leitor EBC: publicador 1 › SM 2 › ancião 3. Oração Final: sem outra parte na semana 1 › com parte 2; presidente nunca.
-- Passo 2 — dentro da faixa, ordem ESTRITA: (1) menor proximidade de qualquer parte MAIN em ±${ROTATION_CONFIG.HEAVY_ROLE_RADIUS} semanas (passado e futuro, graduada pela distância); (2) menor carga em ±12 semanas (partes passadas E já marcadas); (3) mais semanas desde a última vez NESTA parte; (4) há mais tempo sem qualquer parte; (5) menos participações no ano; (6) nome.
+  · Leitor EBC: publicador 1 › SM 2 › ancião 3. Oração Final: escalonamento graduado por absorção/continuidade — sem outra parte 1 › estudante/ajudante/leitura 2 › parte de ensino/Vida Cristã 3 › Dirigente EBC 4 › Presidente (último recurso emergencial) 5; isenta de conflito com apoio mecânico.
+- Passo 2 — dentro da faixa, ordem ESTRITA: (1) menor proximidade de qualquer parte MAIN em ±${ROTATION_CONFIG.HEAVY_ROLE_RADIUS} semanas (passado e futuro, graduada pela distância); (2) menor carga em ±12 semanas (partes passadas E já marcadas); (3) mais semanas desde a última vez NESTA parte; (4) há mais tempo sem qualquer parte; (5) menos participações no ano; (6) menor conflito mecânico de baixo peso (ex.: Microfone/Palco só desempata quando a carga RVM empata); (7) nome.
 - MAIN = toda parte designável exceto Oração Final, cânticos e derivadas do presidente. Ajudante conta como MAIN. Necessidades Locais conta.
-- Oração Final não conta como carga ao avaliar outras partes.
-- GATES relaxáveis (nunca deixam parte vazia; relaxam em cascata se o pool esvaziar): não repetir a MESMA parte em ±${ROTATION_CONFIG.HEAVY_ROLE_RADIUS} sem; Alta Visibilidade cruzada de ancião (não colar Presidente ↔ Dirigente EBC em ±${ROTATION_CONFIG.HIGH_VISIBILITY_ELDER_RADIUS_WEEKS} sem); rotação intra-seção (Tesouros: Discurso↔Joias; Vida Cristã: Parte VC↔Dirigente EBC — aplicada sem nunca piorar a faixa nem trocar um candidato descansado por alguém colado em semana recente); alternância FSM e par recente (regras B e C abaixo).
-- GATES absolutos: elegibilidade estrutural, disponibilidade, uma parte por semana (exceto Oração Final), Memória de Recusa (quem recusou ou foi substituído numa semana não recebe nenhuma parte dessa semana).
+- Oração Final e designações mecânicas (Áudio/Vídeo, Indicadores, Microfones, Palco) NUNCA entram como carga RVM nem distorcem cooldown/faixa de rotação.
+- GATES relaxáveis (nunca deixam parte vazia; relaxam em cascata se o pool esvaziar): apoio mecânico na mesma reunião escalonado por absorção/continuidade (Cabine Áudio/Vídeo/Zoom nível 4 > Segurança nível 3 > Indicador Auditório nível 2 > Microfones/Palco nível 1 — relaxa primeiro nível 1, depois 2, 3 e só em último caso 4, sem nunca piorar faixa nem trocar candidato descansado na RVM por alguém recente); não repetir a MESMA parte em ±${ROTATION_CONFIG.HEAVY_ROLE_RADIUS} sem; Alta Visibilidade cruzada de ancião (não colar Presidente ↔ Dirigente EBC em ±${ROTATION_CONFIG.HIGH_VISIBILITY_ELDER_RADIUS_WEEKS} sem); rotação intra-seção (Tesouros: Discurso↔Joias; Vida Cristã: Parte VC↔Dirigente EBC — aplicada sem nunca piorar a faixa nem trocar um candidato descansado por alguém colado em semana recente); alternância FSM e par recente (regras B e C abaixo).
+- GATES absolutos: elegibilidade estrutural, disponibilidade, uma parte por semana (identificada por ID + nomes conhecidos/aliases, evitando duplicidade mesmo após renomeação cadastral; exceto Oração Final), Memória de Recusa (quem recusou ou foi substituído numa semana não recebe nenhuma parte dessa semana).
 - HISTÓRICO: toda parte com publicador em status vivo (PROPOSTA/DESIGNADA/CONCLUIDA) conta como participação; CANCELADA e REJEITADA NÃO contam, mesmo com nome na linha.
 
 BLOQUEIOS AUTOMÁTICOS:

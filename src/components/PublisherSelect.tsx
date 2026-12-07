@@ -37,7 +37,9 @@ import { partsToHistoryRecords } from '../services/historyAdapter';
 import { loadRefusedNamesForWeek } from '../services/refusalMemoryService';
 import { splitDropdownCandidates } from './publisherSelectHelper';
 import { formatWeekFromDate, toLocalISODate } from '../utils/dateUtils';
-import { loadAvSchedule, findAvAssignmentForPublisher, type AvAssignment } from '../services/avScheduleService';
+import { loadAvSchedule, findAvAssignmentForPublisher, getMechanicalAbsorptionDescription, getMechanicalAbsorptionLevel, type AvAssignment } from '../services/avScheduleService';
+import { buildWeekHorizon, formatCompactHorizonBlocks } from '../services/weekHorizonService';
+import { WeekHorizonStrip } from './WeekHorizonStrip';
 
 const getModalidade = (part: WorkbookPart): string => {
     if (part.modalidade) return part.modalidade;
@@ -62,7 +64,7 @@ export const PublisherSelect = ({ part, publishers, value, displayName, onChange
         return () => { active = false; };
     }, [part.weekId]);
 
-    // Escala de Áudio/Vídeo e Indicadores do Hourglass (Fase 2)
+    // Escala canônica de apoio mecânico (Áudio/Vídeo, Indicadores e Microfones)
     const [avAssignments, setAvAssignments] = useState<AvAssignment[]>([]);
     useEffect(() => {
         let active = true;
@@ -88,8 +90,9 @@ export const PublisherSelect = ({ part, publishers, value, displayName, onChange
             applyEngineRules: !ignoreEngineRules,
             excludeAssignedInSameWeek: true,
             excludedPublisherNames: refusedThisWeek,
+            mechanicalAssignments: avAssignments,
         }).allCandidates;
-    }, [part, publishers, weekPartsSnapshot, historyRecords, ignoreEngineRules, refusedThisWeek]);
+    }, [part, publishers, weekPartsSnapshot, historyRecords, ignoreEngineRules, refusedThisWeek, avAssignments]);
 
     const { visibleOptions, refusedOverrideOptions, selectedIneligibleOption } = useMemo(
         () => splitDropdownCandidates(sortedOptions, part, weekPartsSnapshot, value),
@@ -528,21 +531,30 @@ export const PublisherSelect = ({ part, publishers, value, displayName, onChange
                     </div>
                 )}
 
-                {/* Alerta de Apoio HG (Áudio/Vídeo/Indicador) — informativo, não bloqueia manual */}
-                {selectedAv && (
-                    <div style={{
-                        marginTop: '8px',
-                        paddingTop: '8px',
-                        borderTop: '1px solid rgba(255,255,255,0.1)'
-                    }}>
-                        <div style={{ color: '#f59e0b', fontWeight: 'bold', marginBottom: '4px' }}>
-                            🎧 Apoio no Hourglass (Mesma Reunião)
+                {/* Alerta de Apoio Mecânico (Áudio/Vídeo/Indicador/Microfone) — informativo, baixo peso no motor */}
+                {selectedAv && (() => {
+                    const level = selectedAv.absorptionLevel ?? getMechanicalAbsorptionLevel(selectedAv.type, selectedAv.label);
+                    return (
+                        <div style={{
+                            marginTop: '8px',
+                            paddingTop: '8px',
+                            borderTop: '1px solid rgba(255,255,255,0.1)'
+                        }}>
+                            <div style={{ color: '#f59e0b', fontWeight: 'bold', marginBottom: '4px' }}>
+                                🎧 Apoio Mecânico na Mesma Reunião (nível {level}/4)
+                            </div>
+                            <div style={{ fontSize: '0.85em', color: '#fef3c7' }}>
+                                Escalado como <strong>{selectedAv.label}</strong> — {getMechanicalAbsorptionDescription(level)}.
+                            </div>
                         </div>
-                        <div style={{ fontSize: '0.85em', color: '#fef3c7' }}>
-                            Escalado como <strong>{selectedAv.label}</strong> nesta mesma data ({part.weekId}).
-                        </div>
-                    </div>
-                )}
+                    );
+                })()}
+
+                {/* Régua visual de ±3 semanas em blocos coloridos de alto contraste (mobile-friendly) */}
+                <WeekHorizonStrip
+                    cells={buildWeekHorizon(part, foundPublisher, historyRecords, avAssignments, weekPartsSnapshot)}
+                    tone="dark"
+                />
             </div>
         );
     };
@@ -615,17 +627,20 @@ export const PublisherSelect = ({ part, publishers, value, displayName, onChange
                         ⚠️ {selectedIneligibleOption.publisher.name} ({selectedIneligibleOption.reason || 'não elegível no contexto'})
                     </option>
                 )}
-                {visibleOptions.map(({ publisher: p, cooldownInfo, samePartBlocked, highVisibilityBlocked, highVisibilityConflictPart, highVisibilityConflictDate, sectionBlocked, engineGateReason }) => {
+                {visibleOptions.map(({ publisher: p, cooldownInfo, samePartBlocked, highVisibilityBlocked, highVisibilityConflictPart, highVisibilityConflictDate, sectionBlocked, engineGateReason, mechanicalAssignment, mechanicalConflictLevel }) => {
                     // Marcadores de gate relaxável: o motor pularia enquanto houver alternativa; manual continua livre.
                     const gateIcon = samePartBlocked ? '🔁 ' : highVisibilityBlocked ? '⭐ ' : sectionBlocked ? '🧩 ' : engineGateReason ? '↔️ ' : '';
-                    const candAv = findAvAssignmentForPublisher(avAssignments, p.id, p.name, part.weekId, part.date);
-                    const avIcon = candAv ? '🎧 ' : '';
+                    const candAv = mechanicalAssignment || findAvAssignmentForPublisher(avAssignments, p.id, p.name, part.weekId, part.date);
+                    const avLevel = candAv ? (mechanicalConflictLevel || candAv.absorptionLevel || getMechanicalAbsorptionLevel(candAv.type, candAv.label)) : 0;
+                    const avIcon = candAv ? (avLevel >= 3 ? '🎧 ' : '🎤 ') : '';
                     const icon = `${gateIcon}${avIcon}${cooldownInfo?.isInCooldown ? '⏳ ' : ''}`;
-                    const avTitle = candAv ? `🎧 Escalado em Áudio/Vídeo nesta reunião: ${candAv.label} (Hourglass)` : '';
+                    const avTitle = candAv ? `🎧 Apoio nesta reunião (nível ${avLevel}/4): ${candAv.label} — ${getMechanicalAbsorptionDescription(avLevel)}` : '';
                     const gateTitle = samePartBlocked ? '🔁 Fez esta mesma parte em ±4 sem. — motor evita repetir'
                         : highVisibilityBlocked ? `⭐ Alta visibilidade: ${highVisibilityConflictPart || 'Presidente/EBC'} em ${highVisibilityConflictDate || 'semana próxima'} — motor evita colar Presidência e Dirigente EBC`
                         : sectionBlocked ? '🧩 Deve outras partes da seção — motor prefere rodar'
                         : engineGateReason ? `↔️ ${engineGateReason}` : '';
+                    const horizonCells = buildWeekHorizon(part, p, historyRecords, avAssignments, weekPartsSnapshot);
+                    const horizonBlocks = formatCompactHorizonBlocks(horizonCells);
 
                     return (
                         <option
@@ -642,7 +657,7 @@ export const PublisherSelect = ({ part, publishers, value, displayName, onChange
                                     : `⏳ Designações Futuras: Designado para ${cooldownInfo.lastPartType} na ${cooldownInfo.weekDisplay || formatWeekFromDate(cooldownInfo.lastDate || '')} `)
                                 : (gateTitle || avTitle ? '' : '✅ Elegível')].filter(Boolean).join(' · ')}
                         >
-                            {icon}{p.name}
+                            {icon}{p.name}{horizonBlocks ? `  ${horizonBlocks}` : ''}
                         </option>
                     );
                 })}

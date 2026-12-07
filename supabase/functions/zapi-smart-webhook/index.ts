@@ -86,6 +86,111 @@ function formatPartDateStr(dateStr?: string): string {
   return dateStr;
 }
 
+const DIAS_PT_WEBHOOK = [
+  "domingo",
+  "segunda-feira",
+  "terça-feira",
+  "quarta-feira",
+  "quinta-feira",
+  "sexta-feira",
+  "sábado",
+];
+
+let cachedMeetingSettings: {
+  ts: number;
+  overrides: Record<string, number>;
+  schedule: { current?: { midweekDow?: number }; rotations?: Array<{ effectiveFrom: string; midweekDow: number }> } | null;
+} | null = null;
+
+async function resolveEffectiveMeetingDateLabel(weekId?: string | null, fallbackDate?: string | null): Promise<string> {
+  const baseKey = String(weekId || fallbackDate || "").trim();
+  const m = baseKey.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return formatPartDateStr(fallbackDate || weekId || "");
+
+  try {
+    if (!cachedMeetingSettings || Date.now() - cachedMeetingSettings.ts > 60_000) {
+      const { data: rows } = await supabase
+        .from("app_settings")
+        .select("key, value")
+        .in("key", ["s89_meeting_day_by_week", "congregation_meeting_schedule"]);
+      const ov = (rows || []).find((r: any) => r.key === "s89_meeting_day_by_week")?.value || {};
+      const sc = (rows || []).find((r: any) => r.key === "congregation_meeting_schedule")?.value || null;
+      cachedMeetingSettings = { ts: Date.now(), overrides: ov, schedule: sc };
+    }
+
+    const baseUtc = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+    let dow: number | undefined = cachedMeetingSettings.overrides?.[baseKey];
+
+    if (typeof dow !== "number" && cachedMeetingSettings.schedule) {
+      const rots = Array.isArray(cachedMeetingSettings.schedule.rotations)
+        ? [...cachedMeetingSettings.schedule.rotations]
+        : [];
+      rots.sort((a, b) => String(b.effectiveFrom || "").localeCompare(String(a.effectiveFrom || "")));
+      for (const rot of rots) {
+        if (!rot?.effectiveFrom || typeof rot.midweekDow !== "number") continue;
+        const cand = new Date(baseUtc.getTime());
+        cand.setUTCDate(cand.getUTCDate() + ((rot.midweekDow - cand.getUTCDay() + 7) % 7));
+        if (cand.toISOString().slice(0, 10) >= rot.effectiveFrom) {
+          dow = rot.midweekDow;
+          break;
+        }
+      }
+      if (typeof dow !== "number" && typeof cachedMeetingSettings.schedule.current?.midweekDow === "number") {
+        dow = cachedMeetingSettings.schedule.current.midweekDow;
+      }
+    }
+
+    const effectiveDow = typeof dow === "number" && dow >= 0 && dow <= 6 ? dow : 4;
+    const meetingUtc = new Date(baseUtc.getTime());
+    meetingUtc.setUTCDate(meetingUtc.getUTCDate() + ((effectiveDow - meetingUtc.getUTCDay() + 7) % 7));
+    const dd = String(meetingUtc.getUTCDate()).padStart(2, "0");
+    const mm = String(meetingUtc.getUTCMonth() + 1).padStart(2, "0");
+    const yyyy = String(meetingUtc.getUTCFullYear());
+    const dayName = DIAS_PT_WEBHOOK[meetingUtc.getUTCDay()] || "quinta-feira";
+    return `${dayName}, ${dd}/${mm}/${yyyy}`;
+  } catch {
+    return formatPartDateStr(fallbackDate || weekId || "");
+  }
+}
+
+function formatBrtShortTimestamp(iso?: string | null): string {
+  if (!iso) return "";
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    return new Intl.DateTimeFormat("pt-BR", {
+      timeZone: "America/Sao_Paulo",
+      day: "2-digit",
+      month: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(d).replace(",", " às");
+  } catch {
+    return "";
+  }
+}
+
+function isAuthorizedForExcludedPublisherDecision(pubData: any): boolean {
+  if (!pubData) return false;
+  const funcao = String(pubData.funcao || "").toLowerCase();
+  const role = String(pubData.role || "").toLowerCase();
+  const roles = new Set<string>(Array.isArray(pubData.canonicalProfile?.congregationRoles) ? pubData.canonicalProfile.congregationRoles : []);
+  return (
+    role === "admin" ||
+    funcao.includes("superintendente da reunião vida e ministério") ||
+    funcao.includes("coordenador do corpo") ||
+    funcao.includes("secretário") ||
+    funcao.includes("secretario") ||
+    funcao.includes("superintendente de serviço") ||
+    funcao.includes("superintendente de servico") ||
+    roles.has("cca") ||
+    roles.has("secretary") ||
+    roles.has("service_overseer") ||
+    roles.has("rvm_overseer") ||
+    roles.has("rvm_assistant")
+  );
+}
+
 /** 
  * PROTOCOLO B: Verificação JEV AI via OpenRouter 
  * Evita Ejeto Incorreto de Repasses (Proxies) e Datas Incompatíveis.
@@ -416,6 +521,7 @@ async function processWebhookPayload(body: any) {
             name: p.data?.name || "Irmão(ã)",
             gender: p.data?.gender || "brother",
             phone: pPhone,
+            data: p.data || {},
           });
         }
       }
@@ -485,7 +591,13 @@ async function processWebhookPayload(body: any) {
     if (buttonId) {
       matchedBy = listRowId ? "LIST_OPTION" : "BUTTON";
       const bIdUpper = String(buttonId).toUpperCase().trim();
-      if (bIdUpper.includes("CONFIRM") || bIdUpper === "SIM") {
+      if (bIdUpper.startsWith("TROCAR_EXCLUIDO_SIM:")) {
+        detectedIntent = "APROVAR_TROCA_EXCLUIDO";
+        targetPartId = buttonId.split(":")[1]?.trim() || null;
+      } else if (bIdUpper.startsWith("TROCAR_EXCLUIDO_NAO:")) {
+        detectedIntent = "MANTER_TROCA_MANUAL";
+        targetPartId = buttonId.split(":")[1]?.trim() || null;
+      } else if (bIdUpper.includes("CONFIRM") || bIdUpper === "SIM") {
         detectedIntent = "CONFIRMAR";
         if (buttonId.includes(":")) targetPartId = buttonId.split(":")[1].trim();
       } else if (bIdUpper.includes("RECUS") || bIdUpper.includes("NAO") || bIdUpper.includes("NÃO") || bIdUpper.includes("CANCEL")) {
@@ -843,10 +955,113 @@ async function processWebhookPayload(body: any) {
     const greeting = getGreeting();
     const honorific = getHonorific(publisherData?.gender || targetPart?.gender || "brother");
 
+    // CENÁRIO 0: DECISÃO DA LIDERANÇA (CS + SRVM + Admin) PARA PUBLICADOR EXCLUÍDO
+    if (detectedIntent === "APROVAR_TROCA_EXCLUIDO" || detectedIntent === "MANTER_TROCA_MANUAL") {
+      const tipoParte = targetPart?.part_title || targetPart?.tipo_parte || "sua designação";
+      const meetingLabel = targetPart
+        ? await resolveEffectiveMeetingDateLabel(targetPart.week_id, targetPart.date)
+        : "";
+      const partDateStr = meetingLabel ? ` da reunião de *${meetingLabel}*` : "";
+
+      if (!targetPart) {
+        actionTaken = "IGNORED_PART_NOT_FOUND";
+      } else if (!isAuthorizedForExcludedPublisherDecision(publisherData?.data)) {
+        // Verifica também se o telefone pertence a um admin configurado em app_settings
+        let isConfiguredAdmin = false;
+        try {
+          const { data: admCfg } = await supabase.from("app_settings").select("value").eq("key", "zapi_admin_phones").maybeSingle();
+          const admList: string[] = Array.isArray(admCfg?.value) ? admCfg.value : [];
+          isConfiguredAdmin = admList.some((ap: string) => phoneMatches(senderPhone, String(ap || "")));
+        } catch {
+          isConfiguredAdmin = false;
+        }
+        if (!isConfiguredAdmin) {
+          actionTaken = "IGNORED_UNAUTHORIZED_LEADER";
+          outboundReply = `⚠️ ${greeting}, ${honorific} *${pubName}*. Apenas os irmãos responsáveis (Comissão de Serviço, SRVM ou Admin) podem confirmar essa decisão.`;
+          await dispatchTextMessage(replyPhone, outboundReply);
+        } else {
+          // Libera fluxo abaixo para admin configurado
+          if (detectedIntent === "APROVAR_TROCA_EXCLUIDO") {
+            const approvalReason = `Substituição autorizada por ${pubName} após exclusão do cadastro`;
+            await supabase
+              .from("workbook_parts")
+              .update({
+                reassignment_reason: approvalReason,
+                needs_reassignment: true,
+                had_refusal: true,
+                status_changed_at: new Date().toISOString(),
+              })
+              .eq("id", targetPart.id);
+            actionTaken = "EXCLUDED_SWAP_APPROVED";
+            outboundReply = `✅ *Substituição autorizada!*\n\n${greeting}, ${honorific} *${pubName}*! Confirmamos sua autorização para substituir *${tipoParte}*${partDateStr}.\n\nO sistema vai selecionar o próximo irmão disponível e enviar o convite em seguida. 🙏`;
+            await dispatchTextMessage(replyPhone, outboundReply);
+            try {
+              await dispatchGitHubAction(targetPart, targetPart.resolved_publisher_name || "Publicador excluído", approvalReason);
+            } catch (ghErr: any) {
+              console.error("[zapi-smart-webhook] Erro ao disparar substituição autorizada (admin):", ghErr);
+            }
+          } else {
+            const manualReason = `Decisão manual escolhida por ${pubName} após exclusão do cadastro`;
+            await supabase
+              .from("workbook_parts")
+              .update({ reassignment_reason: manualReason, needs_reassignment: true })
+              .eq("id", targetPart.id);
+            actionTaken = "EXCLUDED_SWAP_HELD_MANUAL";
+            outboundReply = `👍 *Decisão registrada!*\n\n${greeting}, ${honorific} *${pubName}*! A parte *${tipoParte}*${partDateStr} permanece reservada para escolha manual no painel. 🙏`;
+            await dispatchTextMessage(replyPhone, outboundReply);
+          }
+        }
+      } else if (!targetPart.needs_reassignment) {
+        actionTaken = "ALREADY_RESOLVED";
+        outboundReply = `ℹ️ ${greeting}, ${honorific} *${pubName}*. A parte *${tipoParte}*${partDateStr} já foi atualizada anteriormente.`;
+        await dispatchTextMessage(replyPhone, outboundReply);
+      } else if (detectedIntent === "APROVAR_TROCA_EXCLUIDO") {
+        const approvalReason = `Substituição autorizada por ${pubName} após exclusão do cadastro`;
+        await supabase
+          .from("workbook_parts")
+          .update({
+            reassignment_reason: approvalReason,
+            needs_reassignment: true,
+            had_refusal: true,
+            status_changed_at: new Date().toISOString(),
+          })
+          .eq("id", targetPart.id);
+
+        actionTaken = "EXCLUDED_SWAP_APPROVED";
+        outboundReply = `✅ *Substituição autorizada!*\n\n${greeting}, ${honorific} *${pubName}*! Confirmamos sua autorização para substituir *${tipoParte}*${partDateStr}.\n\nO sistema vai selecionar o próximo irmão disponível e enviar o convite em seguida. 🙏`;
+        await dispatchTextMessage(replyPhone, outboundReply);
+
+        try {
+          await dispatchGitHubAction(targetPart, targetPart.resolved_publisher_name || "Publicador excluído", approvalReason);
+        } catch (ghErr: any) {
+          console.error("[zapi-smart-webhook] Erro ao disparar substituição autorizada de publicador excluído:", ghErr);
+        }
+      } else {
+        const manualReason = `Decisão manual escolhida por ${pubName} após exclusão do cadastro`;
+        await supabase
+          .from("workbook_parts")
+          .update({
+            reassignment_reason: manualReason,
+            needs_reassignment: true,
+          })
+          .eq("id", targetPart.id);
+
+        actionTaken = "EXCLUDED_SWAP_HELD_MANUAL";
+        outboundReply = `👍 *Decisão registrada!*\n\n${greeting}, ${honorific} *${pubName}*! A parte *${tipoParte}*${partDateStr} permanece reservada para escolha manual no painel. 🙏`;
+        await dispatchTextMessage(replyPhone, outboundReply);
+      }
+    }
+
     // CENÁRIO 1: CONFIRMAÇÃO
-    if (detectedIntent === "CONFIRMAR") {
+    else if (detectedIntent === "CONFIRMAR") {
       const tipoParte = targetPart?.tipo_parte || targetPart?.part_title || "sua designação";
-      const partDateStr = targetPart?.date ? ` da reunião de *${formatPartDateStr(targetPart.date)}*` : "";
+      const effectiveMeetingLabel = targetPart
+        ? await resolveEffectiveMeetingDateLabel(targetPart.week_id, targetPart.date)
+        : "";
+      const partDateStr = effectiveMeetingLabel ? ` da reunião de *${effectiveMeetingLabel}*` : "";
+      const payloadMeta = (payload as any)?.metadata || {};
+      const isExternalSync = payloadMeta.source === "hg-sync-inbound" || payloadMeta.source === "external_sync";
+      const actorName = payloadMeta.actor_name ? String(payloadMeta.actor_name).trim() : "";
 
       if (!targetPart) {
         actionTaken = "IGNORED_NO_PRECEDING_DISPATCH";
@@ -901,25 +1116,27 @@ async function processWebhookPayload(body: any) {
             publisher_id: confirmedPublisherId,
             response: "confirmed",
             part_status_after: "DESIGNADA",
-            trust_level: "zapi",
+            trust_level: isExternalSync ? "external_sync" : "zapi",
             created_at: nowConfirmIso,
           });
 
         // Alimenta o sino confirmation_change_notifications (UI 1) de forma não-bloqueante
         try {
-          const isExternalSource = Boolean((payload as any)?.metadata?.source);
+          const actorSuffix = isExternalSync && actorName && actorName !== pubName
+            ? ` (registrado por ${actorName})`
+            : "";
           await supabase.from("confirmation_change_notifications").insert({
             part_id: String(targetPart.id),
             publisher_id: confirmedPublisherId,
             publisher_name: pubName,
             severity: "info",
-            summary: `${pubName} CONFIRMOU a parte "${tipoParte}"${partDateStr.replace(/\*/g, "")}.`,
+            summary: `${pubName} CONFIRMOU a parte "${tipoParte}"${partDateStr.replace(/\*/g, "")}${actorSuffix}.`,
             response: "confirmed",
             reason: null,
             affected_part_ids: [],
             affected_part_count: 0,
-            source: isExternalSource ? "external_sync" : "whatsapp_webhook",
-            author_label: pubName,
+            source: isExternalSync ? "external_sync" : "whatsapp_webhook",
+            author_label: actorName || pubName,
             author_email: null,
           });
         } catch (bellErr) {
@@ -941,7 +1158,15 @@ async function processWebhookPayload(body: any) {
     // CENÁRIO 2: RECUSA
     else if (detectedIntent === "RECUSAR") {
       const tipoParte = targetPart?.tipo_parte || targetPart?.part_title || "sua designação";
-      const partDateStr = targetPart?.date ? ` da reunião de *${formatPartDateStr(targetPart.date)}*` : "";
+      const effectiveMeetingLabel = targetPart
+        ? await resolveEffectiveMeetingDateLabel(targetPart.week_id, targetPart.date)
+        : "";
+      const partDateStr = effectiveMeetingLabel ? ` da reunião de *${effectiveMeetingLabel}*` : "";
+      const payloadMeta = (payload as any)?.metadata || {};
+      const isExternalSync = payloadMeta.source === "hg-sync-inbound" || payloadMeta.source === "external_sync";
+      const actorName = payloadMeta.actor_name ? String(payloadMeta.actor_name).trim() : "";
+      const actorAtFormatted = formatBrtShortTimestamp(payloadMeta.actor_at);
+      const actorIsSelf = payloadMeta.actor_is_self === true;
 
       if (!targetPart) {
         actionTaken = "IGNORED_NO_PRECEDING_DISPATCH";
@@ -966,10 +1191,60 @@ async function processWebhookPayload(body: any) {
         console.log(`[zapi-smart-webhook] Recusa cancelada: Designado atual (${targetPart.resolved_publisher_name || "vazio"}) não corresponde ao solicitante (${pubName}).`);
         await dispatchTextMessage(replyPhone, outboundReply);
       } else {
-        const metaReason = (payload as any)?.metadata?.reason ? String((payload as any).metadata.reason).trim() : "";
+        const metaReason = payloadMeta.reason ? String(payloadMeta.reason).trim() : "";
         const customTextReason = inboundText && !["Não Poderei", "❌ Não Poderei"].includes(inboundText.trim()) ? inboundText.trim() : "";
         const reason = reasonExtracted || metaReason || customTextReason || "Impossibilidade informada.";
 
+        // REGRA DE AUTORIA (decisão Eliezer):
+        // Se a parte JÁ estava confirmada (DESIGNADA) e a recusa veio do aplicativo externo
+        // sem confirmação de que foi o PRÓPRIO designado (ex.: alteração por terceiro ou autor indefinido),
+        // SEGURA a troca automática e alerta a liderança (SRVM, Ajudantes e Admin) com a autoria.
+        const isThirdPartyExternalRefusalOnConfirmed =
+          isExternalSync &&
+          targetPart.status === "DESIGNADA" &&
+          !actorIsSelf;
+
+        if (isThirdPartyExternalRefusalOnConfirmed) {
+          const authorDesc = actorName
+            ? `${actorName}${actorAtFormatted ? ` (${actorAtFormatted})` : ""}`
+            : "autor não identificado no aplicativo externo";
+          const holdReason = `Recusa registrada por ${authorDesc} sobre parte já confirmada — aguardando confirmação da liderança`;
+
+          await supabase
+            .from("workbook_parts")
+            .update({
+              needs_reassignment: true,
+              reassignment_reason: holdReason,
+              reassignment_marked_at: new Date().toISOString(),
+            })
+            .eq("id", targetPart.id);
+
+          try {
+            await supabase.from("confirmation_change_notifications").insert({
+              part_id: String(targetPart.id),
+              publisher_id: String(targetPart.resolved_publisher_id || publisherData?.id || "0"),
+              publisher_name: pubName,
+              severity: "critical",
+              summary: `Recusa externa sobre parte já confirmada de ${pubName} ("${tipoParte}"${partDateStr.replace(/\*/g, "")}) — alteração feita por ${authorDesc}. Troca automática retida para decisão humana.`,
+              response: "refused",
+              reason: holdReason,
+              affected_part_ids: [targetPart.id],
+              affected_part_count: 1,
+              source: "external_sync",
+              author_label: actorName || "Aplicativo externo",
+              author_email: null,
+            });
+          } catch (bellErr) {
+            console.warn("[zapi-smart-webhook] Falha não-bloqueante ao registrar sino de recusa por terceiro:", bellErr);
+          }
+
+          actionTaken = "HELD_THIRD_PARTY_EXTERNAL_REFUSAL";
+          await dispatchAlertToLeadership(
+            targetPart,
+            pubName,
+            `Alteração registrada no aplicativo externo por *${authorDesc}* em uma parte que já estava confirmada. A troca automática foi retida para confirmação manual.`
+          );
+        } else {
         // Ler a chave zapi_automation_active da app_settings (mesma da UI)
         const { data: settingsData } = await supabase
           .from("app_settings")
@@ -999,7 +1274,7 @@ async function processWebhookPayload(body: any) {
             response: "refused",
             response_reason: reason,
             part_status_after: "REJEITADA",
-            trust_level: "zapi",
+            trust_level: isExternalSync ? "external_sync" : "zapi",
             created_at: new Date().toISOString(),
           });
 
@@ -1013,19 +1288,21 @@ async function processWebhookPayload(body: any) {
 
         // Alimenta o sino confirmation_change_notifications (UI 1) de forma não-bloqueante
         try {
-          const isExternalSource = Boolean((payload as any)?.metadata?.source);
+          const actorNote = isExternalSync && actorName
+            ? ` (alteração feita por ${actorName}${actorAtFormatted ? ` em ${actorAtFormatted}` : ""})`
+            : "";
           await supabase.from("confirmation_change_notifications").insert({
             part_id: String(targetPart.id),
             publisher_id: refusedPublisherId,
             publisher_name: pubName,
             severity: "critical",
-            summary: `${pubName} RECUSOU "${tipoParte}"${partDateStr.replace(/\*/g, "")} — motivo: ${reason}`,
+            summary: `${pubName} RECUSOU "${tipoParte}"${partDateStr.replace(/\*/g, "")}${actorNote} — motivo: ${reason}`,
             response: "refused",
             reason: reason,
             affected_part_ids: [targetPart.id],
             affected_part_count: 1,
-            source: isExternalSource ? "external_sync" : "whatsapp_webhook",
-            author_label: pubName,
+            source: isExternalSync ? "external_sync" : "whatsapp_webhook",
+            author_label: actorName || pubName,
             author_email: null,
           });
         } catch (bellErr) {
@@ -1037,7 +1314,7 @@ async function processWebhookPayload(body: any) {
         if (isAutoReassignON) {
           console.log(`[zapi-smart-webhook] AUTOMAÇÃO ON: Disparando GitHub Action (repository_dispatch) para a parte ${targetPart.id}`);
           outboundReply = `Muito obrigado por nos avisar com antecedência, ${honorific} *${pubName}*! Registramos que você não poderá realizar a parte de *${tipoParte}*${partDateStr}. Os irmãos responsáveis pela reunião já foram informados para providenciar um substituto. Que Jeová continue abençoando seu serviço! 🙏`;
-          if ((payload as any)?.metadata?.suppressReply !== true) {
+          if (payloadMeta.suppressReply !== true) {
             await dispatchTextMessage(replyPhone, outboundReply);
           }
 
@@ -1047,10 +1324,10 @@ async function processWebhookPayload(body: any) {
           } catch (ghErr: any) {
             console.error('[zapi-smart-webhook] Erro não tratado ao disparar GitHub Action:', ghErr);
             
-            // Injeta o alerta de infraestrutura no Log Canônico da Liderança
+            // Log técnico de falha de infraestrutura (nunca exposto no WhatsApp)
             await supabase.from("zapi_dispatch_log").insert({
               dispatch_type: "SYSTEM_ERROR",
-              phone: "Sistema",
+              recipient_phone: "Sistema",
               status: "FAILED",
               message_id: ghErr.message || "Erro desconhecido",
               part_id: targetPart.id
@@ -1068,6 +1345,7 @@ async function processWebhookPayload(body: any) {
             await dispatchTextMessage(replyPhone, outboundReply);
             await dispatchAlertToLeadership(targetPart, pubName, reason);
           }
+        }
         }
       }
     }
@@ -1240,7 +1518,7 @@ async function dispatchAlertToLeadership(part: any, publisherName: string, reaso
     }
 
     const tipoParte = part?.tipo_parte || part?.part_title || "Designação";
-    const dataPart = formatPartDateStr(part?.date) || part?.week_id || "Próxima reunião";
+    const dataPart = (await resolveEffectiveMeetingDateLabel(part?.week_id, part?.date)) || "Próxima reunião";
 
     const alertMessage =
       `🚨 *Aviso de Recusa de Designação — Reunião Vida e Ministério*\n\n` +
@@ -1293,7 +1571,7 @@ async function dispatchSwapAlertToLeadership(part: any, publisherName: string, s
     }
 
     const tipoParte = part?.tipo_parte || part?.part_title || "Designação";
-    const dataPart = formatPartDateStr(part?.date) || part?.week_id || "Próxima reunião";
+    const dataPart = (await resolveEffectiveMeetingDateLabel(part?.week_id, part?.date)) || "Próxima reunião";
 
     const alertMessage =
       `🔄 *Pedido de Troca de Designação — Reunião Vida e Ministério*\n\n` +
@@ -1367,11 +1645,11 @@ async function dispatchGitHubAction(targetPart: any, pubName: string, reason: st
     const githubRepo = Deno.env.get("GITHUB_REPO") || "EliezerRosa/RVM-Designacoes-Antigravity";
 
     if (!githubToken) {
-      console.error("[zapi-smart-webhook] Erro: GITHUB_DISPATCH_TOKEN ou GITHUB_REPO ausente. Acionando fallback para liderança.");
+      console.error("[zapi-smart-webhook] Erro técnico: GITHUB_DISPATCH_TOKEN ou GITHUB_REPO ausente. Acionando fallback para liderança.");
       await dispatchAlertToLeadership(
         targetPart, 
         pubName, 
-        `${reason} (Aviso do Sistema: Automação em background indisponível - GITHUB_DISPATCH_TOKEN/REPO não configurados. Ação manual necessária.)`
+        `${reason} — Não foi possível concluir a substituição automática neste momento; por favor, escolha um substituto manualmente no painel.`
       );
       return false;
     }

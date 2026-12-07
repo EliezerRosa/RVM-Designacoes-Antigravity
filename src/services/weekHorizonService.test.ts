@@ -1,0 +1,137 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { Publisher, WorkbookPart, HistoryRecord } from '../types';
+import { HistoryStatus } from '../types';
+import { buildWeekHorizon, formatCompactHorizonBlocks } from './weekHorizonService';
+import type { AvAssignment } from './avScheduleService';
+
+const pub: Publisher = {
+    id: 'pub-20',
+    name: 'Emerson Souza',
+    gender: 'brother',
+    condition: 'Ancião',
+    funcao: null,
+    phone: '',
+    isBaptized: true,
+    isServing: true,
+    ageGroup: 'Adulto',
+    parentIds: [],
+    isHelperOnly: false,
+    canPairWithNonParent: true,
+    privileges: {
+        canGiveTalks: true,
+        canGiveStudentTalks: false,
+        canConductCBS: true,
+        canReadCBS: true,
+        canPray: true,
+        canPreside: true,
+    },
+    privilegesBySection: {
+        canParticipateInTreasures: true,
+        canParticipateInMinistry: true,
+        canParticipateInLife: true,
+    },
+    availability: { mode: 'always', exceptionDates: [], availableDates: [] },
+    aliases: ['Emerson'],
+};
+
+const targetPart: WorkbookPart = {
+    id: 'part-target',
+    weekId: '2026-12-21',
+    weekDisplay: '21-27 Dez',
+    date: '2026-12-21',
+    section: 'Nossa Vida Cristã',
+    tipoParte: 'Parte Vida Cristã',
+    modalidade: 'Discurso de Ensino',
+    tituloParte: '7. Pense nas consequências',
+    descricaoParte: '',
+    detalhesParte: '',
+    seq: 19,
+    funcao: 'Titular',
+    duracao: '15 min',
+    horaInicio: '20:19',
+    horaFim: '20:34',
+    rawPublisherName: '',
+    status: 'PENDENTE',
+    createdAt: '2026-11-01T00:00:00Z',
+};
+
+test('weekHorizonService - distingue livre, apoio mecânico (nível), outra RVM e mesma parte em ±3 semanas', () => {
+    const history: HistoryRecord[] = [
+        {
+            id: 'h-1',
+            weekId: '2026-12-07',
+            weekDisplay: '07-13 Dez',
+            date: '2026-12-07',
+            section: 'Tesouros',
+            tipoParte: 'Discurso Tesouros',
+            modalidade: 'Discurso de Ensino',
+            tituloParte: '1. Tema',
+            descricaoParte: '',
+            detalhesParte: '',
+            seq: 5,
+            funcao: 'Titular',
+            duracao: 10,
+            horaInicio: '',
+            horaFim: '',
+            rawPublisherName: 'Emerson',
+            resolvedPublisherName: 'Emerson',
+            resolvedPublisherId: 'pub-20',
+            status: HistoryStatus.APPROVED,
+            importSource: 'AUTO',
+            importBatchId: '',
+            createdAt: '',
+        },
+        {
+            id: 'h-2',
+            weekId: '2026-12-28',
+            weekDisplay: '28 Dez',
+            date: '2026-12-28',
+            section: 'Nossa Vida Cristã',
+            tipoParte: 'Parte Vida Cristã',
+            modalidade: 'Discurso de Ensino',
+            tituloParte: '7. Salve a si mesmo',
+            descricaoParte: '',
+            detalhesParte: '',
+            seq: 19,
+            funcao: 'Titular',
+            duracao: 15,
+            horaInicio: '',
+            horaFim: '',
+            rawPublisherName: 'Emerson Souza',
+            resolvedPublisherName: 'Emerson Souza',
+            resolvedPublisherId: 'pub-20',
+            status: HistoryStatus.APPROVED,
+            importSource: 'AUTO',
+            importBatchId: '',
+            createdAt: '',
+        },
+    ];
+
+    const av: AvAssignment[] = [
+        {
+            id: 'av-1',
+            publisher_id: 'pub-20',
+            date: '2026-12-21',
+            type: 'attendant',
+            label: 'Indicador Auditório',
+            slot: 0,
+            absorptionLevel: 2,
+        },
+    ];
+
+    const cells = buildWeekHorizon(targetPart, pub, history, av);
+    assert.equal(cells.length, 7);
+    assert.equal(cells[0].kind, 'free');       // 30/11 (-3)
+    assert.equal(cells[1].kind, 'rvm_other');  // 07/12 (-2) Discurso Tesouros
+    assert.equal(cells[2].kind, 'free');       // 14/12 (-1)
+    assert.equal(cells[3].kind, 'mechanical'); // 21/12 (0 alvo) Indicador
+    assert.equal(cells[3].isTargetWeek, true);
+    assert.equal(cells[3].badgeText, 'AP2');
+    assert.equal(cells[4].kind, 'same_part');  // 28/12 (+1) Parte Vida Cristã
+    assert.equal(cells[4].badgeText, 'MESMA');
+    assert.equal(cells[5].kind, 'free');       // 04/01 (+2)
+    assert.equal(cells[6].kind, 'free');       // 11/01 (+3)
+
+    assert.equal(formatCompactHorizonBlocks(cells), '🟩🟦🟩[🟨]🟥🟩🟩');
+});

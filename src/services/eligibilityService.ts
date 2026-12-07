@@ -25,7 +25,7 @@ type TipoParte = typeof EnumTipoParte[keyof typeof EnumTipoParte];
 type Funcao = typeof EnumFuncao[keyof typeof EnumFuncao];
 
 // Bump obrigatório a cada mudança de regra em eligibility/ranked/unifiedRotation/generation — vai para o audit_log de cada geração.
-export const ELIGIBILITY_RULES_VERSION = '2026-12-04.01'; // .01: Alta Visibilidade Ancião (Presidente ↔ Dirigente EBC), fila cíclica EBC, sectionGate não destrutivo e alerta SRVM/Ajds/Admin em relaxamento emergencial
+export const ELIGIBILITY_RULES_VERSION = '2026-12-07.01'; // .01: mesma-semana e Presidente por id+aliases (anti-duplicidade pós-renomeação), relaxamento escalonado por absorção (Oração Final e apoio mecânico) com baixo peso garantido para mecânicas
 
 export interface EligibilityContext {
     date?: string;           // Data da reunião (para verificar disponibilidade)

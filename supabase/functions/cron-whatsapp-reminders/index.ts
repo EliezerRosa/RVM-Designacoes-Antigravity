@@ -187,12 +187,46 @@ function formatMeetingDate(date: Date): string {
     return `${DIAS_PT[date.getDay()]}, ${date.getDate()} de ${MESES_PT[date.getMonth()]}`;
 }
 
-/** Calcula a data da reunião a partir do week_id e do dia configurado */
+interface MeetingScheduleRotationCfg {
+    effectiveFrom: string;
+    midweekDow: number;
+    midweekTime?: string;
+}
+interface MeetingScheduleCfg {
+    current?: { midweekDow?: number; midweekTime?: string };
+    rotations?: MeetingScheduleRotationCfg[];
+}
+let activeMeetingScheduleCfg: MeetingScheduleCfg | null = null;
+
+function resolveEffectiveMidweekDowForCron(weekId: string, meetingDays: Record<string, number>): number {
+    const override = meetingDays[weekId];
+    if (typeof override === 'number' && override >= 0 && override <= 6) return override;
+
+    const dp = weekId.split('-');
+    if (dp.length === 3 && activeMeetingScheduleCfg) {
+        const baseUtc = new Date(Date.UTC(parseInt(dp[0]), parseInt(dp[1]) - 1, parseInt(dp[2])));
+        const rotations = Array.isArray(activeMeetingScheduleCfg.rotations) ? [...activeMeetingScheduleCfg.rotations] : [];
+        rotations.sort((a, b) => String(b.effectiveFrom || '').localeCompare(String(a.effectiveFrom || '')));
+        for (const rot of rotations) {
+            if (!rot?.effectiveFrom || typeof rot.midweekDow !== 'number') continue;
+            const d = new Date(baseUtc.getTime());
+            d.setUTCDate(d.getUTCDate() + ((rot.midweekDow - d.getUTCDay() + 7) % 7));
+            if (d.toISOString().slice(0, 10) >= rot.effectiveFrom) {
+                return rot.midweekDow;
+            }
+        }
+        const curDow = activeMeetingScheduleCfg.current?.midweekDow;
+        if (typeof curDow === 'number' && curDow >= 0 && curDow <= 6) return curDow;
+    }
+    return 4; // fallback quinta-feira
+}
+
+/** Calcula a data da reunião a partir do week_id, exceções pontuais e rodízio anual */
 function calculateMeetingDate(weekId: string, meetingDays: Record<string, number>): Date | null {
     const dp = weekId.split('-');
     if (dp.length !== 3) return null;
     const baseDate = new Date(parseInt(dp[0]), parseInt(dp[1]) - 1, parseInt(dp[2]));
-    const dow = meetingDays[weekId] ?? 4; // fallback quinta-feira
+    const dow = resolveEffectiveMidweekDowForCron(weekId, meetingDays);
     const daysToMeeting = (dow - baseDate.getDay() + 7) % 7;
     const meetingDate = new Date(baseDate);
     meetingDate.setDate(meetingDate.getDate() + daysToMeeting);
@@ -1169,8 +1203,12 @@ serve(async (req: Request) => {
 
     // O ciclo de vida não depende do canal de mensagens. Mesmo com a Z-API
     // desligada, propostas e designações de reuniões passadas devem ser fechadas.
-    const { data: meetingDayData } = await supabase.from('app_settings').select('value').eq('key', 's89_meeting_day_by_week').maybeSingle();
-    const meetingDays: Record<string, number> = meetingDayData?.value || {};
+    const { data: meetingSettings } = await supabase
+        .from('app_settings')
+        .select('key, value')
+        .in('key', ['s89_meeting_day_by_week', 'congregation_meeting_schedule']);
+    const meetingDays: Record<string, number> = (meetingSettings || []).find((r: any) => r.key === 's89_meeting_day_by_week')?.value || {};
+    activeMeetingScheduleCfg = (meetingSettings || []).find((r: any) => r.key === 'congregation_meeting_schedule')?.value || null;
 
     const { data: tzData } = await supabase.from('app_settings').select('value').eq('key', 'congregation_timezone').maybeSingle();
     const timeZoneStr = tzData?.value || 'America/Sao_Paulo';

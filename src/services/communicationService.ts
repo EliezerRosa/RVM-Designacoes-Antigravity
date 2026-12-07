@@ -54,27 +54,15 @@ function getRealPartId(partId: string): string {
     return partId.replace(/-(titular|ajudante)$/, '');
 }
 
-const DEFAULT_MEETING_DAY_OF_WEEK = 4;
-const S89_MEETING_DAY_SETTING_KEY = 's89_meeting_day_by_week';
+import { resolveEffectiveMidweekDow } from './meetingScheduleService';
 
 function normalizeMeetingDayOfWeek(value?: number): number {
     if (typeof value === 'number' && value >= 0 && value <= 6) return value;
-    return DEFAULT_MEETING_DAY_OF_WEEK;
+    return 4;
 }
 
 async function resolveMeetingDayOfWeek(weekId?: string, providedValue?: number): Promise<number> {
-    if (typeof providedValue === 'number') {
-        return normalizeMeetingDayOfWeek(providedValue);
-    }
-
-    if (!weekId) return DEFAULT_MEETING_DAY_OF_WEEK;
-
-    try {
-        const map = await api.getSetting<Record<string, number>>(S89_MEETING_DAY_SETTING_KEY, {});
-        return normalizeMeetingDayOfWeek(map[weekId]);
-    } catch {
-        return DEFAULT_MEETING_DAY_OF_WEEK;
-    }
+    return resolveEffectiveMidweekDow(weekId, providedValue);
 }
 
 /**

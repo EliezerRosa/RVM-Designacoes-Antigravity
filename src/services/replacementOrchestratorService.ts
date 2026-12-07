@@ -4,6 +4,95 @@ import { zapiOrchestrator } from './zapiOrchestrator';
 import { communicationService } from './communicationService';
 import { supabase } from '../lib/supabase';
 import { loadLastRefusedNameForPart } from './refusalMemoryService';
+import { loadMeetingScheduleBundle, resolveMidweekMeetingInfo } from './meetingScheduleService';
+
+/**
+ * Converte motivos internos/legados em texto humano limpo (zero jargão de código/técnico no WhatsApp).
+ */
+export function sanitizeHumanReason(reason?: string | null): string {
+    const raw = String(reason || '').trim();
+    if (!raw) return '';
+    const lower = raw.toLowerCase();
+    if (lower.includes('soft-delete') || lower.includes('removido do') || lower.includes('excluído do cadastro') || lower.includes('excluido do cadastro')) {
+        return 'Publicador excluído ou inativado no cadastro';
+    }
+    if (lower === 'refused_via_portal') return 'Impossibilidade informada pelo link de confirmação';
+    if (lower === 'refused_via_external' || lower.startsWith('refused_via_')) return 'Impossibilidade informada pelo aplicativo externo';
+    return raw
+        .replace(/\(soft-delete[^)]*\)/gi, '')
+        .replace(/\b([a-z0-9-]+-sync|Auto-Healing|fallback|webhook)\b/gi, '')
+        .replace(/\bPROPOSTA\b/g, 'aguardando confirmação')
+        .replace(/\bDESIGNADA\b/g, 'confirmada')
+        .replace(/\bREJEITADA\b/g, 'recusada')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+}
+
+/**
+ * Identifica se a marcação de substituição decorreu de exclusão/remoção do publicador no cadastro
+ * (regra pastoral: nunca trocar automaticamente sem decisão manual assistida de CS + SRVM + Admin).
+ */
+export function isExcludedPublisherReassignment(
+    reason?: string | null,
+    oldPub?: Pick<Publisher, 'isServing'> | null,
+    hadRefusal?: boolean | null
+): boolean {
+    const raw = String(reason || '').toLowerCase();
+    // Se um líder já clicou "Sim, trocar agora", libera a substituição
+    if (raw.includes('substituição autorizada por') || raw.includes('substituicao autorizada por')) {
+        return false;
+    }
+    if (
+        raw.includes('excluído do cadastro') ||
+        raw.includes('excluido do cadastro') ||
+        raw.includes('removido do') ||
+        raw.includes('soft-delete')
+    ) {
+        return true;
+    }
+    if (!hadRefusal && oldPub && oldPub.isServing === false && !raw.includes('ausência') && !raw.includes('ausencia')) {
+        return true;
+    }
+    return false;
+}
+
+/**
+ * Identifica se a parte está explicitamente aguardando decisão manual da liderança
+ * (ex.: recusa registrada por terceiro no aplicativo externo ou líder clicou "Não").
+ */
+export function isHeldForManualLeadershipDecision(reason?: string | null): boolean {
+    const raw = String(reason || '').toLowerCase();
+    return (
+        raw.includes('aguardando confirmação da liderança') ||
+        raw.includes('aguardando confirmacao da lideranca') ||
+        raw.includes('decisão manual escolhida') ||
+        raw.includes('decisao manual escolhida')
+    );
+}
+
+function isServiceCommitteeOrRvmLeader(pub: Publisher): boolean {
+    const funcao = pub.funcao || '';
+    const funcaoLower = funcao.toLowerCase();
+    const roles = new Set<string>(pub.canonicalProfile?.congregationRoles || []);
+    const isSrvm = funcao.includes('Superintendente da Reunião Vida e Ministério') || roles.has('rvm_overseer') || roles.has('rvm_assistant');
+    const isCca = funcaoLower.includes('coordenador do corpo') || roles.has('cca');
+    const isSec = funcaoLower.includes('secretário') || funcaoLower.includes('secretario') || roles.has('secretary');
+    const isSs = funcaoLower.includes('superintendente de serviço') || funcaoLower.includes('superintendente de servico') || roles.has('service_overseer');
+    return isSrvm || isCca || isSec || isSs;
+}
+
+async function resolveHumanMeetingDateLabel(weekId?: string, fallbackDate?: string): Promise<string> {
+    const targetWeek = weekId || fallbackDate || '';
+    if (!targetWeek) return '';
+    try {
+        const { overrides, schedule } = await loadMeetingScheduleBundle();
+        const info = resolveMidweekMeetingInfo(targetWeek, overrides, schedule);
+        if (info) return info.fullLabel;
+    } catch {
+        // fallback abaixo
+    }
+    return fallbackDate || weekId || '';
+}
 
 const normalizePublisherName = (name?: string | null): string =>
     (name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
@@ -101,6 +190,27 @@ export const replacementOrchestratorService = {
                 await supabase.from('workbook_parts').update({ needs_reassignment: false }).eq('id', partId);
                 return { success: false, reason: 'Parte confirmada após a marcação de substituição.' };
             }
+        }
+
+        const partPreCheck = parts.find(p => p.id === partId);
+        const preOldName = partPreCheck?.resolvedPublisherName || partPreCheck?.rawPublisherName || '';
+        const preOldPub = partPreCheck
+            ? findPublisherByNameOrId(publishers, [preOldName], partPreCheck.resolvedPublisherId)
+            : undefined;
+
+        if (isHeldForManualLeadershipDecision(freshPart.reassignment_reason)) {
+            console.log(`[ReplacementOrchestrator] Abortando auto-troca: parte ${partId} reservada para decisão manual da liderança.`);
+            return { success: false, reason: 'Aguardando decisão manual da liderança.' };
+        }
+
+        // Regra pastoral: publicador excluído/removido NUNCA sofre troca automática;
+        // solicita decisão manual com botões Sim/Não para CS + SRVM + Admin.
+        if (isExcludedPublisherReassignment(freshPart.reassignment_reason, preOldPub, freshPart.had_refusal)) {
+            console.log(`[ReplacementOrchestrator] Publicador excluído em ${partId}: abortando troca automática e enviando decisão Sim/Não para CS + SRVM + Admin.`);
+            if (partPreCheck) {
+                await this.requestDecisionForExcludedPublisher(partPreCheck, preOldName || 'Publicador', publishers);
+            }
+            return { success: false, reason: 'Exclusão de publicador exige decisão manual (CS + SRVM + Admin notificados).' };
         }
 
         // Sempre usa applyEngineRules: true (Conservadorismo absoluto - cadeado fechado)
@@ -292,27 +402,131 @@ export const replacementOrchestratorService = {
         if (error) throw error;
     },
 
+    /**
+     * Fluxo exclusivo para quando um publicador com parte futura é excluído do cadastro:
+     * envia mensagem limpa com botões Sim/Não via WhatsApp para CS (CCA + Secretário + SS) + SRVM (+ Ajd) + Admin.
+     */
+    async requestDecisionForExcludedPublisher(
+        part: WorkbookPart,
+        excludedPublisherName: string,
+        publishers: Publisher[],
+        options?: { skipIdempotencyCheck?: boolean }
+    ): Promise<{ sentCount: number; recipients: string[] }> {
+        const recipients: string[] = [];
+        try {
+            // Idempotência: evita reenviar o mesmo pedido para a mesma parte
+            if (!options?.skipIdempotencyCheck) {
+                const { data: existing } = await supabase
+                    .from('zapi_dispatch_log')
+                    .select('id')
+                    .eq('part_id', part.id)
+                    .eq('dispatch_type', 'ALERTA_EXCLUSAO_DECISAO')
+                    .eq('status', 'SUCCESS')
+                    .limit(1);
+                if (existing && existing.length > 0) {
+                    return { sentCount: 0, recipients: [] };
+                }
+            }
+
+            const targetPhones = new Set<string>(await zapiOrchestrator.getAdminPhones());
+            for (const pub of publishers) {
+                if (!pub.phone) continue;
+                if (isServiceCommitteeOrRvmLeader(pub)) {
+                    targetPhones.add(pub.phone);
+                }
+            }
+
+            const dateLabel = await resolveHumanMeetingDateLabel(part.weekId, part.date);
+            const partLabel = part.tituloParte || part.tipoParte || 'Designação';
+            const message =
+                `⚠️ *Atenção — Publicador Excluído com Designação Futura*\n\n` +
+                `👤 *Designado anterior:* ${excludedPublisherName}\n` +
+                `📖 *Parte:* ${partLabel}\n` +
+                `📅 *Reunião:* ${dateLabel}\n\n` +
+                `Por se tratar de exclusão do cadastro, a substituição automática não foi acionada.\n\n` +
+                `Deseja acionar a substituição agora ou prefere decidir manualmente?`;
+
+            const buttonActions: Array<{ id: string; type: 'REPLY'; label: string }> = [
+                { id: `TROCAR_EXCLUIDO_SIM:${part.id}`, type: 'REPLY', label: '✅ Sim, trocar agora' },
+                { id: `TROCAR_EXCLUIDO_NAO:${part.id}`, type: 'REPLY', label: '❌ Não (decidir manual)' },
+            ];
+
+            let sentCount = 0;
+            for (const phone of targetPhones) {
+                if (!phone) continue;
+                let res = await zapiOrchestrator.sendButtonActionsDirect(phone, message, buttonActions);
+                if (!res.success) {
+                    res = await zapiOrchestrator.sendButtonListDirect(
+                        phone,
+                        message,
+                        buttonActions.map(b => ({ id: b.id, label: b.label }))
+                    );
+                }
+                if (!res.success) {
+                    res = await zapiOrchestrator.sendTextDirect(phone, message);
+                }
+                await zapiOrchestrator.logDispatch(
+                    part.id,
+                    'ALERTA_EXCLUSAO_DECISAO',
+                    phone,
+                    res.success ? 'SUCCESS' : `ERROR: ${res.error || 'send_failed'}`,
+                    res.messageId || null
+                );
+                if (res.success) {
+                    sentCount++;
+                    recipients.push(phone);
+                }
+            }
+
+            return { sentCount, recipients };
+        } catch (err) {
+            console.error('[ReplacementOrchestrator] Erro ao enviar pedido de decisão para publicador excluído:', err);
+            return { sentCount: 0, recipients };
+        }
+    },
+
     async executeHumanFallbackAlert(partId: string, parts: WorkbookPart[], publishers: Publisher[]) {
         const part = parts.find(p => p.id === partId);
         if (!part) return;
 
-        // Notificar Admin e ARVM
+        const dateLabel = await resolveHumanMeetingDateLabel(part.weekId, part.date);
+        const partLabel = part.tituloParte || part.tipoParte || 'Designação';
+
+        // Notificar Admin e liderança RVM (linguagem 100% humana, sem jargão técnico)
         const adminPhones = await zapiOrchestrator.getAdminPhones();
-        const fallbackMsg = `🚨 *FALHA NA AUTOMATIZAÇÃO (MÁQUINA PARADA)* 🚨\n\nA designação de *${part.tituloParte || part.tipoParte}* na data *${part.date}* necessita de substituição, mas o robô de reatribuição **não encontrou nenhum candidato elegível** sob as regras estritas.\n\nPor favor, acesse o painel RVM e realize uma *substituição manual* (abrindo o cadeado se necessário).`;
+        const fallbackMsg =
+            `⚠️ *Substituição Manual Necessária*\n\n` +
+            `A parte *${partLabel}* da reunião de *${dateLabel}* precisa de um substituto, mas não foi encontrado um candidato disponível dentro das regras normais de rotação.\n\n` +
+            `Por favor, acesse o painel de designações para escolher um substituto manualmente.`;
 
         for (const phone of adminPhones) {
             if (phone) {
-                await zapiOrchestrator.sendTextDirect(phone, fallbackMsg);
-                await zapiOrchestrator.logDispatch(null, 'FALLBACK_ADMIN', phone, 'SUCCESS');
+                const res = await zapiOrchestrator.sendTextDirect(phone, fallbackMsg);
+                await zapiOrchestrator.logDispatch(
+                    part.id,
+                    'FALLBACK_ADMIN',
+                    phone,
+                    res.success ? 'SUCCESS' : `ERROR: ${res.error || 'send_failed'}`,
+                    res.messageId || null
+                );
             }
         }
 
         // Avisar o parceiro também
         const partnerPub = this.findPartner(part, parts, publishers);
         if (partnerPub && partnerPub.phone) {
-            const partnerMsg = `⚠️ *AVISO AUTOMÁTICO - RVM*\n\nOlá, ${partnerPub.name}. O publicador que faria a parte de *${part.tituloParte || part.tipoParte}* com você no dia *${part.date}* teve um imprevisto e precisou ser substituído.\n\nO sistema tentou achar um substituto automático, mas não conseguiu. A liderança já foi notificada para realizar uma substituição manual. Em breve você receberá o aviso do seu novo parceiro.`;
-            await zapiOrchestrator.sendTextDirect(partnerPub.phone, partnerMsg);
-            await zapiOrchestrator.logDispatch(null, 'FALLBACK_PARCEIRO', partnerPub.phone, 'SUCCESS');
+            const partnerMsg =
+                `⚠️ *Aviso sobre sua Designação*\n\n` +
+                `Olá, ${partnerPub.name}. Quem faria a parte *${partLabel}* com você na reunião de *${dateLabel}* teve um imprevisto e precisou ser substituído(a).\n\n` +
+                `Os irmãos responsáveis já foram avisados para definir um novo parceiro(a). Assim que for definido, enviaremos a atualização. 🙏`;
+            const res = await zapiOrchestrator.sendTextDirect(partnerPub.phone, partnerMsg);
+            await zapiOrchestrator.logDispatch(
+                part.id,
+                'FALLBACK_PARCEIRO',
+                partnerPub.phone,
+                res.success ? 'SUCCESS' : `ERROR: ${res.error || 'send_failed'}`,
+                res.messageId || null
+            );
         }
     },
 
@@ -353,51 +567,66 @@ export const replacementOrchestratorService = {
             );
 
             const header = hasFailures
-                ? (isManual ? `⚠️ *RVM Gestão: Substituição Manual com Falha de Notificação!*` : `⚠️ *RVM Auto-Healing: Substituição Realizada com Falha de Notificação!*`)
+                ? (isManual ? `⚠️ *RVM — Substituição Manual com Falha de Notificação*` : `⚠️ *RVM — Substituição Automática com Falha de Notificação*`)
                 : highVisibilityAlert
-                    ? `⚠️ *RVM Auto-Healing: Substituição de Alta Visibilidade com Intervalo Relaxado!*`
-                    : (isManual ? `👤 *RVM Gestão: Substituição Manual Realizada!*` : `🤖 *RVM Auto-Healing: Substituição Realizada!*`);
+                    ? `⚠️ *RVM — Substituição de Alta Visibilidade com Intervalo Relaxado*`
+                    : (isManual ? `👤 *RVM — Substituição Manual Realizada*` : `🔄 *RVM — Substituição Automática Realizada*`);
             const adv = isManual ? 'manualmente' : 'automaticamente';
 
-            let notificationSummary = 'Ambos já foram notificados!';
+            let notificationSummary = 'Os envolvidos já foram avisados pelo WhatsApp.';
             if (delivery) {
                 if (hasFailures) {
-                    const lines: string[] = ['⚠️ *ATENÇÃO — Falha ao notificar via WhatsApp (notifique manualmente):*'];
+                    const lines: string[] = ['⚠️ *ATENÇÃO — Não foi possível confirmar todos os avisos pelo WhatsApp (avise manualmente quem estiver com ❌):*'];
                     if (delivery.oldAttempted) lines.push(`${delivery.oldNotified ? '✅' : '❌'} Anterior (${oldPublisherName})`);
                     if (delivery.newAttempted) lines.push(`${delivery.newNotified ? '✅' : '❌'} Novo designado (${newPublisherName})`);
                     if (delivery.partnerAttempted) lines.push(`${delivery.partnerNotified ? '✅' : '❌'} Parceiro(a) da dupla`);
-                    if (delivery.errors.length > 0) {
-                        lines.push(`Motivo técnico: ${delivery.errors[0].slice(0, 160)}`);
-                    }
                     notificationSummary = lines.join('\n');
                 } else if (!delivery.oldAttempted && !delivery.newAttempted && !delivery.partnerAttempted) {
-                    notificationSummary = 'Nenhuma notificação WhatsApp solicitada ou telefones ausentes.';
+                    notificationSummary = 'Nenhum aviso de WhatsApp foi enviado (não solicitado ou telefone ausente).';
                 } else if (delivery.partnerAttempted && delivery.partnerNotified) {
-                    notificationSummary = 'Todos os envolvidos (anterior, novo e parceiro) já foram notificados!';
+                    notificationSummary = 'Todos os envolvidos (anterior, novo e parceiro) já foram avisados pelo WhatsApp.';
                 }
             }
             
-            const reasonLine = triggerReason ? `\nMotivo: ${triggerReason}` : '';
+            const cleanReason = sanitizeHumanReason(triggerReason);
+            const reasonLine = cleanReason ? `\nMotivo: ${cleanReason}` : '';
             let hvBlock = '';
             if (highVisibilityAlert) {
                 const hvLines: string[] = [
-                    `⚠️ *ALERTA DE ALTA VISIBILIDADE (Presidente / Dirigente EBC):*`,
-                    `Não havia outro ancião livre dentro do intervalo de proteção; a substituição foi mantida automaticamente para não deixar a parte descoberta, mas o intervalo precisou ser relaxado (${highVisibilityAlert.reason}).`,
+                    `⚠️ *Atenção — Alta Visibilidade (Presidente / Dirigente EBC):*`,
+                    `Não havia outro ancião livre dentro do intervalo ideal; a substituição foi mantida para não deixar a parte descoberta (${highVisibilityAlert.reason}).`,
                 ];
                 if (highVisibilityAlert.upcomingProposedParts.length > 0) {
                     const list = highVisibilityAlert.upcomingProposedParts
                         .map(p => `${p.tipoParte} (${p.date || p.weekId})`)
                         .join(', ');
-                    hvLines.push(`• Partes ainda em aberto (PROPOSTA) próximas de *${newPublisherName}* que podem ser reequilibradas facilmente: ${list}.`);
+                    hvLines.push(`• Partes ainda aguardando confirmação próximas de *${newPublisherName}* que podem ser reequilibradas: ${list}.`);
                 }
-                hvLines.push(`• Se preferir evitar a proximidade, avalie uma permuta manual na semana.`);
+                hvLines.push(`• Se preferir evitar a proximidade, avalie uma troca manual na semana.`);
                 hvBlock = `\n\n${hvLines.join('\n')}`;
             }
 
-            const successMsg = `${header}\n\nA parte de *${part.tituloParte || part.tipoParte}* (${part.date || part.weekId}) foi ${adv} transferida de *${oldPublisherName}* para *${newPublisherName}*.${reasonLine}${hvBlock}\n\n${notificationSummary}`;
+            const dateLabel = await resolveHumanMeetingDateLabel(part.weekId, part.date);
+            const successMsg = `${header}\n\nA parte *${part.tituloParte || part.tipoParte}* (${dateLabel}) foi ${adv} transferida de *${oldPublisherName}* para *${newPublisherName}*.${reasonLine}${hvBlock}\n\n${notificationSummary}`;
             
             for (const phone of targetPhones) {
-                await zapiOrchestrator.sendTextDirect(phone, successMsg);
+                const sendRes = await zapiOrchestrator.sendTextDirect(phone, successMsg);
+                // Registra no Log Técnico (incluindo eventual erro bruto de entrega — nunca enviado no WhatsApp)
+                const techError = delivery?.errors?.length ? ` | delivery_err=${delivery.errors[0].slice(0, 140)}` : '';
+                const statusLog = sendRes.success
+                    ? (hasFailures ? `SUCCESS_WITH_DELIVERY_WARNINGS${techError}` : 'SUCCESS')
+                    : `ERROR: ${sendRes.error || 'send_failed'}${techError}`;
+                try {
+                    await zapiOrchestrator.logDispatch(
+                        part.id || null,
+                        'ALERTA_LIDERANCA_SUBSTITUICAO',
+                        phone,
+                        statusLog,
+                        sendRes.messageId || null
+                    );
+                } catch {
+                    // não-bloqueante em testes unitários sem DB
+                }
             }
         } catch (alertErr) {
             console.error('[ReplacementOrchestrator] Erro ao alertar liderança sobre sucesso de substituição:', alertErr);
@@ -490,11 +719,12 @@ export const replacementOrchestratorService = {
             report.oldAttempted = true;
             try {
                 console.log(`[ReplacementOrchestrator] Avisando antigo publicador: ${oldPub.phone}`);
+                const humanMeetingDate = await resolveHumanMeetingDateLabel(part.weekId, part.date);
                 const okOld = await zapiOrchestrator.dispatchManualReplacementAlert(
                     oldPub.phone,
                     oldPub.name,
                     part.tituloParte || part.tipoParte,
-                    part.date || part.weekId,
+                    humanMeetingDate,
                     part.id,
                     oldPub.id
                 );

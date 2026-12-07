@@ -60,12 +60,38 @@ function isoDay(d: Date): string {
     return d.toISOString().slice(0, 10);
 }
 
-function calculateMeetingDate(weekId: string, meetingDays: Record<string, number>): Date | null {
+interface MeetingScheduleCfg {
+    current?: { midweekDow?: number };
+    rotations?: Array<{ effectiveFrom: string; midweekDow: number }>;
+}
+
+function calculateMeetingDate(
+    weekId: string,
+    meetingDays: Record<string, number>,
+    scheduleCfg?: MeetingScheduleCfg | null
+): Date | null {
     const dp = weekId.split('-');
     if (dp.length !== 3) return null;
     const base = new Date(Date.UTC(parseInt(dp[0]), parseInt(dp[1]) - 1, parseInt(dp[2])));
-    const dow = meetingDays[weekId] ?? 4;
-    const days = (dow - base.getUTCDay() + 7) % 7;
+    let dow: number | undefined = meetingDays[weekId];
+    if (typeof dow !== 'number' && scheduleCfg) {
+        const rotations = Array.isArray(scheduleCfg.rotations) ? [...scheduleCfg.rotations] : [];
+        rotations.sort((a, b) => String(b.effectiveFrom || '').localeCompare(String(a.effectiveFrom || '')));
+        for (const rot of rotations) {
+            if (!rot?.effectiveFrom || typeof rot.midweekDow !== 'number') continue;
+            const cand = new Date(base);
+            cand.setUTCDate(cand.getUTCDate() + ((rot.midweekDow - base.getUTCDay() + 7) % 7));
+            if (cand.toISOString().slice(0, 10) >= rot.effectiveFrom) {
+                dow = rot.midweekDow;
+                break;
+            }
+        }
+        if (typeof dow !== 'number' && typeof scheduleCfg.current?.midweekDow === 'number') {
+            dow = scheduleCfg.current.midweekDow;
+        }
+    }
+    const effectiveDow = typeof dow === 'number' ? dow : 4;
+    const days = (effectiveDow - base.getUTCDay() + 7) % 7;
     const meeting = new Date(base);
     meeting.setUTCDate(meeting.getUTCDate() + days);
     return meeting;
@@ -178,9 +204,12 @@ async function collectPendingImport(today: Date): Promise<Alert[]> {
 async function collectPublicationGaps(today: Date): Promise<Alert[]> {
     const alerts: Alert[] = [];
 
-    const { data: meetingDayData } = await supabase
-        .from('app_settings').select('value').eq('key', 's89_meeting_day_by_week').maybeSingle();
-    const meetingDays: Record<string, number> = meetingDayData?.value || {};
+    const { data: schedRows } = await supabase
+        .from('app_settings')
+        .select('key, value')
+        .in('key', ['s89_meeting_day_by_week', 'congregation_meeting_schedule']);
+    const meetingDays: Record<string, number> = (schedRows || []).find((r: { key: string; value: Record<string, number> }) => r.key === 's89_meeting_day_by_week')?.value || {};
+    const scheduleCfg: MeetingScheduleCfg | null = (schedRows || []).find((r: { key: string; value: MeetingScheduleCfg }) => r.key === 'congregation_meeting_schedule')?.value || null;
 
     const { data: publishedData } = await supabase
         .from('app_settings').select('value').eq('key', 'week_published').maybeSingle();
@@ -195,7 +224,7 @@ async function collectPublicationGaps(today: Date): Promise<Alert[]> {
     // Semanas futuras a ?15 dias
     const weekIds: string[] = Array.from(new Set<string>(parts.map((p: { week_id: string }) => p.week_id)));
     const nearWeeks: string[] = weekIds.filter((w: string) => {
-        const md = calculateMeetingDate(w, meetingDays);
+        const md = calculateMeetingDate(w, meetingDays, scheduleCfg);
         if (!md) return false;
         const diffDays = Math.ceil((md.getTime() - today.getTime()) / 86400000);
         return diffDays >= 0 && diffDays <= 15;

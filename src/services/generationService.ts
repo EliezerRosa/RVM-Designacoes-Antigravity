@@ -2,6 +2,7 @@ import type { WorkbookPart, Publisher, HistoryRecord } from '../types';
 import { EnumModalidade, EnumFuncao, HistoryStatus } from '../types';
 import { loadCompletedParticipations } from './historyAdapter';
 import { loadRefusedNamesByWeek } from './refusalMemoryService';
+import { loadAvSchedule, type AvAssignment } from './avScheduleService';
 import { checkEligibility } from './eligibilityService';
 import { getRotationConfig } from './unifiedRotationService';
 import { getRankedEligibleForPart } from './rankedEligibleService';
@@ -203,6 +204,14 @@ export const generationService = {
                 console.warn('[GenerationService] Failed to load refusal memory:', e);
             }
 
+            // Apoio mecânico (Áudio/Vídeo/Indicadores/Microfones) para relaxamento escalonado de baixo peso
+            let mechanicalAssignments: AvAssignment[] = [];
+            try {
+                mechanicalAssignments = await loadAvSchedule();
+            } catch (e) {
+                console.warn('[GenerationService] Failed to load mechanical support schedule:', e);
+            }
+
             // Cada parte entra no histórico sintético uma única vez (presidente era injetado em F1 e no loop semanal).
             const synthesizedIds = new Set<string>();
             const pushSynthetic = (part: WorkbookPart, selected: { id: string; name: string }) => {
@@ -267,6 +276,7 @@ export const generationService = {
                         applyEngineRules: true,
                         excludeAssignedInSameWeek: true,
                         excludedPublisherNames: refusedByWeek[targetPart.weekId] || [],
+                        mechanicalAssignments,
                     },
                 );
 
@@ -286,6 +296,7 @@ export const generationService = {
                     applyEngineRules: true,
                     excludeAssignedInSameWeek: true,
                     excludedPublisherNames: refusedByWeek[targetPart.weekId] || [],
+                    mechanicalAssignments,
                 }).allCandidates.filter(c => c.eligible).length;
 
             // Rastreamento in-loop para cooldown imediato

@@ -570,3 +570,179 @@ test('ALTA VISIBILIDADE: relaxa em cascata quando não há outro ancião livre e
     assert.equal(resCross.gateRelaxation.highVisibilityRelaxed, true);
     assert.equal(resCross.gateRelaxation.samePartRelaxed, false);
 });
+
+test('MESMA SEMANA (anti-duplicidade pós-renomeação): detecta presidente pelo id/alias mesmo com nome antigo na parte', () => {
+    const edmardo: Publisher = {
+        ...mockElder,
+        id: '23',
+        name: 'Edmardo José Queiroz',
+        aliases: ['Edmardo Queiroz'],
+    };
+    const outroAnciao: Publisher = {
+        ...mockElder,
+        id: '28',
+        name: 'Edmilson Monteiro',
+    };
+
+    const presPart: WorkbookPart = {
+        ...targetTreasuresPart,
+        id: 'part-pres-2412',
+        weekId: '2026-12-21',
+        date: '2026-12-21',
+        section: 'Início da Reunião',
+        tipoParte: 'Presidente',
+        modalidade: 'Presidência',
+        tituloParte: 'Presidente',
+        resolvedPublisherId: '23',
+        resolvedPublisherName: 'Edmardo Queiroz', // nome antigo gravado antes da renomeação
+    };
+    const vidaCristaPart: WorkbookPart = {
+        ...targetTreasuresPart,
+        id: 'part-vc-2412',
+        weekId: '2026-12-21',
+        date: '2026-12-21',
+        section: 'Nossa Vida Cristã',
+        tipoParte: 'Parte Vida Cristã',
+        modalidade: 'Discurso de Ensino',
+        tituloParte: '7. Pense nas consequências',
+    };
+
+    const result = getRankedEligibleForPart(
+        vidaCristaPart,
+        [presPart, vidaCristaPart],
+        [edmardo, outroAnciao],
+        [],
+    );
+
+    const edmardoCand = result.allCandidates.find(c => c.publisher.id === '23');
+    assert.equal(edmardoCand?.eligible, false, 'Edmardo já é Presidente nesta semana e não pode ser duplicado');
+    assert.equal(edmardoCand?.reason, 'Já tem designação nesta semana');
+    assert.equal(result.eligibleCandidates[0]?.publisher.id, '28');
+});
+
+test('APOIO MECÂNICO ESCALONADO: relaxa primeiro Microfone (nível 1) e protege Cabine de Som (nível 4)', () => {
+    const irmaoSom: Publisher = { ...mockElder, id: 'pub-som', name: 'A Irmão Som' };
+    const irmaoMic: Publisher = { ...mockElder, id: 'pub-mic', name: 'B Irmão Microfone' };
+    const parteAlvo: WorkbookPart = {
+        ...targetTreasuresPart,
+        id: 'part-vc-mech',
+        weekId: '2026-12-21',
+        date: '2026-12-21',
+        section: 'Nossa Vida Cristã',
+        tipoParte: 'Parte Vida Cristã',
+        modalidade: 'Discurso de Ensino',
+    };
+
+    const result = getRankedEligibleForPart(
+        parteAlvo,
+        [parteAlvo],
+        [irmaoSom, irmaoMic],
+        [],
+        {
+            mechanicalAssignments: [
+                { id: '1', publisher_id: 'pub-som', date: '2026-12-21', type: 'audio_console', label: 'Operador de Áudio', slot: 0 },
+                { id: '2', publisher_id: 'pub-mic', date: '2026-12-21', type: 'mics', label: 'Microfone Volante 1', slot: 0 },
+            ],
+        },
+    );
+
+    assert.equal(result.eligibleCandidates[0]?.publisher.id, 'pub-mic', 'Relaxa para Microfone (nível 1) e preserva a Cabine de Som (nível 4)');
+    assert.equal(result.eligibleCandidates[0]?.mechanicalConflictLevel, 1);
+});
+
+test('APOIO MECÂNICO BAIXO PESO: nunca troca candidato descansado na RVM por alguém com parte recente, nem distorce carga por Microfone', () => {
+    const irmaoSomDescansado: Publisher = { ...mockElder, id: 'pub-som-desc', name: 'A Som Descansado' };
+    const irmaoLivreRecente: Publisher = { ...mockElder, id: 'pub-livre-rec', name: 'B Livre Recente' };
+    const parteAlvo: WorkbookPart = {
+        ...targetTreasuresPart,
+        id: 'part-vc-peso',
+        weekId: '2026-12-21',
+        date: '2026-12-21',
+        section: 'Nossa Vida Cristã',
+        tipoParte: 'Parte Vida Cristã',
+        modalidade: 'Discurso de Ensino',
+    };
+
+    // Livre fez parte na semana anterior (proximityCost > 0); Som está descansado (proximityCost = 0)
+    const history = [
+        h(irmaoLivreRecente, { id: 'h-rec', weekId: '2026-12-14', date: '2026-12-14', section: 'Tesouros', tipoParte: 'Discurso Tesouros', modalidade: 'Discurso de Ensino' }),
+    ];
+
+    const resProx = getRankedEligibleForPart(
+        parteAlvo,
+        [parteAlvo],
+        [irmaoSomDescansado, irmaoLivreRecente],
+        history,
+        {
+            mechanicalAssignments: [
+                { id: '1', publisher_id: 'pub-som-desc', date: '2026-12-21', type: 'audio_console', label: 'Operador de Áudio', slot: 0 },
+            ],
+        },
+    );
+    assert.equal(resProx.eligibleCandidates[0]?.publisher.id, 'pub-som-desc', 'Nunca sacrifica irmão descansado na RVM por irmão recente só por apoio mecânico');
+    assert.equal(resProx.gateRelaxation.mechanicalConflictRelaxed, true);
+    assert.equal(resProx.gateRelaxation.mechanicalConflictLevelUsed, 4);
+
+    // Microfone (nível 1) com carga 0 deve vencer Livre (nível 0) com carga maior na janela ±12 sem.
+    const irmaoMicLeve: Publisher = { ...mockElder, id: 'pub-mic-0', name: 'A Mic Carga Zero' };
+    const irmaoLivreCarregado: Publisher = { ...mockElder, id: 'pub-livre-2', name: 'B Livre Carga Maior' };
+    const historyLoad = [
+        h(irmaoLivreCarregado, { id: 'hl-1', weekId: '2026-10-12', date: '2026-10-12', section: 'Tesouros', tipoParte: 'Discurso Tesouros', modalidade: 'Discurso de Ensino' }),
+        h(irmaoLivreCarregado, { id: 'hl-2', weekId: '2026-11-02', date: '2026-11-02', section: 'Tesouros', tipoParte: 'Joias Espirituais', modalidade: 'Discurso de Ensino' }),
+    ];
+    const resMic = getRankedEligibleForPart(
+        parteAlvo,
+        [parteAlvo],
+        [irmaoMicLeve, irmaoLivreCarregado],
+        historyLoad,
+        {
+            mechanicalAssignments: [
+                { id: '2', publisher_id: 'pub-mic-0', date: '2026-12-21', type: 'mics', label: 'Microfone Volante', slot: 0 },
+            ],
+        },
+    );
+    assert.equal(resMic.eligibleCandidates[0]?.publisher.id, 'pub-mic-0', 'Microfone (nível 1) não pode distorcer a carga teocrática da RVM');
+});
+
+test('ORAÇÃO FINAL: isenta de restrição mecânica e escalona relaxamento RVM do menos absorvente ao Presidente', () => {
+    const presRenomeado: Publisher = { ...mockElder, id: 'p-pres', name: 'Edmardo José Queiroz', aliases: ['Edmardo Queiroz'] };
+    const ebcPub: Publisher = { ...mockElder, id: 'p-ebc', name: 'Dirigente EBC' };
+    const discursoPub: Publisher = { ...mockElder, id: 'p-disc', name: 'Discurso Tesouros' };
+    const estudantePub: Publisher = { ...mockElder, id: 'p-est', name: 'Estudante Leitura' };
+
+    const weekId = '2026-12-21';
+    const oracaoFinal: WorkbookPart = {
+        ...targetTreasuresPart,
+        id: 'part-oracao-final',
+        weekId,
+        date: weekId,
+        section: 'Final da Reunião',
+        tipoParte: 'Oração Final',
+        modalidade: 'Oração',
+        tituloParte: 'Oração Final',
+    };
+    const weekParts: WorkbookPart[] = [
+        { ...targetTreasuresPart, id: 'wp-1', weekId, date: weekId, tipoParte: 'Presidente', modalidade: 'Presidência', resolvedPublisherId: 'p-pres', resolvedPublisherName: 'Edmardo Queiroz' },
+        { ...targetTreasuresPart, id: 'wp-2', weekId, date: weekId, tipoParte: 'Dirigente EBC', modalidade: 'Dirigente de EBC', resolvedPublisherId: 'p-ebc', resolvedPublisherName: 'Dirigente EBC' },
+        { ...targetTreasuresPart, id: 'wp-3', weekId, date: weekId, tipoParte: 'Discurso Tesouros', modalidade: 'Discurso de Ensino', resolvedPublisherId: 'p-disc', resolvedPublisherName: 'Discurso Tesouros' },
+        { ...targetTreasuresPart, id: 'wp-4', weekId, date: weekId, tipoParte: 'Leitura da Bíblia', modalidade: 'Leitura de Estudante', resolvedPublisherId: 'p-est', resolvedPublisherName: 'Estudante Leitura' },
+        oracaoFinal,
+    ];
+
+    const res = getRankedEligibleForPart(oracaoFinal, weekParts, [presRenomeado, ebcPub, discursoPub, estudantePub], [], {
+        mechanicalAssignments: [
+            { id: '1', publisher_id: 'p-est', date: weekId, type: 'audio_console', label: 'Operador de Áudio', slot: 0 },
+        ],
+    });
+
+    const bEst = res.allCandidates.find(c => c.publisher.id === 'p-est')?.priorityBucket;
+    const bDisc = res.allCandidates.find(c => c.publisher.id === 'p-disc')?.priorityBucket;
+    const bEbc = res.allCandidates.find(c => c.publisher.id === 'p-ebc')?.priorityBucket;
+    const bPres = res.allCandidates.find(c => c.publisher.id === 'p-pres')?.priorityBucket;
+
+    assert.equal(bEst, 2, 'Estudante/Ajudante = bucket 2 (primeiro a relaxar)');
+    assert.equal(bDisc, 3, 'Discurso/Ensino = bucket 3');
+    assert.equal(bEbc, 4, 'EBC (30 min) = bucket 4');
+    assert.equal(bPres, 5, 'Presidente (mesmo renomeado) = bucket 5 (último recurso)');
+    assert.equal(res.eligibleCandidates[0]?.publisher.id, 'p-est', 'Oração Final ignora cabine de som e escolhe parte menos absorvente');
+});

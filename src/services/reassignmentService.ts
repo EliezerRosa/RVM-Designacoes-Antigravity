@@ -2,6 +2,7 @@ import { supabase } from '../lib/supabase';
 import { isAutoAssignedToChairman } from '../constants/mappings';
 import { loadCompletedParticipations } from './historyAdapter';
 import { loadRefusedNamesForWeek } from './refusalMemoryService';
+import { loadAvSchedule, type AvAssignment } from './avScheduleService';
 import { getRankedEligibleForPart, type GateRelaxationInfo, type RankedEligibleCandidate } from './rankedEligibleService';
 import { getRotationConfig, isHighVisibilityElderPart } from './unifiedRotationService';
 import { workbookAssignmentService } from './workbookAssignmentService';
@@ -112,12 +113,14 @@ export async function consultReassignmentSuggestion(
     workbookParts: WorkbookPart[],
     publishers: Publisher[],
     history: HistoryRecord[] = [],
-    originalPartForExclusion?: WorkbookPart
+    originalPartForExclusion?: WorkbookPart,
+    mechanicalAssignments?: AvAssignment[],
 ): Promise<ReassignmentSuggestion> {
     const weekParts = workbookParts.filter(part => part.weekId === targetPart.weekId);
     
     // Memória de Recusa da semana (refusal_logs)
     const excludedPublisherNames = [...await loadRefusedNamesForWeek(targetPart.weekId)];
+    const resolvedMechanical = mechanicalAssignments ?? await loadAvSchedule().catch(() => []);
 
     // EVITA PING-PONG CYCLIC BUG: Exclui expressamente o publicador original/substituído
     const pToExclude = originalPartForExclusion || targetPart;
@@ -140,6 +143,7 @@ export async function consultReassignmentSuggestion(
             applyEngineRules: true,
             excludeAssignedInSameWeek: true,
             excludedPublisherNames,
+            mechanicalAssignments: resolvedMechanical,
         },
     );
 
@@ -188,7 +192,10 @@ export async function reassignParts(
     const { onPartsRefresh, applyEngineRules = true } = options;
     console.log(`[reassignmentService] reassignParts chamado para ${partIds.length} parte(s). applyEngineRules=${applyEngineRules}`);
 
-    const history = await loadCompletedParticipations();
+    const [history, mechanicalAssignments] = await Promise.all([
+        loadCompletedParticipations(),
+        loadAvSchedule().catch(() => [] as AvAssignment[]),
+    ]);
     const idsSet = new Set(partIds);
     let workingParts = workbookParts.map(part => idsSet.has(part.id) ? clearPartLocally(part) : part);
     const warnings: string[] = [];
@@ -221,7 +228,8 @@ export async function reassignParts(
                 workingParts,
                 publishers,
                 history,
-                currentPart // Passa a parte original para exclusão
+                currentPart, // Passa a parte original para exclusão
+                mechanicalAssignments,
             );
 
             if (!suggestion.selectedPublisher) {

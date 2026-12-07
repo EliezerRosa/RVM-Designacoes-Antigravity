@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { replacementOrchestratorService, type NotificationDeliveryReport } from './replacementOrchestratorService';
+import {
+    replacementOrchestratorService,
+    sanitizeHumanReason,
+    isExcludedPublisherReassignment,
+    type NotificationDeliveryReport,
+} from './replacementOrchestratorService';
 import { zapiOrchestrator } from './zapiOrchestrator';
 import { communicationService } from './communicationService';
 import type { Publisher, WorkbookPart } from '../types';
@@ -365,5 +370,62 @@ test('ReplacementOrchestrator - par é localizado pelo id quando o nome gravado 
     } finally {
         zapiOrchestrator.sendS89Direct = origSendS89;
         communicationService.prepareS89Message = origPrepare;
+    }
+});
+
+test('ReplacementOrchestrator - higiene Z-API remove termos técnicos/código e alerta de exclusão envia botões Sim/Não para CS + SRVM + Admin', async () => {
+    assert.equal(sanitizeHumanReason('Publicador removido do sistema externo (soft-delete ext-sync)'), 'Publicador excluído ou inativado no cadastro');
+    assert.doesNotMatch(sanitizeHumanReason('Parte PROPOSTA via Auto-Healing'), /PROPOSTA|Auto-Healing/);
+    assert.equal(isExcludedPublisherReassignment('Publicador excluído do cadastro', null, false), true);
+    assert.equal(isExcludedPublisherReassignment('Substituição autorizada por Israel Vieira após exclusão', null, false), false);
+
+    const origGetAdminPhones = zapiOrchestrator.getAdminPhones;
+    const origSendButtons = zapiOrchestrator.sendButtonActionsDirect;
+    const origLogDispatch = zapiOrchestrator.logDispatch;
+
+    const sentButtons: Array<{ phone: string; message: string; buttons: Array<{ id: string; label: string }> }> = [];
+    const loggedTypes: string[] = [];
+
+    zapiOrchestrator.getAdminPhones = async () => ['27999990000'];
+    zapiOrchestrator.sendButtonActionsDirect = async (phone, message, buttonActions) => {
+        sentButtons.push({ phone, message, buttons: buttonActions.map(b => ({ id: b.id, label: b.label })) });
+        return { success: true, messageId: 'btn-ok' };
+    };
+    zapiOrchestrator.logDispatch = async (_partId, dispatchType) => {
+        loggedTypes.push(String(dispatchType));
+    };
+
+    try {
+        const srvm = makePub('pub-srvm', 'Edmardo', '27999990011', 'Superintendente da Reunião Vida e Ministério');
+        const ajd = makePub('pub-aj', 'Eliezer', '27999990012', 'Ajudante do Superintendente da Reunião Vida e Ministério');
+        const cca = makePub('pub-cca', 'Israel', '27999990013', 'Coordenador do Corpo de Anciãos');
+        const sec = makePub('pub-sec', 'Marcos', '27999990014', 'Secretário');
+        const ss = makePub('pub-ss', 'Domingos', '27999990015', 'Superintendente de Serviço');
+        const regular = makePub('pub-reg', 'Irmão Comum', '27999990099', 'Ancião');
+        const part = makePart({ id: 'part-vinicius', weekId: '2026-12-21', date: '2026-12-21', tipoParte: 'Iniciando Conversas (Ajudante)', tituloParte: '4. Iniciando conversas - Ajudante' });
+
+        const res = await replacementOrchestratorService.requestDecisionForExcludedPublisher(
+            part,
+            'Vinicius Pessanha',
+            [srvm, ajd, cca, sec, ss, regular],
+            { skipIdempotencyCheck: true }
+        );
+
+        assert.equal(res.sentCount, 6);
+        assert.deepEqual(
+            sentButtons.map(s => s.phone).sort(),
+            ['27999990000', '27999990011', '27999990012', '27999990013', '27999990014', '27999990015'],
+            'Deve enviar para Admin + SRVM + Ajudante + CS (CCA, Secretário, SS) e NUNCA para publicador comum'
+        );
+        assert.deepEqual(
+            sentButtons[0].buttons.map(b => b.id),
+            ['TROCAR_EXCLUIDO_SIM:part-vinicius', 'TROCAR_EXCLUIDO_NAO:part-vinicius']
+        );
+        assert.doesNotMatch(sentButtons[0].message, /soft-delete|ext-sync|Auto-Healing|PROPOSTA|DESIGNADA/i);
+        assert.ok(loggedTypes.every(t => t === 'ALERTA_EXCLUSAO_DECISAO'));
+    } finally {
+        zapiOrchestrator.getAdminPhones = origGetAdminPhones;
+        zapiOrchestrator.sendButtonActionsDirect = origSendButtons;
+        zapiOrchestrator.logDispatch = origLogDispatch;
     }
 });

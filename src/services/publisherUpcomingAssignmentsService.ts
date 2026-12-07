@@ -11,6 +11,7 @@ import { api } from './api';
 import { isManuallyAssignable } from '../constants/s140Template';
 import { communicationService } from './communicationService';
 import { loadAvSchedule, type AvAssignment } from './avScheduleService';
+import { resolveEffectiveMidweekDow } from './meetingScheduleService';
 import type { Publisher } from '../types';
 
 export interface UpcomingAssignmentItem {
@@ -144,16 +145,9 @@ export function isRealUpcomingAssignment(tipoParte?: string | null): boolean {
     return isManuallyAssignable(tipoParte);
 }
 
-/** Resolve o dia da semana configurado para a reunião daquela semana (0 a 6). */
+/** Resolve o dia da semana configurado para a reunião daquela semana (exceção → rodízio anual → vigente → fallback). */
 async function getMeetingDayOfWeek(weekId: string): Promise<number> {
-    try {
-        const map = await api.getSetting<Record<string, number>>('s89_meeting_day_by_week', {});
-        const val = map[weekId];
-        if (typeof val === 'number' && val >= 0 && val <= 6) return val;
-        return DEFAULT_MEETING_DOW;
-    } catch {
-        return DEFAULT_MEETING_DOW;
-    }
+    return resolveEffectiveMidweekDow(weekId);
 }
 
 /** Formata data YYYY-MM-DD para o dia real da reunião de meio de semana */

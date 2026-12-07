@@ -86,3 +86,19 @@ test('buildSyntheticHistoryRecord carrega resolvedPublisherId e omite para pré-
     const preassigned = buildSyntheticHistoryRecord(part, { id: 'preassigned', name: 'Beltrano' });
     assert.equal(preassigned.resolvedPublisherId, undefined);
 });
+
+
+test('buildSyntheticHistoryRecord mantém resolvedPublisherId íntegro para checagem anti-duplicidade na mesma semana', () => {
+    const part = buildWorkbookPart({
+        id: 'p-pres',
+        weekId: requestedWeek,
+        date: requestedWeek,
+        tipoParte: 'Presidente',
+        modalidade: 'Presidência',
+        tituloParte: 'Presidente',
+    });
+    const record = buildSyntheticHistoryRecord(part, { id: '23', name: 'Edmardo José Queiroz' });
+    assert.equal(record.resolvedPublisherId, '23');
+    assert.equal(record.resolvedPublisherName, 'Edmardo José Queiroz');
+    assert.equal(record.weekId, requestedWeek);
+});

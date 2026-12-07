@@ -18,8 +18,9 @@ const FONT_SIZE = {
     SMALL: 10
 };
 
+import { resolveEffectiveMidweekDow } from './meetingScheduleService';
+
 const DEFAULT_MEETING_DAY_OF_WEEK = 4;
-const S89_MEETING_DAY_SETTING_KEY = 's89_meeting_day_by_week';
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho',
     'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const DIAS = ['domingo', 'segunda-feira', 'terca-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sabado'];
@@ -53,23 +54,7 @@ function resolveMeetingDate(baseDate: Date, meetingDayOfWeek?: number): Date {
 }
 
 async function getMeetingDayOfWeekFromSettings(weekId?: string): Promise<number> {
-    if (!weekId) return DEFAULT_MEETING_DAY_OF_WEEK;
-    try {
-        const { data, error } = await supabase
-            .from('app_settings')
-            .select('value')
-            .eq('key', S89_MEETING_DAY_SETTING_KEY)
-            .maybeSingle();
-
-        if (error || !data || typeof data.value !== 'object' || data.value === null) {
-            return DEFAULT_MEETING_DAY_OF_WEEK;
-        }
-
-        const map = data.value as Record<string, number>;
-        return normalizeMeetingDayOfWeek(map[weekId]);
-    } catch {
-        return DEFAULT_MEETING_DAY_OF_WEEK;
-    }
+    return resolveEffectiveMidweekDow(weekId);
 }
 
 /**

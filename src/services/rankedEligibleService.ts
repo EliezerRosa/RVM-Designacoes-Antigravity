@@ -4,6 +4,7 @@ import { collectPublisherKnownNames, normalizePublisherLookupKey } from '../cont
 import { getBlockInfo, isBlocked, type CooldownInfo } from './cooldownService';
 import { buildEligibilityContext, checkEligibility, getCompatiblePartTypes, isElderOrMS, isElderCondition } from './eligibilityService';
 import { calculateScore, getMostRecentFSMRole, getRankedCandidates, getRotationConfig, type RotationScore, wasRecentlyPairedWith, calculateSectionDebt, isFSMHistoryRecord } from './unifiedRotationService';
+import { findAvAssignmentForPublisher, getMechanicalAbsorptionLevel, type AvAssignment, type MechanicalAbsorptionLevel } from './avScheduleService';
 
 export interface RankedEligibleCandidate {
     publisher: Publisher;
@@ -34,6 +35,10 @@ export interface RankedEligibleCandidate {
     unperformedSectionParts?: string[];
     /** Gate do motor Q2/Q3 (alternância FSM / par recente): relaxável em último caso; motivo para exibição. */
     engineGateReason?: string;
+    /** Designação mecânica na mesma reunião (Apoio/Áudio/Indicador/Microfone), se houver. */
+    mechanicalAssignment?: AvAssignment;
+    /** Nível de absorção/continuidade da função mecânica na mesma reunião (0=livre .. 4=cabine Som/Vídeo). */
+    mechanicalConflictLevel: MechanicalAbsorptionLevel;
 }
 
 export interface RankedEligibleOptions {
@@ -42,6 +47,8 @@ export interface RankedEligibleOptions {
     applyEngineRules?: boolean;
     /** Nomes inelegiveis para toda a semana-alvo (ex.: refusal_logs da semana). Substituições são lidas de allWeekParts. */
     excludedPublisherNames?: string[];
+    /** Escala de apoio mecânico (Áudio/Vídeo/Indicadores/Microfones) para relaxamento escalonado de baixo peso. */
+    mechanicalAssignments?: AvAssignment[];
 }
 
 export interface GateRelaxationInfo {
@@ -53,6 +60,10 @@ export interface GateRelaxationInfo {
     sectionRelaxed: boolean;
     /** True se os gates FSM (Q2/Q3) precisaram ser relaxados para o 1º colocado. */
     engineGateRelaxed: boolean;
+    /** True se o 1º colocado tem conflito mecânico de posto contínuo (nível >= 2) que precisou ser mantido/relaxado. */
+    mechanicalConflictRelaxed?: boolean;
+    /** Nível de absorção mecânica (0..4) do 1º colocado na mesma reunião. */
+    mechanicalConflictLevelUsed?: MechanicalAbsorptionLevel;
 }
 
 export interface RankedEligibleResult {
@@ -99,8 +110,53 @@ function resolveScoringPartType(targetPart: WorkbookPart, modalidade: string): s
     return directMatch || compatible[0] || targetPart.tipoParte;
 }
 
-function buildInWeekMap(targetPart: WorkbookPart, allWeekParts: WorkbookPart[]): Map<string, string> {
-    const inWeekMap = new Map<string, string>();
+interface InWeekOccupancy {
+    label: string;
+    /** Grau de absorção/continuidade da parte RVM (1=Ajudante/Estudante, 2=Ensino/Discurso, 3=EBC 30min, 4=Presidente). */
+    absorptionTier: 1 | 2 | 3 | 4;
+}
+
+interface InWeekLookup {
+    byId: Map<string, InWeekOccupancy>;
+    byNormalizedName: Map<string, InWeekOccupancy>;
+    displayMap: Map<string, string>;
+}
+
+interface CurrentPresidentRef {
+    id?: string;
+    name?: string;
+    normalizedName?: string;
+}
+
+function getRvmPartAbsorptionTier(part: WorkbookPart): 1 | 2 | 3 | 4 {
+    const norm = normalizePartType(part.tipoParte);
+    if (norm.includes('presidente')) return 4;
+    if ((norm.includes('dirigente') || norm.includes('leitor')) && norm.includes('ebc')) return 3;
+    if (part.funcao === 'Ajudante') return 1;
+    const mod = part.modalidade || getModalidadeFromTipo(part.tipoParte, part.section);
+    if (
+        mod === EnumModalidade.LEITURA_ESTUDANTE ||
+        mod === EnumModalidade.DEMONSTRACAO ||
+        mod === EnumModalidade.DISCURSO_ESTUDANTE
+    ) {
+        return 1;
+    }
+    return 2;
+}
+
+function isHighAbsorptionRvmTarget(targetPart: WorkbookPart, modalidade: string): boolean {
+    if (targetPart.funcao === EnumFuncao.AJUDANTE) return false;
+    return (
+        modalidade === EnumModalidade.PRESIDENCIA ||
+        modalidade === EnumModalidade.DIRIGENTE_EBC ||
+        modalidade === EnumModalidade.LEITOR_EBC
+    );
+}
+
+function buildInWeekLookup(targetPart: WorkbookPart, allWeekParts: WorkbookPart[]): InWeekLookup {
+    const byId = new Map<string, InWeekOccupancy>();
+    const byNormalizedName = new Map<string, InWeekOccupancy>();
+    const displayMap = new Map<string, string>();
 
     for (const weekPart of allWeekParts) {
         if (weekPart.id === targetPart.id) continue;
@@ -109,27 +165,69 @@ function buildInWeekMap(targetPart: WorkbookPart, allWeekParts: WorkbookPart[]):
         // Derivadas do presidente são espelho da Presidência, não designação própria — senão o presidente atual se auto-exclui da própria parte.
         if (isAutoAssignedToChairman(weekPart.tipoParte)) continue;
 
-        const assignedName = weekPart.resolvedPublisherName || weekPart.rawPublisherName;
-        if (!assignedName || inWeekMap.has(assignedName)) continue;
+        const assignedId = weekPart.resolvedPublisherId ? String(weekPart.resolvedPublisherId).trim() : '';
+        const assignedName = (weekPart.resolvedPublisherName || weekPart.rawPublisherName || '').trim();
+        if (!assignedId && !assignedName) continue;
 
-        inWeekMap.set(assignedName, weekPart.tituloParte || weekPart.tipoParte);
+        const occupancy: InWeekOccupancy = {
+            label: weekPart.tituloParte || weekPart.tipoParte,
+            absorptionTier: getRvmPartAbsorptionTier(weekPart),
+        };
+
+        if (assignedId) {
+            const prev = byId.get(assignedId);
+            if (!prev || occupancy.absorptionTier > prev.absorptionTier) {
+                byId.set(assignedId, occupancy);
+            }
+        }
+        if (assignedName) {
+            if (!displayMap.has(assignedName)) {
+                displayMap.set(assignedName, occupancy.label);
+            }
+            const normKey = normalizePublisherLookupKey(assignedName);
+            if (normKey) {
+                const prev = byNormalizedName.get(normKey);
+                if (!prev || occupancy.absorptionTier > prev.absorptionTier) {
+                    byNormalizedName.set(normKey, occupancy);
+                }
+            }
+        }
     }
 
-    return inWeekMap;
+    return { byId, byNormalizedName, displayMap };
 }
 
-function resolveCurrentPresident(allWeekParts: WorkbookPart[], fallback?: string): string | undefined {
-    if (fallback) return fallback;
+function findInWeekOccupancy(publisher: Publisher, lookup: InWeekLookup, knownNames: ReadonlySet<string>): InWeekOccupancy | undefined {
+    let best = lookup.byId.get(String(publisher.id));
+    for (const key of knownNames) {
+        const hit = lookup.byNormalizedName.get(key);
+        if (hit && (!best || hit.absorptionTier > best.absorptionTier)) {
+            best = hit;
+        }
+    }
+    return best;
+}
 
-    return allWeekParts.find(part =>
+function resolveCurrentPresidentRef(allWeekParts: WorkbookPart[], fallback?: string): CurrentPresidentRef {
+    const presPart = allWeekParts.find(part =>
         part.funcao === 'Titular'
         && normalizePartType(part.tipoParte).includes('presidente')
-        && !!(part.resolvedPublisherName || part.rawPublisherName)
-    )?.resolvedPublisherName || allWeekParts.find(part =>
-        part.funcao === 'Titular'
-        && normalizePartType(part.tipoParte).includes('presidente')
-        && !!(part.resolvedPublisherName || part.rawPublisherName)
-    )?.rawPublisherName;
+        && !!(part.resolvedPublisherId || part.resolvedPublisherName || part.rawPublisherName)
+    );
+    const name = fallback || presPart?.resolvedPublisherName || presPart?.rawPublisherName || undefined;
+    const id = presPart?.resolvedPublisherId ? String(presPart.resolvedPublisherId).trim() : undefined;
+    return {
+        id: id || undefined,
+        name,
+        normalizedName: name ? normalizePublisherLookupKey(name) : undefined,
+    };
+}
+
+function matchesPresidentRef(publisher: Publisher, presRef: CurrentPresidentRef, knownNames: ReadonlySet<string>): boolean {
+    if (presRef.id && String(publisher.id) === presRef.id) return true;
+    if (presRef.name && publisher.name === presRef.name) return true;
+    if (presRef.normalizedName && knownNames.has(presRef.normalizedName)) return true;
+    return false;
 }
 
 function isFinalPrayerPart(targetPart: WorkbookPart, modalidade: string): boolean {
@@ -254,8 +352,8 @@ function computePriorityBucket(
     targetPart: WorkbookPart,
     modalidade: string,
     publisher: Publisher,
-    inOtherPartSameWeek: string | undefined,
-    currentPresident: string | undefined,
+    inOtherPartOccupancy: InWeekOccupancy | undefined,
+    isCurrentPresident: boolean,
     applyEngineRules: boolean,
     history: HistoryRecord[] = [],
     referenceDate: Date = new Date(),
@@ -265,9 +363,14 @@ function computePriorityBucket(
     if (!applyEngineRules) return 1;
 
     if (isFinalPrayerPart(targetPart, modalidade)) {
-        if (!inOtherPartSameWeek && publisher.name !== currentPresident) return 1;
-        if (inOtherPartSameWeek && publisher.name !== currentPresident) return 2;
-        if (publisher.name === currentPresident) return 3;
+        // Escalonamento gradual por absorção/continuidade da parte conflitante:
+        // 1 = livre na semana | 2 = Ajudante/Estudante | 3 = Discurso/Ensino | 4 = EBC (30 min) | 5 = Presidente
+        if (!inOtherPartOccupancy && !isCurrentPresident) return 1;
+        if (isCurrentPresident) return 5;
+        const tier = inOtherPartOccupancy?.absorptionTier ?? 2;
+        if (tier <= 1) return 2;
+        if (tier === 2) return 3;
+        return 4;
     }
 
     if (targetPart.funcao === EnumFuncao.TITULAR && modalidade === EnumModalidade.PRESIDENCIA) {
@@ -312,9 +415,12 @@ export function getRankedEligibleForPart(
     eligibilityContext.ignoreTextualConstraints = !applyEngineRules;
     const referenceDate = toReferenceDate(targetPart);
     const historyForScoring = history.filter(record => record.weekId !== targetPart.weekId);
-    const currentPresident = resolveCurrentPresident(allWeekParts, options.currentPresident);
+    const presidentRef = resolveCurrentPresidentRef(allWeekParts, options.currentPresident);
+    const currentPresident = presidentRef.name;
     const scoringPartType = resolveScoringPartType(targetPart, modalidade);
-    const inWeekMap = buildInWeekMap(targetPart, allWeekParts);
+    const inWeekLookup = buildInWeekLookup(targetPart, allWeekParts);
+    const inWeekMap = inWeekLookup.displayMap;
+    const mechanicalAssignments = options.mechanicalAssignments || [];
     const excludeAssignedInSameWeek = options.excludeAssignedInSameWeek ?? true;
     // M-12: quem recusou/foi substituído nesta semana não volta em nenhuma parte dela.
     // Recusas vêm do caller (refusal_logs); substituições são lidas das próprias partes da semana.
@@ -331,6 +437,8 @@ export function getRankedEligibleForPart(
     const droughtPromotionOpen = countElderMSStudentTitularsInWeek(targetPart, allWeekParts, publishers) < (config.STUDENT_GUARANTEE_MAX_PER_WEEK ?? 2);
 
     const precomputedCandidates = publishers.map((publisher): RankedEligibleCandidate => {
+        const knownNames = collectPublisherKnownNames(publisher);
+        const isCurrentPresident = matchesPresidentRef(publisher, presidentRef, knownNames);
         let eligibility = checkEligibility(
             publisher,
             modalidade as Parameters<typeof checkEligibility>[1],
@@ -339,7 +447,6 @@ export function getRankedEligibleForPart(
         );
 
         if (eligibility.eligible && weekExcludedNames.size > 0) {
-            const knownNames = collectPublisherKnownNames(publisher);
             let matchedExcluded = false;
             for (const known of knownNames) {
                 if (weekExcludedNames.has(known)) {
@@ -352,12 +459,20 @@ export function getRankedEligibleForPart(
             }
         }
 
-        const inOtherPartSameWeek = inWeekMap.get(publisher.name);
+        const inOtherPartOccupancy = findInWeekOccupancy(publisher, inWeekLookup, knownNames);
+        const inOtherPartSameWeek = inOtherPartOccupancy?.label;
         const allowsSecondAssignment = isFinalPrayerPart(targetPart, modalidade) || excludeAssignedInSameWeek === false;
 
         if (eligibility.eligible && inOtherPartSameWeek && !allowsSecondAssignment) {
             eligibility = { eligible: false, reason: 'Já tem designação nesta semana' };
         }
+
+        const mechanicalAssignment = mechanicalAssignments.length > 0
+            ? findAvAssignmentForPublisher(mechanicalAssignments, publisher.id, publisher.name, targetPart.weekId, targetPart.date, knownNames)
+            : undefined;
+        const mechanicalConflictLevel: MechanicalAbsorptionLevel = mechanicalAssignment
+            ? (mechanicalAssignment.absorptionLevel ?? getMechanicalAbsorptionLevel(mechanicalAssignment.type, mechanicalAssignment.label))
+            : 0;
 
         // Q2/Q3: gates do motor relaxáveis em último caso (4º estágio) — não tornam o candidato inelegível.
         let engineGateReason: string | undefined;
@@ -429,7 +544,7 @@ export function getRankedEligibleForPart(
             inOtherPartSameWeek,
             isSisterForDemo: modalidade === EnumModalidade.DEMONSTRACAO && funcao === EnumFuncao.TITULAR && publisher.gender === 'sister',
             lastAnyDate,
-            priorityBucket: computePriorityBucket(targetPart, modalidade, publisher, inOtherPartSameWeek, currentPresident, applyEngineRules, historyForScoring, referenceDate, config, droughtPromotionOpen),
+            priorityBucket: computePriorityBucket(targetPart, modalidade, publisher, inOtherPartOccupancy, isCurrentPresident, applyEngineRules, historyForScoring, referenceDate, config, droughtPromotionOpen),
             samePartBlocked: !!scoreData.details.samePartConflict,
             samePartConflictDate: scoreData.details.samePartConflictDate || undefined,
             highVisibilityBlocked: !!scoreData.details.highVisibilityConflict,
@@ -439,6 +554,8 @@ export function getRankedEligibleForPart(
             sectionDebt,
             unperformedSectionParts,
             engineGateReason,
+            mechanicalAssignment,
+            mechanicalConflictLevel,
         };
     });
 
@@ -516,13 +633,73 @@ export function getRankedEligibleForPart(
         }
     }
 
+    // SOFT GATE ESCALONADO DE APOIO MECÂNICO (mesma reunião) — BAIXO PESO GARANTIDO:
+    // - Designações mecânicas JAMAIS entram em proximityCost / recentCount / cooldown da RVM.
+    // - Oração Final é isenta (dura ~1 min no encerramento da reunião).
+    // - Quando o #1 atual possui conflito mecânico (nível 1..4), tenta relaxar em escada
+    //   do menos absorvente para o mais absorvente (0 -> <=1 -> <=2 -> <=3), SEMPRE preservando
+    //   priorityBucket, proximidade RVM (nunca troca descansado por recente) e baixo peso na carga:
+    //     Nível 1 (Microfone/Palco): só desempata em igualdade de carga (delta recentCount <= 0).
+    //     Nível 2 (Indicador Auditório): tolera no máximo +1 parte em ±12 sem.
+    //     Nível 3 (Segurança) / Nível 4 (Cabine Som/Vídeo): protege posto contínuo entre candidatos descansados
+    //     (delta recentCount <= 2, ou qualquer descansado da mesma faixa para Presidente/EBC).
+    const exemptFromMechanical = isFinalPrayerPart(targetPart, modalidade);
+    const highAbsorptionTarget = isHighAbsorptionRvmTarget(targetPart, modalidade);
+    if (applyEngineRules && !exemptFromMechanical && mechanicalAssignments.length > 0 && rankedById.size > 1) {
+        const currentList = [...rankedById.values()];
+        const bestCurrent = currentList[0];
+        if (bestCurrent && bestCurrent.mechanicalConflictLevel > 0) {
+            const baseProx = bestCurrent.scoreData.details.proximityCost ?? 0;
+            const baseCount = bestCurrent.scoreData.details.recentCount ?? 0;
+            const maxAllowedCountDelta =
+                bestCurrent.mechanicalConflictLevel === 1
+                    ? 0
+                    : bestCurrent.mechanicalConflictLevel === 2
+                        ? 1
+                        : highAbsorptionTarget
+                            ? Number.POSITIVE_INFINITY
+                            : 2;
+
+            for (let maxLevel = 0; maxLevel < bestCurrent.mechanicalConflictLevel; maxLevel++) {
+                const preferred = currentList.filter(c => c.mechanicalConflictLevel <= maxLevel);
+                if (preferred.length === 0) continue;
+
+                const bestPref = preferred[0];
+                const prefProx = bestPref.scoreData.details.proximityCost ?? 0;
+                const prefCount = bestPref.scoreData.details.recentCount ?? 0;
+
+                const worsensBucket = bestPref.priorityBucket > bestCurrent.priorityBucket;
+                const tradesRestedForRecent = baseProx === 0 && prefProx > 0;
+                const forcesCloseProximity = prefProx > baseProx && prefProx >= 0.5;
+                const worsensProximity = bestCurrent.mechanicalConflictLevel <= 2 && prefProx > baseProx;
+                const exceedsLoadGuard = (prefCount - baseCount) > maxAllowedCountDelta;
+
+                if (!worsensBucket && !tradesRestedForRecent && !forcesCloseProximity && !worsensProximity && !exceedsLoadGuard) {
+                    const preferredIds = new Set(preferred.map(c => c.publisher.id));
+                    const remaining = currentList.filter(c => !preferredIds.has(c.publisher.id));
+                    const reordered = new Map<string, RankedEligibleCandidate>();
+                    for (const c of [...preferred, ...remaining]) {
+                        reordered.set(c.publisher.id, c);
+                    }
+                    rankedById = reordered;
+                    break;
+                }
+            }
+        }
+    }
+
     const eligibleCandidates = [...rankedById.values()];
     const topSelected = eligibleCandidates[0];
+    const topMechLevel: MechanicalAbsorptionLevel = !exemptFromMechanical && topSelected
+        ? topSelected.mechanicalConflictLevel
+        : 0;
     const gateRelaxation: GateRelaxationInfo = {
         highVisibilityRelaxed: stageIndex >= 1 && !!topSelected?.highVisibilityBlocked,
         samePartRelaxed: stageIndex >= 2 && !!topSelected?.samePartBlocked,
         engineGateRelaxed: stageIndex >= 3 && !!topSelected?.engineGateReason,
         sectionRelaxed: sectionRelaxedFlag && !!topSelected?.sectionBlocked,
+        mechanicalConflictRelaxed: topMechLevel >= 2,
+        mechanicalConflictLevelUsed: topMechLevel,
     };
     // Elegíveis barrados por gate (samePart/highVisibility/section) ficam visíveis em allCandidates com seus flags;
     // antes sumiam de ambas as listas e a UI não conseguia explicar a ausência.
