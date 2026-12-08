@@ -1,13 +1,18 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import type { Publisher, WorkbookPart } from '../../types';
 import { reassignParts } from '../../services/reassignmentService';
 import { supabase } from '../../lib/supabase';
+import type { PublisherProfileChangeNotification } from '../../hooks/usePublisherProfileNotifications';
+import type { AvailabilityChangeNotification } from '../../hooks/useAvailabilityNotifications';
+import { resolveReassignmentMeta } from '../../utils/reassignmentReasonMeta';
 
 export interface WeekConflictQueueBannerProps {
     weekId: string;
     conflictParts: WorkbookPart[];
     publishers: Publisher[];
     allParts: WorkbookPart[];
+    profileChangeNotifications?: PublisherProfileChangeNotification[];
+    availabilityChangeNotifications?: AvailabilityChangeNotification[];
     onPartsRefresh?: () => Promise<void> | void;
     onDismissConflict?: (partId: string) => void;
 }
@@ -17,11 +22,14 @@ export const WeekConflictQueueBanner: React.FC<WeekConflictQueueBannerProps> = (
     conflictParts,
     publishers,
     allParts,
+    profileChangeNotifications = [],
+    availabilityChangeNotifications = [],
     onPartsRefresh,
     onDismissConflict,
 }) => {
     const [isReassigning, setIsReassigning] = useState(false);
     const [isDismissing, setIsDismissing] = useState(false);
+    const publishersById = useMemo(() => new Map(publishers.map(p => [p.id, p])), [publishers]);
 
     if (!conflictParts || conflictParts.length === 0) {
         return null;
@@ -104,10 +112,10 @@ export const WeekConflictQueueBanner: React.FC<WeekConflictQueueBannerProps> = (
                     <span style={{ fontSize: '18px' }}>⚠️</span>
                     <div>
                         <strong style={{ color: '#92400E', fontSize: '14px' }}>
-                            Fila de Conflitos de Disponibilidade na Semana ({conflictParts.length} parte{conflictParts.length > 1 ? 's' : ''} pendente{conflictParts.length > 1 ? 's' : ''})
+                            Fila de Revisão / Reatribuição na Semana ({conflictParts.length} parte{conflictParts.length > 1 ? 's' : ''} pendente{conflictParts.length > 1 ? 's' : ''})
                         </strong>
                         <div style={{ color: '#B45309', fontSize: '12px' }}>
-                            Publicador(es) designado(s) informaram ausência/indisponibilidade no Holy Grounds ou pelo Portal.
+                            Parte(s) sinalizada(s) para revisão ou reatribuição por ausência, alteração de privilégio/cadastro ou recusa.
                         </div>
                     </div>
                 </div>
@@ -157,8 +165,13 @@ export const WeekConflictQueueBanner: React.FC<WeekConflictQueueBannerProps> = (
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', paddingTop: '4px' }}>
                 {conflictParts.map(part => {
-                    const pubName = part.resolvedPublisherName || part.rawPublisherName || 'Publicador não definido';
-                    const reason = part.reassignmentReason || part.reassignment_reason || 'Publicador indisponível nesta data';
+                    const matchedPublisher = part.resolvedPublisherId ? publishersById.get(part.resolvedPublisherId) : undefined;
+                    const pubName = matchedPublisher?.name || part.resolvedPublisherName || part.rawPublisherName || 'Publicador não definido';
+                    const meta = resolveReassignmentMeta(part, {
+                        publisher: matchedPublisher,
+                        profileNotifications: profileChangeNotifications,
+                        availabilityNotifications: availabilityChangeNotifications,
+                    });
 
                     return (
                         <div
@@ -167,6 +180,7 @@ export const WeekConflictQueueBanner: React.FC<WeekConflictQueueBannerProps> = (
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'space-between',
+                                gap: '10px',
                                 background: '#FFFFFF',
                                 border: '1px solid #FDE68A',
                                 borderRadius: '6px',
@@ -174,12 +188,33 @@ export const WeekConflictQueueBanner: React.FC<WeekConflictQueueBannerProps> = (
                                 fontSize: '12px',
                             }}
                         >
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                <span style={{ fontWeight: 600, color: '#1F2937' }}>{part.tipoParte} ({part.funcao}):</span>
-                                <span style={{ color: '#DC2626', fontWeight: 600 }}>{pubName}</span>
-                                <span style={{ color: '#6B7280', fontSize: '11px' }}>— {reason}</span>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                    <span
+                                        style={{
+                                            background: meta.chipStyle.background,
+                                            color: meta.chipStyle.color,
+                                            border: `1px solid ${meta.chipStyle.border}`,
+                                            borderRadius: '4px',
+                                            padding: '1px 6px',
+                                            fontSize: '11px',
+                                            fontWeight: 700,
+                                            whiteSpace: 'nowrap',
+                                        }}
+                                    >
+                                        {meta.chipLabel}
+                                    </span>
+                                    <span style={{ fontWeight: 600, color: '#1F2937' }}>{part.tipoParte} ({part.funcao}):</span>
+                                    <span style={{ color: '#DC2626', fontWeight: 600 }}>{pubName}</span>
+                                    <span style={{ color: '#6B7280', fontSize: '11px' }}>— {meta.reasonText}</span>
+                                </div>
+                                {meta.auditLine && (
+                                    <div style={{ color: '#4B5563', fontSize: '11px', paddingLeft: '4px' }}>
+                                        ↳ {meta.auditLine}
+                                    </div>
+                                )}
                             </div>
-                            <div style={{ display: 'flex', gap: '6px' }}>
+                            <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
                                 <button
                                     type="button"
                                     onClick={() => handleDismissPart(part.id)}

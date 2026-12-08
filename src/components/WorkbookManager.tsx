@@ -37,6 +37,8 @@ import { ManualReplacementModal } from './admin/ManualReplacementModal';
 import { WeekConflictQueueBanner } from './admin/WeekConflictQueueBanner';
 import { CSClearanceModal } from './admin/CSClearanceModal';
 import { useAuth } from '../context/AuthContext';
+import { usePublisherProfileNotifications } from '../hooks/usePublisherProfileNotifications';
+import { useAvailabilityNotifications } from '../hooks/useAvailabilityNotifications';
 import { zapiOrchestrator } from '../services/zapiOrchestrator';
 import { generateS89PngBase64 } from '../services/s89Generator';
 import { communicationService } from '../services/communicationService';
@@ -95,6 +97,8 @@ export function WorkbookManager({ publishers, isActive, initialPartId, focusPart
     const [parserWarnings, setParserWarnings] = useState<ImportWarning[]>([]);
     const [historyRecords, setHistoryRecords] = useState<HistoryRecord[]>([]);
     const [eventNotesMap, setEventNotesMap] = useState<Record<string, string>>({});
+    const { notifications: profileChangeNotifications } = usePublisherProfileNotifications();
+    const { notifications: availabilityChangeNotifications } = useAvailabilityNotifications();
 
     // Filtros - carregar do localStorage para persistência
     const [filterWeek, setFilterWeek] = useState<string>(() => localStorage.getItem('wm_filterWeek') || '');
@@ -1110,12 +1114,14 @@ export function WorkbookManager({ publishers, isActive, initialPartId, focusPart
                             />
                         )}
 
-                        {/* Fila Contextual de Conflitos na Semana (Fase 1) */}
+                        {/* Fila Contextual de Revisão / Reatribuição na Semana */}
                         <WeekConflictQueueBanner
                             weekId={filterWeek}
                             conflictParts={weekConflictParts}
                             publishers={publishers}
                             allParts={parts}
+                            profileChangeNotifications={profileChangeNotifications}
+                            availabilityChangeNotifications={availabilityChangeNotifications}
                             onPartsRefresh={() => loadPartsWithFilters()}
                             onDismissConflict={handleDismissConflict}
                         />
@@ -1130,6 +1136,8 @@ export function WorkbookManager({ publishers, isActive, initialPartId, focusPart
                             onEditPart={handleEditPart}
                             eventNotesMap={eventNotesMap}
                             canGenerateRules={canGenerateRules}
+                            profileChangeNotifications={profileChangeNotifications}
+                            availabilityChangeNotifications={availabilityChangeNotifications}
                         />
 
                         {/* Modal de Substituição Manual */}

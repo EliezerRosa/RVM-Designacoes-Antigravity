@@ -5,6 +5,7 @@ import { communicationService } from './communicationService';
 import { supabase } from '../lib/supabase';
 import { loadLastRefusedNameForPart } from './refusalMemoryService';
 import { loadMeetingScheduleBundle, resolveMidweekMeetingInfo } from './meetingScheduleService';
+import { formatAuditTimestampPtBr } from '../utils/reassignmentReasonMeta';
 
 /**
  * Converte motivos internos/legados em texto humano limpo (zero jargão de código/técnico no WhatsApp).
@@ -74,19 +75,50 @@ export function isHeldForManualLeadershipDecision(reason?: string | null): boole
         raw.includes('aguardando confirmação da liderança') ||
         raw.includes('aguardando confirmacao da lideranca') ||
         raw.includes('decisão manual escolhida') ||
-        raw.includes('decisao manual escolhida')
+        raw.includes('decisao manual escolhida') ||
+        raw.includes('mantido esta vez')
     );
 }
 
-function isServiceCommitteeOrRvmLeader(pub: Publisher): boolean {
+/**
+ * Decisores com botões interativos no WhatsApp: SOMENTE SEC (Secretário) e SRVM (Titular).
+ * (Admin sempre recebe tudo com botões via `zapi_admin_phones`.)
+ */
+function isDecisionButtonLeader(pub: Publisher): boolean {
     const funcao = pub.funcao || '';
     const funcaoLower = funcao.toLowerCase();
     const roles = new Set<string>(pub.canonicalProfile?.congregationRoles || []);
-    const isSrvm = funcao.includes('Superintendente da Reunião Vida e Ministério') || roles.has('rvm_overseer') || roles.has('rvm_assistant');
-    const isCca = funcaoLower.includes('coordenador do corpo') || roles.has('cca');
-    const isSec = funcaoLower.includes('secretário') || funcaoLower.includes('secretario') || roles.has('secretary');
-    const isSs = funcaoLower.includes('superintendente de serviço') || funcaoLower.includes('superintendente de servico') || roles.has('service_overseer');
-    return isSrvm || isCca || isSec || isSs;
+    const isSec =
+        roles.has('secretary') ||
+        funcaoLower.includes('secretário') ||
+        funcaoLower.includes('secretario');
+    const isSrvmTitular =
+        roles.has('rvm_overseer') ||
+        (funcao.includes('Superintendente da Reunião Vida e Ministério') && !funcaoLower.includes('ajudante'));
+    return isSec || isSrvmTitular;
+}
+
+/**
+ * Demais membros da liderança que recebem apenas ciência informativa (SEM botões):
+ * CCA, Superintendente de Serviço (SS) e Ajudante do SRVM.
+ */
+function isAwarenessOnlyLeader(pub: Publisher): boolean {
+    const funcaoLower = (pub.funcao || '').toLowerCase();
+    const roles = new Set<string>(pub.canonicalProfile?.congregationRoles || []);
+    const isCca = roles.has('cca') || funcaoLower.includes('coordenador do corpo');
+    const isSs =
+        roles.has('service_overseer') ||
+        funcaoLower.includes('superintendente de serviço') ||
+        funcaoLower.includes('superintendente de servico');
+    const isRvmAssistant =
+        roles.has('rvm_assistant') ||
+        (funcaoLower.includes('ajudante') && funcaoLower.includes('vida e minist'));
+    return isCca || isSs || isRvmAssistant;
+}
+
+function normalizePhoneTail(raw?: string | null): string {
+    const digits = String(raw || '').replace(/\D/g, '');
+    return digits.length >= 10 ? digits.slice(-10) : digits;
 }
 
 async function resolveHumanMeetingDateLabel(weekId?: string, fallbackDate?: string): Promise<string> {
@@ -416,86 +448,219 @@ export const replacementOrchestratorService = {
     },
 
     /**
-     * Fluxo exclusivo para quando um publicador com parte futura é excluído do cadastro:
-     * envia mensagem limpa com botões Sim/Não via WhatsApp para CS (CCA + Secretário + SS) + SRVM (+ Ajd) + Admin.
+     * Protocolo unificado Bloco C (C.1 Exclusão/Inativação + C.2 Perda de Privilégio/Condição):
+     * - Botões (3 opções: Sim trocar / Decidir manual / Manter esta vez) enviados SOMENTE a SEC + SRVM + Admin.
+     * - Demais líderes (CCA, SS, Aj. SRVM) recebem aviso informativo em texto puro (SEM botões).
+     * - Sempre informa QUEM fez a alteração e QUANDO; Admin recebe tudo (botões + detalhes completos).
      */
-    async requestDecisionForExcludedPublisher(
+    async requestLeadershipDecision(
         part: WorkbookPart,
-        excludedPublisherName: string,
+        affectedPublisherName: string,
         publishers: Publisher[],
-        options?: { skipIdempotencyCheck?: boolean }
-    ): Promise<{ sentCount: number; recipients: string[] }> {
-        const recipients: string[] = [];
+        options: {
+            kind: 'removed' | 'privilege';
+            reasonDetail?: string;
+            changedBy?: string;
+            changedAtIso?: string;
+            skipIdempotencyCheck?: boolean;
+        }
+    ): Promise<{ sentCount: number; buttonRecipients: string[]; awarenessRecipients: string[]; recipients: string[] }> {
+        const buttonRecipients: string[] = [];
+        const awarenessRecipients: string[] = [];
+        const isRemoved = options.kind === 'removed';
+        const decisionDispatchType = isRemoved ? 'ALERTA_EXCLUSAO_DECISAO' : 'ALERTA_PRIVILEGIO_DECISAO';
+        const awarenessDispatchType = isRemoved ? 'ALERTA_EXCLUSAO_CIENCIA' : 'ALERTA_PRIVILEGIO_CIENCIA';
+        const prefix = isRemoved ? 'TROCAR_EXCLUIDO' : 'TROCAR_PRIVILEGIO';
+
         try {
             // Idempotência: evita reenviar o mesmo pedido para a mesma parte
-            if (!options?.skipIdempotencyCheck) {
+            if (!options.skipIdempotencyCheck) {
                 const { data: existing } = await supabase
                     .from('zapi_dispatch_log')
                     .select('id')
                     .eq('part_id', part.id)
-                    .eq('dispatch_type', 'ALERTA_EXCLUSAO_DECISAO')
+                    .eq('dispatch_type', decisionDispatchType)
                     .eq('status', 'SUCCESS')
                     .limit(1);
                 if (existing && existing.length > 0) {
-                    return { sentCount: 0, recipients: [] };
+                    return { sentCount: 0, buttonRecipients: [], awarenessRecipients: [], recipients: [] };
                 }
             }
 
-            const targetPhones = new Set<string>(await zapiOrchestrator.getAdminPhones());
+            const adminPhoneMap = new Map<string, string>(); // tail10 -> raw
+            for (const p of await zapiOrchestrator.getAdminPhones()) {
+                const tail = normalizePhoneTail(p);
+                if (tail.length >= 10) adminPhoneMap.set(tail, p);
+            }
+
+            const decisionLeaderMap = new Map<string, { phone: string; name: string }>(); // SEC + SRVM
+            const awarenessLeaderMap = new Map<string, { phone: string; name: string }>(); // CCA + SS + Aj. SRVM
+
             for (const pub of publishers) {
-                if (!pub.phone) continue;
-                if (isServiceCommitteeOrRvmLeader(pub)) {
-                    targetPhones.add(pub.phone);
+                if (!pub.phone || pub.isServing === false) continue;
+                const tail = normalizePhoneTail(pub.phone);
+                if (tail.length < 10) continue;
+                if (isDecisionButtonLeader(pub)) {
+                    decisionLeaderMap.set(tail, { phone: pub.phone, name: pub.name });
+                } else if (isAwarenessOnlyLeader(pub)) {
+                    awarenessLeaderMap.set(tail, { phone: pub.phone, name: pub.name });
                 }
+            }
+
+            // Remove das mensagens sem botões qualquer telefone que já receberá botões (SEC, SRVM ou Admin)
+            for (const tail of [...decisionLeaderMap.keys(), ...adminPhoneMap.keys()]) {
+                awarenessLeaderMap.delete(tail);
             }
 
             const dateLabel = await resolveHumanMeetingDateLabel(part.weekId, part.date);
             const partLabel = part.tituloParte || part.tipoParte || 'Designação';
-            const message =
-                `⚠️ *Atenção — Publicador Excluído com Designação Futura*\n\n` +
-                `👤 *Designado anterior:* ${excludedPublisherName}\n` +
+            const cleanReason = sanitizeHumanReason(options.reasonDetail || part.reassignmentReason || '');
+            const whenLabel = formatAuditTimestampPtBr(options.changedAtIso || part.reassignmentMarkedAt || new Date().toISOString());
+            const whoLabel = String(options.changedBy || '').trim();
+            const auditDetail = whoLabel && whenLabel
+                ? `📝 *Alterado por:* ${whoLabel} (${whenLabel})`
+                : whoLabel
+                    ? `📝 *Alterado por:* ${whoLabel}`
+                    : whenLabel
+                        ? `📝 *Registrado em:* ${whenLabel}`
+                        : '';
+
+            const header = isRemoved
+                ? `⚠️ *Atenção — Publicador Excluído/Inativado com Designação Futura*`
+                : `⚠️ *Atenção — Alteração de Privilégio com Designação Futura*`;
+            const explanation = isRemoved
+                ? `Por se tratar de exclusão ou inativação no cadastro, a substituição automática não foi acionada.`
+                : `O publicador deixou de atender aos requisitos desta parte${cleanReason ? ` (${cleanReason})` : ''}. A substituição automática não foi acionada.`;
+
+            const baseBody =
+                `${header}\n\n` +
+                `👤 *Designado atual:* ${affectedPublisherName}\n` +
                 `📖 *Parte:* ${partLabel}\n` +
-                `📅 *Reunião:* ${dateLabel}\n\n` +
-                `Por se tratar de exclusão do cadastro, a substituição automática não foi acionada.\n\n` +
-                `Deseja acionar a substituição agora ou prefere decidir manualmente?`;
+                `📅 *Reunião:* ${dateLabel}\n` +
+                (auditDetail ? `${auditDetail}\n` : '') +
+                `\n${explanation}`;
+
+            const decisionMessage =
+                `${baseBody}\n\n` +
+                `Como deseja proceder? *(Caso não haja resposta, este lembrete será reenviado a cada 3 dias até a decisão.)*`;
+
+            const awarenessMessage =
+                `${baseBody}\n\n` +
+                `ℹ️ *Informativo:* os botões de decisão foram enviados ao Secretário e ao Superintendente da RVM. Assim que decidirem, você receberá a confirmação.`;
 
             const buttonActions: Array<{ id: string; type: 'REPLY'; label: string }> = [
-                { id: `TROCAR_EXCLUIDO_SIM:${part.id}`, type: 'REPLY', label: '✅ Sim, trocar agora' },
-                { id: `TROCAR_EXCLUIDO_NAO:${part.id}`, type: 'REPLY', label: '❌ Não (decidir manual)' },
+                { id: `${prefix}_SIM:${part.id}`, type: 'REPLY', label: '✅ Sim, trocar agora' },
+                { id: `${prefix}_NAO:${part.id}`, type: 'REPLY', label: '✏️ Decidir manual' },
+                { id: `${prefix}_MANTER:${part.id}`, type: 'REPLY', label: '❌ Manter esta vez' },
             ];
 
             let sentCount = 0;
-            for (const phone of targetPhones) {
-                if (!phone) continue;
-                let res = await zapiOrchestrator.sendButtonActionsDirect(phone, message, buttonActions);
+
+            // 1. Enviar COM os 3 botões para SEC + SRVM (não-admin)
+            for (const [tail, info] of decisionLeaderMap.entries()) {
+                if (adminPhoneMap.has(tail)) continue; // Admin recebe abaixo com resumo completo + botões
+                let res = await zapiOrchestrator.sendButtonActionsDirect(info.phone, decisionMessage, buttonActions);
                 if (!res.success) {
                     res = await zapiOrchestrator.sendButtonListDirect(
-                        phone,
-                        message,
+                        info.phone,
+                        decisionMessage,
                         buttonActions.map(b => ({ id: b.id, label: b.label }))
                     );
                 }
                 if (!res.success) {
-                    res = await zapiOrchestrator.sendTextDirect(phone, message);
+                    res = await zapiOrchestrator.sendTextDirect(info.phone, decisionMessage);
                 }
                 await zapiOrchestrator.logDispatch(
                     part.id,
-                    'ALERTA_EXCLUSAO_DECISAO',
-                    phone,
+                    decisionDispatchType,
+                    info.phone,
                     res.success ? 'SUCCESS' : `ERROR: ${res.error || 'send_failed'}`,
                     res.messageId || null
                 );
                 if (res.success) {
                     sentCount++;
-                    recipients.push(phone);
+                    buttonRecipients.push(info.phone);
                 }
             }
 
-            return { sentCount, recipients };
+            // 2. Enviar SOMENTE TEXTO (sem botões) para CCA + SS + Aj. SRVM
+            for (const info of awarenessLeaderMap.values()) {
+                const res = await zapiOrchestrator.sendTextDirect(info.phone, awarenessMessage);
+                await zapiOrchestrator.logDispatch(
+                    part.id,
+                    awarenessDispatchType,
+                    info.phone,
+                    res.success ? 'SUCCESS' : `ERROR: ${res.error || 'send_failed'}`,
+                    res.messageId || null
+                );
+                if (res.success) {
+                    sentCount++;
+                    awarenessRecipients.push(info.phone);
+                }
+            }
+
+            // 3. Para o Admin TUDO: recebe COM os 3 botões + rastreio completo dos envios
+            const decisionNames = [...decisionLeaderMap.values()].map(v => v.name);
+            const awarenessNames = [...awarenessLeaderMap.values()].map(v => v.name);
+            const adminSuffix =
+                `\n\n🛡️ *Visão Admin*\n` +
+                `• ID da parte: \`${part.id.slice(0, 8)}\`\n` +
+                `• Com botões (SEC/SRVM): ${decisionNames.length > 0 ? decisionNames.join(', ') : 'somente Admin'}\n` +
+                `• Somente ciência (sem botões): ${awarenessNames.length > 0 ? awarenessNames.join(', ') : 'nenhum'}`;
+            const adminMessage = `${decisionMessage}${adminSuffix}`;
+
+            for (const adminPhone of adminPhoneMap.values()) {
+                let res = await zapiOrchestrator.sendButtonActionsDirect(adminPhone, adminMessage, buttonActions);
+                if (!res.success) {
+                    res = await zapiOrchestrator.sendButtonListDirect(
+                        adminPhone,
+                        adminMessage,
+                        buttonActions.map(b => ({ id: b.id, label: b.label }))
+                    );
+                }
+                if (!res.success) {
+                    res = await zapiOrchestrator.sendTextDirect(adminPhone, adminMessage);
+                }
+                await zapiOrchestrator.logDispatch(
+                    part.id,
+                    decisionDispatchType,
+                    adminPhone,
+                    res.success ? 'SUCCESS' : `ERROR: ${res.error || 'send_failed'}`,
+                    res.messageId || null
+                );
+                if (res.success) {
+                    sentCount++;
+                    buttonRecipients.push(adminPhone);
+                }
+            }
+
+            return {
+                sentCount,
+                buttonRecipients,
+                awarenessRecipients,
+                recipients: [...buttonRecipients, ...awarenessRecipients],
+            };
         } catch (err) {
-            console.error('[ReplacementOrchestrator] Erro ao enviar pedido de decisão para publicador excluído:', err);
-            return { sentCount: 0, recipients };
+            console.error('[ReplacementOrchestrator] Erro ao enviar pedido de decisão à liderança:', err);
+            return { sentCount: 0, buttonRecipients: [], awarenessRecipients: [], recipients: [] };
         }
+    },
+
+    /**
+     * Compatibilidade legada: delega C.1 (exclusão/inativação) para `requestLeadershipDecision`.
+     */
+    async requestDecisionForExcludedPublisher(
+        part: WorkbookPart,
+        excludedPublisherName: string,
+        publishers: Publisher[],
+        options?: { skipIdempotencyCheck?: boolean; changedBy?: string; changedAtIso?: string }
+    ): Promise<{ sentCount: number; recipients: string[]; buttonRecipients: string[]; awarenessRecipients: string[] }> {
+        return this.requestLeadershipDecision(part, excludedPublisherName, publishers, {
+            kind: 'removed',
+            changedBy: options?.changedBy,
+            changedAtIso: options?.changedAtIso,
+            skipIdempotencyCheck: options?.skipIdempotencyCheck,
+        });
     },
 
     async executeHumanFallbackAlert(partId: string, parts: WorkbookPart[], publishers: Publisher[]) {

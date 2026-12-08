@@ -170,25 +170,81 @@ function formatBrtShortTimestamp(iso?: string | null): string {
   }
 }
 
-function isAuthorizedForExcludedPublisherDecision(pubData: any): boolean {
+function isAuthorizedForLeadershipDecision(pubData: any): boolean {
   if (!pubData) return false;
   const funcao = String(pubData.funcao || "").toLowerCase();
   const role = String(pubData.role || "").toLowerCase();
   const roles = new Set<string>(Array.isArray(pubData.canonicalProfile?.congregationRoles) ? pubData.canonicalProfile.congregationRoles : []);
-  return (
-    role === "admin" ||
-    funcao.includes("superintendente da reunião vida e ministério") ||
-    funcao.includes("coordenador do corpo") ||
-    funcao.includes("secretário") ||
-    funcao.includes("secretario") ||
-    funcao.includes("superintendente de serviço") ||
-    funcao.includes("superintendente de servico") ||
-    roles.has("cca") ||
+  const isAdmin = role === "admin";
+  const isSec =
     roles.has("secretary") ||
-    roles.has("service_overseer") ||
+    funcao.includes("secretário") ||
+    funcao.includes("secretario");
+  const isSrvmTitular =
     roles.has("rvm_overseer") ||
-    roles.has("rvm_assistant")
-  );
+    (funcao.includes("superintendente da reunião vida e ministério") && !funcao.includes("ajudante"));
+  return isAdmin || isSec || isSrvmTitular;
+}
+
+function formatNowBrtLabel(): string {
+  try {
+    return new Date().toLocaleString("pt-BR", {
+      timeZone: "America/Sao_Paulo",
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return new Date().toISOString().slice(0, 16).replace("T", " ");
+  }
+}
+
+async function notifyOtherLeadersOfDecision(
+  actorPhone: string,
+  message: string
+): Promise<void> {
+  try {
+    const targetPhones = new Map<string, string>(); // last8 -> raw phone
+    const addPhone = (raw?: string | null) => {
+      const d = cleanPhoneDigits(String(raw || ""));
+      if (d.length >= 8 && !phoneMatches(d, actorPhone)) {
+        targetPhones.set(d.slice(-8), d.startsWith("55") ? d : `55${d}`);
+      }
+    };
+
+    try {
+      const { data: admCfg } = await supabase.from("app_settings").select("value").eq("key", "zapi_admin_phones").maybeSingle();
+      if (Array.isArray(admCfg?.value)) {
+        for (const ap of admCfg.value) addPhone(String(ap || ""));
+      }
+    } catch { /* ignore */ }
+
+    const { data: allPubs } = await supabase.from("publishers").select("id, data");
+    const leaderRoleSet = new Set(["cca", "secretary", "service_overseer", "rvm_overseer", "rvm_assistant"]);
+    for (const row of allPubs || []) {
+      const d = (row as any).data || {};
+      if (d.isServing === false) continue;
+      const roles: string[] = Array.isArray(d.canonicalProfile?.congregationRoles) ? d.canonicalProfile.congregationRoles.map(String) : [];
+      const funcao = String(d.funcao || "").toLowerCase();
+      const isLeader =
+        roles.some((r) => leaderRoleSet.has(r)) ||
+        funcao.includes("superintendente da reunião vida e ministério") ||
+        funcao.includes("coordenador do corpo") ||
+        funcao.includes("secretário") ||
+        funcao.includes("secretario") ||
+        funcao.includes("superintendente de serviço") ||
+        funcao.includes("superintendente de servico");
+      if (isLeader) addPhone(d.phone || d.contact_phone);
+    }
+
+    for (const phone of targetPhones.values()) {
+      await dispatchTextMessage(phone, message);
+    }
+  } catch (err) {
+    console.warn("[zapi-smart-webhook] Falha não-bloqueante ao enviar recibo de desfecho à liderança:", err);
+  }
 }
 
 /** 
@@ -588,14 +644,21 @@ async function processWebhookPayload(body: any) {
     // --------------------------------------------------------------------------
 
     // VIA A: Botão Clicado ou Opção de Lista Selecionada
+    let leadershipDecisionKind: "removed" | "privilege" = "removed";
     if (buttonId) {
       matchedBy = listRowId ? "LIST_OPTION" : "BUTTON";
       const bIdUpper = String(buttonId).toUpperCase().trim();
-      if (bIdUpper.startsWith("TROCAR_EXCLUIDO_SIM:")) {
+      if (bIdUpper.startsWith("TROCAR_EXCLUIDO_SIM:") || bIdUpper.startsWith("TROCAR_PRIVILEGIO_SIM:")) {
         detectedIntent = "APROVAR_TROCA_EXCLUIDO";
+        leadershipDecisionKind = bIdUpper.startsWith("TROCAR_PRIVILEGIO_") ? "privilege" : "removed";
         targetPartId = buttonId.split(":")[1]?.trim() || null;
-      } else if (bIdUpper.startsWith("TROCAR_EXCLUIDO_NAO:")) {
+      } else if (bIdUpper.startsWith("TROCAR_EXCLUIDO_NAO:") || bIdUpper.startsWith("TROCAR_PRIVILEGIO_NAO:")) {
         detectedIntent = "MANTER_TROCA_MANUAL";
+        leadershipDecisionKind = bIdUpper.startsWith("TROCAR_PRIVILEGIO_") ? "privilege" : "removed";
+        targetPartId = buttonId.split(":")[1]?.trim() || null;
+      } else if (bIdUpper.startsWith("TROCAR_EXCLUIDO_MANTER:") || bIdUpper.startsWith("TROCAR_PRIVILEGIO_MANTER:")) {
+        detectedIntent = "MANTER_ESTA_VEZ";
+        leadershipDecisionKind = bIdUpper.startsWith("TROCAR_PRIVILEGIO_") ? "privilege" : "removed";
         targetPartId = buttonId.split(":")[1]?.trim() || null;
       } else if (bIdUpper.includes("CONFIRM") || bIdUpper === "SIM") {
         detectedIntent = "CONFIRMAR";
@@ -955,106 +1018,120 @@ async function processWebhookPayload(body: any) {
     const greeting = getGreeting();
     const honorific = getHonorific(publisherData?.gender || targetPart?.gender || "brother");
 
-    // CENÁRIO 0: DECISÃO DA LIDERANÇA (CS + SRVM + Admin) PARA PUBLICADOR EXCLUÍDO
-    if (detectedIntent === "APROVAR_TROCA_EXCLUIDO" || detectedIntent === "MANTER_TROCA_MANUAL") {
+    // CENÁRIO 0: DECISÃO DA LIDERANÇA (SOMENTE SEC + SRVM + Admin) PARA C.1 (EXCLUSÃO) E C.2 (PRIVILÉGIO)
+    if (
+      detectedIntent === "APROVAR_TROCA_EXCLUIDO" ||
+      detectedIntent === "MANTER_TROCA_MANUAL" ||
+      detectedIntent === "MANTER_ESTA_VEZ"
+    ) {
       const tipoParte = targetPart?.part_title || targetPart?.tipo_parte || "sua designação";
       const meetingLabel = targetPart
         ? await resolveEffectiveMeetingDateLabel(targetPart.week_id, targetPart.date)
         : "";
       const partDateStr = meetingLabel ? ` da reunião de *${meetingLabel}*` : "";
+      const ctxLabel = leadershipDecisionKind === "privilege" ? "após alteração de privilégio" : "após exclusão/inativação do cadastro";
+
+      let isConfiguredAdmin = false;
+      try {
+        const { data: admCfg } = await supabase.from("app_settings").select("value").eq("key", "zapi_admin_phones").maybeSingle();
+        const admList: string[] = Array.isArray(admCfg?.value) ? admCfg.value : [];
+        isConfiguredAdmin = admList.some((ap: string) => phoneMatches(senderPhone, String(ap || "")));
+      } catch {
+        isConfiguredAdmin = false;
+      }
+
+      const isAuthorizedLeader = isConfiguredAdmin || isAuthorizedForLeadershipDecision(publisherData?.data);
+      const currentReasonLower = String(targetPart?.reassignment_reason || "").toLowerCase();
+      const alreadyDecided =
+        !targetPart?.needs_reassignment ||
+        String(targetPart?.status || "").toUpperCase() === "EM_SUBSTITUICAO" ||
+        currentReasonLower.includes("substituição autorizada por") ||
+        currentReasonLower.includes("substituicao autorizada por") ||
+        currentReasonLower.includes("decisão manual escolhida por") ||
+        currentReasonLower.includes("decisao manual escolhida por") ||
+        currentReasonLower.includes("mantido esta vez por");
 
       if (!targetPart) {
         actionTaken = "IGNORED_PART_NOT_FOUND";
-      } else if (!isAuthorizedForExcludedPublisherDecision(publisherData?.data)) {
-        // Verifica também se o telefone pertence a um admin configurado em app_settings
-        let isConfiguredAdmin = false;
-        try {
-          const { data: admCfg } = await supabase.from("app_settings").select("value").eq("key", "zapi_admin_phones").maybeSingle();
-          const admList: string[] = Array.isArray(admCfg?.value) ? admCfg.value : [];
-          isConfiguredAdmin = admList.some((ap: string) => phoneMatches(senderPhone, String(ap || "")));
-        } catch {
-          isConfiguredAdmin = false;
-        }
-        if (!isConfiguredAdmin) {
-          actionTaken = "IGNORED_UNAUTHORIZED_LEADER";
-          outboundReply = `⚠️ ${greeting}, ${honorific} *${pubName}*. Apenas os irmãos responsáveis (Comissão de Serviço, SRVM ou Admin) podem confirmar essa decisão.`;
-          await dispatchTextMessage(replyPhone, outboundReply);
-        } else {
-          // Libera fluxo abaixo para admin configurado
-          if (detectedIntent === "APROVAR_TROCA_EXCLUIDO") {
-            const approvalReason = `Substituição autorizada por ${pubName} após exclusão do cadastro`;
-            const nowAuthIso = new Date().toISOString();
-            await supabase
-              .from("workbook_parts")
-              .update({
-                status: "EM_SUBSTITUICAO",
-                reassignment_reason: approvalReason,
-                needs_reassignment: true,
-                had_refusal: true,
-                reassignment_marked_at: nowAuthIso,
-                status_changed_at: nowAuthIso,
-              })
-              .eq("id", targetPart.id);
-            actionTaken = "EXCLUDED_SWAP_APPROVED";
-            outboundReply = `✅ *Substituição autorizada!*\n\n${greeting}, ${honorific} *${pubName}*! Confirmamos sua autorização para substituir *${tipoParte}*${partDateStr}.\n\nO sistema vai selecionar o próximo irmão disponível e enviar o convite em seguida. 🙏`;
-            await dispatchTextMessage(replyPhone, outboundReply);
-            try {
-              await dispatchGitHubAction(targetPart, targetPart.resolved_publisher_name || "Publicador excluído", approvalReason);
-            } catch (ghErr: any) {
-              console.error("[zapi-smart-webhook] Erro ao disparar substituição autorizada (admin):", ghErr);
-            }
-          } else {
-            const manualReason = `Decisão manual escolhida por ${pubName} após exclusão do cadastro`;
-            await supabase
-              .from("workbook_parts")
-              .update({ reassignment_reason: manualReason, needs_reassignment: true })
-              .eq("id", targetPart.id);
-            actionTaken = "EXCLUDED_SWAP_HELD_MANUAL";
-            outboundReply = `👍 *Decisão registrada!*\n\n${greeting}, ${honorific} *${pubName}*! A parte *${tipoParte}*${partDateStr} permanece reservada para escolha manual no painel. 🙏`;
-            await dispatchTextMessage(replyPhone, outboundReply);
-          }
-        }
-      } else if (!targetPart.needs_reassignment) {
+      } else if (!isAuthorizedLeader) {
+        actionTaken = "IGNORED_UNAUTHORIZED_LEADER";
+        outboundReply = `⚠️ ${greeting}, ${honorific} *${pubName}*. Apenas o Secretário, o Superintendente da RVM ou o Admin podem confirmar esta decisão.`;
+        await dispatchTextMessage(replyPhone, outboundReply);
+      } else if (alreadyDecided) {
         actionTaken = "ALREADY_RESOLVED";
-        outboundReply = `ℹ️ ${greeting}, ${honorific} *${pubName}*. A parte *${tipoParte}*${partDateStr} já foi atualizada anteriormente.`;
+        outboundReply = `ℹ️ ${greeting}, ${honorific} *${pubName}*. A parte *${tipoParte}*${partDateStr} já teve uma decisão registrada anteriormente.`;
         await dispatchTextMessage(replyPhone, outboundReply);
-      } else if (detectedIntent === "APROVAR_TROCA_EXCLUIDO") {
-        const approvalReason = `Substituição autorizada por ${pubName} após exclusão do cadastro`;
-        const nowAuthIso = new Date().toISOString();
-        await supabase
-          .from("workbook_parts")
-          .update({
-            status: "EM_SUBSTITUICAO",
-            reassignment_reason: approvalReason,
-            needs_reassignment: true,
-            had_refusal: true,
-            reassignment_marked_at: nowAuthIso,
-            status_changed_at: nowAuthIso,
-          })
-          .eq("id", targetPart.id);
-
-        actionTaken = "EXCLUDED_SWAP_APPROVED";
-        outboundReply = `✅ *Substituição autorizada!*\n\n${greeting}, ${honorific} *${pubName}*! Confirmamos sua autorização para substituir *${tipoParte}*${partDateStr}.\n\nO sistema vai selecionar o próximo irmão disponível e enviar o convite em seguida. 🙏`;
-        await dispatchTextMessage(replyPhone, outboundReply);
-
-        try {
-          await dispatchGitHubAction(targetPart, targetPart.resolved_publisher_name || "Publicador excluído", approvalReason);
-        } catch (ghErr: any) {
-          console.error("[zapi-smart-webhook] Erro ao disparar substituição autorizada de publicador excluído:", ghErr);
-        }
       } else {
-        const manualReason = `Decisão manual escolhida por ${pubName} após exclusão do cadastro`;
-        await supabase
-          .from("workbook_parts")
-          .update({
-            reassignment_reason: manualReason,
-            needs_reassignment: true,
-          })
-          .eq("id", targetPart.id);
+        const nowAuthIso = new Date().toISOString();
+        const whenBr = formatNowBrtLabel();
+        const currentAssignee = targetPart.resolved_publisher_name || targetPart.raw_publisher_name || "Designado atual";
 
-        actionTaken = "EXCLUDED_SWAP_HELD_MANUAL";
-        outboundReply = `👍 *Decisão registrada!*\n\n${greeting}, ${honorific} *${pubName}*! A parte *${tipoParte}*${partDateStr} permanece reservada para escolha manual no painel. 🙏`;
-        await dispatchTextMessage(replyPhone, outboundReply);
+        if (detectedIntent === "APROVAR_TROCA_EXCLUIDO") {
+          const approvalReason = `Substituição autorizada por ${pubName} em ${whenBr} ${ctxLabel}`;
+          await supabase
+            .from("workbook_parts")
+            .update({
+              status: "EM_SUBSTITUICAO",
+              reassignment_reason: approvalReason,
+              needs_reassignment: true,
+              had_refusal: leadershipDecisionKind === "removed",
+              reassignment_marked_at: nowAuthIso,
+              status_changed_at: nowAuthIso,
+            })
+            .eq("id", targetPart.id);
+
+          actionTaken = leadershipDecisionKind === "privilege" ? "PRIVILEGE_SWAP_APPROVED" : "EXCLUDED_SWAP_APPROVED";
+          outboundReply = `✅ *Substituição autorizada!*\n\n${greeting}, ${honorific} *${pubName}*! Confirmamos sua autorização para substituir *${currentAssignee}* em *${tipoParte}*${partDateStr}.\n\nO sistema vai selecionar o próximo irmão disponível e enviar o convite em seguida. 🙏`;
+          await dispatchTextMessage(replyPhone, outboundReply);
+
+          await notifyOtherLeadersOfDecision(
+            senderPhone,
+            `ℹ️ *Decisão registrada*\n\n*${pubName}* autorizou a substituição automática de *${currentAssignee}* em *${tipoParte}*${partDateStr} (${whenBr}).`
+          );
+
+          try {
+            await dispatchGitHubAction(targetPart, currentAssignee, approvalReason);
+          } catch (ghErr: any) {
+            console.error("[zapi-smart-webhook] Erro ao disparar substituição autorizada:", ghErr);
+          }
+        } else if (detectedIntent === "MANTER_TROCA_MANUAL") {
+          const manualReason = `Decisão manual escolhida por ${pubName} em ${whenBr} ${ctxLabel}`;
+          await supabase
+            .from("workbook_parts")
+            .update({
+              reassignment_reason: manualReason,
+              needs_reassignment: true,
+            })
+            .eq("id", targetPart.id);
+
+          actionTaken = leadershipDecisionKind === "privilege" ? "PRIVILEGE_SWAP_HELD_MANUAL" : "EXCLUDED_SWAP_HELD_MANUAL";
+          outboundReply = `✏️ *Decisão manual registrada!*\n\n${greeting}, ${honorific} *${pubName}*! A parte *${tipoParte}*${partDateStr} (*${currentAssignee}*) permanece reservada para escolha manual no painel, sem novas cobranças automáticas. 🙏`;
+          await dispatchTextMessage(replyPhone, outboundReply);
+
+          await notifyOtherLeadersOfDecision(
+            senderPhone,
+            `ℹ️ *Decisão registrada*\n\n*${pubName}* optou por definir manualmente a substituição de *${currentAssignee}* em *${tipoParte}*${partDateStr} (${whenBr}).`
+          );
+        } else {
+          // 3ª opção: "❌ Manter esta vez" — mantém a designação atual e dispensa o alerta da fila
+          const keepReason = `Mantido esta vez por ${pubName} em ${whenBr} ${ctxLabel}`;
+          await supabase
+            .from("workbook_parts")
+            .update({
+              needs_reassignment: false,
+              reassignment_reason: keepReason,
+            })
+            .eq("id", targetPart.id);
+
+          actionTaken = leadershipDecisionKind === "privilege" ? "PRIVILEGE_KEPT_THIS_TIME" : "EXCLUDED_KEPT_THIS_TIME";
+          outboundReply = `✅ *Designação mantida desta vez!*\n\n${greeting}, ${honorific} *${pubName}*! A parte *${tipoParte}*${partDateStr} permanece com *${currentAssignee}* e o alerta foi encerrado. 🙏`;
+          await dispatchTextMessage(replyPhone, outboundReply);
+
+          await notifyOtherLeadersOfDecision(
+            senderPhone,
+            `ℹ️ *Decisão registrada*\n\n*${pubName}* decidiu *manter desta vez* a designação de *${currentAssignee}* em *${tipoParte}*${partDateStr} (${whenBr}).`
+          );
+        }
       }
     }
 

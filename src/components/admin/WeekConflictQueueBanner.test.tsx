@@ -22,31 +22,54 @@ test('WeekConflictQueueBanner: retorna null quando lista de conflitos está vazi
     assert.equal(container.firstChild, null);
 });
 
-test('WeekConflictQueueBanner: renderiza banner contextual com os dados do conflito', () => {
+test('WeekConflictQueueBanner: renderiza banner contextual com chip dinâmico e autoria (quem/quando)', () => {
     installDom();
     const part = buildWorkbookPart({
         id: 'part-conf-1',
-        weekId: '2026-11-23',
-        tipoParte: 'Leitura da Bíblia',
+        weekId: '2026-12-28',
+        tipoParte: 'Leitor EBC',
         funcao: 'Titular',
-        resolvedPublisherName: 'Carlos Silva',
+        resolvedPublisherId: 'pub-carlos',
+        resolvedPublisherName: 'Carlos Ramos',
         needsReassignment: true,
-        reassignmentReason: 'Publicador informou ausência no HG',
+        reassignmentReason: 'Privilégio de Leitor do EBC removido no cadastro',
+        reassignmentMarkedAt: '2026-12-08T01:05:00Z',
         status: WorkbookStatus.DESIGNADA,
     });
 
-    const { getByText } = render(
+    const { getByText, queryByText } = render(
         <WeekConflictQueueBanner
-            weekId="2026-11-23"
+            weekId="2026-12-28"
             conflictParts={[part]}
             publishers={[]}
             allParts={[part]}
+            profileChangeNotifications={[
+                {
+                    id: 10,
+                    history_id: 1,
+                    publisher_id: 'pub-carlos',
+                    publisher_name: 'Carlos Ramos',
+                    severity: 'warning',
+                    summary: 'Privilégio de Leitor do EBC removido',
+                    changed_fields: ['privileges.canReadCBS'],
+                    affected_part_ids: ['part-conf-1'],
+                    affected_part_count: 1,
+                    source: 'sync',
+                    author_label: 'Israel Vieira',
+                    dismissed_at: null,
+                    dismissed_by: null,
+                    created_at: '2026-11-10T01:04:00Z',
+                },
+            ]}
         />
     );
 
-    assert.ok(getByText(/Fila de Conflitos de Disponibilidade na Semana \(1 parte pendente\)/));
-    assert.ok(getByText(/Carlos Silva/));
-    assert.ok(getByText(/Publicador informou ausência no HG/));
+    assert.ok(getByText(/Fila de Revisão \/ Reatribuição na Semana \(1 parte pendente\)/));
+    assert.equal(queryByText(/Holy Grounds/i), null);
+    assert.ok(getByText(/⚠️ Privilégio/));
+    assert.ok(getByText(/Carlos Ramos/));
+    assert.ok(getByText(/Privilégio de Leitor do EBC removido no cadastro/));
+    assert.ok(getByText(/Alterado por Israel Vieira/));
 });
 
 test('WeekConflictQueueBanner: dispensar chama callback onDismissConflict', async () => {

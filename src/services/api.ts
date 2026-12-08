@@ -214,13 +214,26 @@ export const api = {
         }
 
         // 4) Se perfil estrutural mudou (privilégios, gênero, restrições, etc.),
-        //    registra via RPC dedicada (history + notification para banner admin).
+        //    registra via RPC dedicada (history + notification para banner admin)
+        //    e audita partes futuras elegíveis com simetria total (C.1/C.2).
         if (profChanged) {
             try {
                 await this.recordPublisherProfileChange(publisherToPersist.id, prev, publisherToPersist);
             } catch (e) {
                 console.warn('[API] recordPublisherProfileChange falhou:', e);
             }
+            void import('./publisherEligibilityAuditService')
+                .then(({ hasEligibilityAffectingPublisherDiff, auditAndFlagIneligiblePartsForPublisher }) => {
+                    if (!hasEligibilityAffectingPublisherDiff(prev, publisherToPersist)) return;
+                    const authorLabel = getProfileAuthor().authorLabel || 'Operador RVM';
+                    return auditAndFlagIneligiblePartsForPublisher(publisherToPersist, {
+                        authorLabel,
+                        changedAtIso: new Date().toISOString(),
+                    });
+                })
+                .catch(e => {
+                    console.warn('[API] auditAndFlagIneligiblePartsForPublisher falhou (não bloqueante):', e);
+                });
         }
 
         console.log(`[API] Publisher ${publisherToPersist.name} updated (avail=${availChanged}, profile=${profChanged}, nameChanged=${nameChanged})`);

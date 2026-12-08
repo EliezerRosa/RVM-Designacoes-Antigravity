@@ -384,15 +384,21 @@ test('ReplacementOrchestrator - higiene Z-API remove termos técnicos/código e 
 
     const origGetAdminPhones = zapiOrchestrator.getAdminPhones;
     const origSendButtons = zapiOrchestrator.sendButtonActionsDirect;
+    const origSendText = zapiOrchestrator.sendTextDirect;
     const origLogDispatch = zapiOrchestrator.logDispatch;
 
     const sentButtons: Array<{ phone: string; message: string; buttons: Array<{ id: string; label: string }> }> = [];
+    const sentTexts: Array<{ phone: string; message: string }> = [];
     const loggedTypes: string[] = [];
 
     zapiOrchestrator.getAdminPhones = async () => ['27999990000'];
     zapiOrchestrator.sendButtonActionsDirect = async (phone, message, buttonActions) => {
         sentButtons.push({ phone, message, buttons: buttonActions.map(b => ({ id: b.id, label: b.label })) });
         return { success: true, messageId: 'btn-ok' };
+    };
+    zapiOrchestrator.sendTextDirect = async (phone, message) => {
+        sentTexts.push({ phone, message });
+        return { success: true, messageId: 'txt-ok' };
     };
     zapiOrchestrator.logDispatch = async (_partId, dispatchType) => {
         loggedTypes.push(String(dispatchType));
@@ -407,28 +413,72 @@ test('ReplacementOrchestrator - higiene Z-API remove termos técnicos/código e 
         const regular = makePub('pub-reg', 'Irmão Comum', '27999990099', 'Ancião');
         const part = makePart({ id: 'part-vinicius', weekId: '2026-12-21', date: '2026-12-21', tipoParte: 'Iniciando Conversas (Ajudante)', tituloParte: '4. Iniciando conversas - Ajudante' });
 
+        // C.1 Exclusão: botões (3 opções) SOMENTE para SEC + SRVM + Admin; ciência sem botões para CCA + SS + Aj. SRVM
         const res = await replacementOrchestratorService.requestDecisionForExcludedPublisher(
             part,
             'Vinicius Pessanha',
             [srvm, ajd, cca, sec, ss, regular],
-            { skipIdempotencyCheck: true }
+            { skipIdempotencyCheck: true, changedBy: 'Marcos Rogério Oliveira', changedAtIso: '2026-12-06T22:22:00Z' }
         );
 
         assert.equal(res.sentCount, 6);
         assert.deepEqual(
             sentButtons.map(s => s.phone).sort(),
-            ['27999990000', '27999990011', '27999990012', '27999990013', '27999990014', '27999990015'],
-            'Deve enviar para Admin + SRVM + Ajudante + CS (CCA, Secretário, SS) e NUNCA para publicador comum'
+            ['27999990000', '27999990011', '27999990014'],
+            'Botões devem ir SOMENTE para SEC + SRVM + Admin'
+        );
+        assert.deepEqual(
+            sentTexts.map(s => s.phone).sort(),
+            ['27999990012', '27999990013', '27999990015'],
+            'CCA, SS e Ajudante SRVM devem receber apenas ciência em texto puro (sem botões), nunca publicador comum'
         );
         assert.deepEqual(
             sentButtons[0].buttons.map(b => b.id),
-            ['TROCAR_EXCLUIDO_SIM:part-vinicius', 'TROCAR_EXCLUIDO_NAO:part-vinicius']
+            [
+                'TROCAR_EXCLUIDO_SIM:part-vinicius',
+                'TROCAR_EXCLUIDO_NAO:part-vinicius',
+                'TROCAR_EXCLUIDO_MANTER:part-vinicius',
+            ]
         );
+        assert.match(sentButtons[0].message, /Marcos Rogério Oliveira/);
+        assert.match(sentTexts[0].message, /Marcos Rogério Oliveira/);
+        assert.match(sentButtons.find(s => s.phone === '27999990000')!.message, /Visão Admin/);
         assert.doesNotMatch(sentButtons[0].message, /soft-delete|ext-sync|Auto-Healing|PROPOSTA|DESIGNADA/i);
-        assert.ok(loggedTypes.every(t => t === 'ALERTA_EXCLUSAO_DECISAO'));
+        assert.ok(loggedTypes.includes('ALERTA_EXCLUSAO_DECISAO'));
+        assert.ok(loggedTypes.includes('ALERTA_EXCLUSAO_CIENCIA'));
+
+        // C.2 Privilégio: 3 botões TROCAR_PRIVILEGIO_* só para SEC + SRVM + Admin
+        sentButtons.length = 0;
+        sentTexts.length = 0;
+        const partPriv = makePart({ id: 'part-carlos', weekId: '2026-12-28', date: '2026-12-28', tipoParte: 'Leitor EBC', tituloParte: 'Leitor do Estudo Bíblico' });
+        const resPriv = await replacementOrchestratorService.requestLeadershipDecision(
+            partPriv,
+            'Carlos Ramos',
+            [srvm, ajd, cca, sec, ss, regular],
+            {
+                kind: 'privilege',
+                reasonDetail: 'Sem privilégio de Leitor do EBC',
+                changedBy: 'Israel Vieira',
+                changedAtIso: '2026-11-10T01:04:00Z',
+                skipIdempotencyCheck: true,
+            }
+        );
+        assert.equal(resPriv.sentCount, 6);
+        assert.deepEqual(sentButtons.map(s => s.phone).sort(), ['27999990000', '27999990011', '27999990014']);
+        assert.deepEqual(sentTexts.map(s => s.phone).sort(), ['27999990012', '27999990013', '27999990015']);
+        assert.deepEqual(
+            sentButtons[0].buttons.map(b => b.id),
+            [
+                'TROCAR_PRIVILEGIO_SIM:part-carlos',
+                'TROCAR_PRIVILEGIO_NAO:part-carlos',
+                'TROCAR_PRIVILEGIO_MANTER:part-carlos',
+            ]
+        );
+        assert.match(sentButtons[0].message, /Israel Vieira/);
     } finally {
         zapiOrchestrator.getAdminPhones = origGetAdminPhones;
         zapiOrchestrator.sendButtonActionsDirect = origSendButtons;
+        zapiOrchestrator.sendTextDirect = origSendText;
         zapiOrchestrator.logDispatch = origLogDispatch;
     }
 });

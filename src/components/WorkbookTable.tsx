@@ -9,6 +9,9 @@ import { PublisherSelect } from './PublisherSelect';
 import { SemanticDraggableGenerator } from './ui/SemanticDraggableGenerator';
 import { getStatusConfig } from '../constants/status';
 import { Tooltip } from './Tooltip';
+import type { PublisherProfileChangeNotification } from '../hooks/usePublisherProfileNotifications';
+import type { AvailabilityChangeNotification } from '../hooks/useAvailabilityNotifications';
+import { resolveReassignmentMeta } from '../utils/reassignmentReasonMeta';
 void React;
 
 /** Cores por seção da reunião */
@@ -53,6 +56,8 @@ interface WorkbookTableProps {
     onEditPart: (part: WorkbookPart) => void;
     eventNotesMap?: Record<string, string>;
     canGenerateRules?: boolean;
+    profileChangeNotifications?: PublisherProfileChangeNotification[];
+    availabilityChangeNotifications?: AvailabilityChangeNotification[];
 }
 
 export function WorkbookTable({
@@ -64,6 +69,8 @@ export function WorkbookTable({
     onEditPart,
     eventNotesMap = {},
     canGenerateRules = false,
+    profileChangeNotifications = [],
+    availabilityChangeNotifications = [],
 }: WorkbookTableProps) {
     // Paginação por semana
     const [unlockedParts, setUnlockedParts] = useState<Set<string>>(new Set());
@@ -224,31 +231,40 @@ export function WorkbookTable({
                                             weekParts={partsToRender}
                                             allParts={filteredParts}
                                             history={historyRecords}
+                                            profileChangeNotifications={profileChangeNotifications}
                                             ignoreEngineRules={unlockedParts.has(part.id)}
                                             style={{ flex: 1, border: (part.needsReassignment || part.needs_reassignment) ? '1px solid #F59E0B' : '1px solid #E5E7EB', borderRadius: '4px', padding: '4px', fontSize: '13px' }}
                                         />
-                                        {(part.needsReassignment || part.needs_reassignment) && (
-                                            <Tooltip content={part.reassignmentReason || part.reassignment_reason || 'Conflito de disponibilidade: publicador ausente nesta data'}>
-                                                <span
-                                                    style={{
-                                                        background: '#FEF3C7',
-                                                        color: '#92400E',
-                                                        border: '1px solid #FCD34D',
-                                                        borderRadius: '4px',
-                                                        padding: '2px 6px',
-                                                        fontSize: '11px',
-                                                        fontWeight: 600,
-                                                        whiteSpace: 'nowrap',
-                                                        cursor: 'help',
-                                                        display: 'inline-flex',
-                                                        alignItems: 'center',
-                                                        gap: '3px'
-                                                    }}
-                                                >
-                                                    ⚠️ Ausência
-                                                </span>
-                                            </Tooltip>
-                                        )}
+                                        {(part.needsReassignment || part.needs_reassignment) && (() => {
+                                            const matchedPub = currentPubId ? publishersById.get(currentPubId) : undefined;
+                                            const reassignMeta = resolveReassignmentMeta(part, {
+                                                publisher: matchedPub,
+                                                profileNotifications: profileChangeNotifications,
+                                                availabilityNotifications: availabilityChangeNotifications,
+                                            });
+                                            return (
+                                                <Tooltip content={reassignMeta.tooltipText}>
+                                                    <span
+                                                        style={{
+                                                            background: reassignMeta.chipStyle.background,
+                                                            color: reassignMeta.chipStyle.color,
+                                                            border: `1px solid ${reassignMeta.chipStyle.border}`,
+                                                            borderRadius: '4px',
+                                                            padding: '2px 6px',
+                                                            fontSize: '11px',
+                                                            fontWeight: 600,
+                                                            whiteSpace: 'nowrap',
+                                                            cursor: 'help',
+                                                            display: 'inline-flex',
+                                                            alignItems: 'center',
+                                                            gap: '3px'
+                                                        }}
+                                                    >
+                                                        {reassignMeta.chipLabel}
+                                                    </span>
+                                                </Tooltip>
+                                            );
+                                        })()}
                                             <Tooltip content={unlockedParts.has(part.id) ? "Restaurar regras estritas" : "Ignorar regras do motor e exibir todos"}>
                                                 <button
                                                     onClick={() => togglePartLock(part.id)}

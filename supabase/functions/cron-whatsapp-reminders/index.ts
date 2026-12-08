@@ -41,6 +41,8 @@ interface PublisherData {
     isIndefinitelyPaused: boolean;
     indefinitePauseReason: string;
     role: string;
+    isServing?: boolean;
+    congregationRoles?: string[];
 }
 
 interface PartData {
@@ -56,6 +58,9 @@ interface PartData {
     section: string;
     seq: number;
     needs_reassignment: boolean;
+    reassignment_reason?: string | null;
+    reassignment_marked_at?: string | null;
+    is_chairman_derived?: boolean | null;
 }
 
 // ============================================================================
@@ -388,6 +393,212 @@ async function runContinuousReminderCycle(
             }
         }
     }
+    return sentCount;
+}
+
+// ============================================================================
+// CICLO DE REPETIÇÃO 72H — DECISÕES PENDENTES DA LIDERANÇA (C.1 / C.2)
+// Mesmo temporizador de 3 dias de calendário (BRT) do COBRANCA_72H.
+// Envia os 3 botões SOMENTE para SEC + SRVM titular + Admin.
+// ============================================================================
+
+async function sendButtonActionsViaEdge(
+    phone: string,
+    message: string,
+    buttonActions: Array<{ id: string; type: 'REPLY'; label: string }>,
+    referenceMessageId?: string | null
+): Promise<{ ok: boolean; messageId?: string; detail: string }> {
+    const cleanPhone = String(phone || '').replace(/\D/g, '');
+    if (cleanPhone.length < 10) return { ok: false, detail: 'invalid_phone' };
+    try {
+        const payload: Record<string, unknown> = {
+            action: 'send-button-actions',
+            phone: cleanPhone,
+            message,
+            buttonActions,
+        };
+        if (referenceMessageId) {
+            payload.referenceMessageId = referenceMessageId;
+        }
+        const res = await fetch(`${supabaseUrl}/functions/v1/send-whatsapp`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'apikey': supabaseKey,
+                'x-bot-token': supabaseKey,
+            },
+            body: JSON.stringify(payload),
+        });
+        const text = await res.text();
+        let ok = res.ok;
+        let messageId: string | undefined;
+        try {
+            const parsed = JSON.parse(text);
+            ok = ok && parsed.success !== false;
+            if (parsed.messageId) messageId = String(parsed.messageId);
+        } catch { /* ignore */ }
+        return { ok, messageId, detail: `HTTP ${res.status}` };
+    } catch (err: any) {
+        return { ok: false, detail: err?.message || 'fetch_error' };
+    }
+}
+
+async function runLeadershipDecisionReminderCycle(
+    parts: PartData[],
+    publishers: PublisherData[],
+    meetingDays: Record<string, number>,
+    today: Date
+): Promise<number> {
+    let sentCount = 0;
+
+    // 1. Resolve decisores com botões: SOMENTE SEC + SRVM titular + Admin
+    const adminTails = new Map<string, string>(); // tail10 -> clean phone
+    const decisionTargets = new Map<string, { phone: string; name: string; isAdmin: boolean }>();
+
+    try {
+        const { data: admCfg } = await supabase
+            .from('app_settings')
+            .select('value')
+            .eq('key', 'zapi_admin_phones')
+            .maybeSingle();
+        if (Array.isArray(admCfg?.value)) {
+            for (const raw of admCfg.value) {
+                const d = String(raw || '').replace(/\D/g, '');
+                if (d.length >= 10) {
+                    const tail = d.slice(-10);
+                    adminTails.set(tail, d);
+                    decisionTargets.set(tail, { phone: d, name: 'Admin', isAdmin: true });
+                }
+            }
+        }
+    } catch { /* ignore */ }
+
+    for (const pub of publishers) {
+        if (pub.isServing === false || !pub.phone) continue;
+        const d = String(pub.phone).replace(/\D/g, '');
+        if (d.length < 10) continue;
+        const tail = d.slice(-10);
+        const roles = new Set<string>(pub.congregationRoles || []);
+        const funcao = String(pub.funcao || '');
+        const funcaoLower = funcao.toLowerCase();
+        const isSec = roles.has('secretary') || funcaoLower.includes('secretário') || funcaoLower.includes('secretario');
+        const isSrvmTitular =
+            roles.has('rvm_overseer') ||
+            (funcao.includes('Superintendente da Reunião Vida e Ministério') && !funcaoLower.includes('ajudante'));
+        const isAdmin = pub.role === 'admin' || adminTails.has(tail);
+
+        if (isSec || isSrvmTitular || isAdmin) {
+            decisionTargets.set(tail, { phone: d, name: pub.name || 'Líder', isAdmin });
+        }
+    }
+
+    if (decisionTargets.size === 0) return 0;
+
+    const nowBRT = new Date(Date.now() - 3 * 60 * 60 * 1000);
+    const utcToday = Date.UTC(nowBRT.getUTCFullYear(), nowBRT.getUTCMonth(), nowBRT.getUTCDate());
+
+    for (const part of parts) {
+        if (part.is_chairman_derived || isNoisePart(part.tipo_parte)) continue;
+        if (!part.needs_reassignment) continue;
+
+        const reasonRaw = String(part.reassignment_reason || '').trim();
+        const reasonLower = reasonRaw.toLowerCase();
+
+        // Já houve decisão registrada → encerra repetição 72h
+        if (
+            reasonLower.includes('substituição autorizada') ||
+            reasonLower.includes('substituicao autorizada') ||
+            reasonLower.includes('decisão manual escolhida') ||
+            reasonLower.includes('decisao manual escolhida') ||
+            reasonLower.includes('mantido esta vez')
+        ) {
+            continue;
+        }
+
+        // Apenas casos C.1 (exclusão/inativação) ou C.2 (privilégio/condição)
+        const isRemoved =
+            reasonLower.includes('excluído do cadastro') ||
+            reasonLower.includes('excluido do cadastro') ||
+            reasonLower.includes('inativado') ||
+            reasonLower.includes('removido do');
+        const isPrivilege =
+            reasonLower.includes('privilégio') ||
+            reasonLower.includes('privilegio') ||
+            reasonLower.includes('ajuste de privilégio') ||
+            reasonLower.includes('ajuste de privilegio');
+
+        if (!isRemoved && !isPrivilege) continue;
+
+        const meetingDate = calculateMeetingDate(part.week_id, meetingDays);
+        if (!meetingDate || meetingDate < today) continue;
+
+        const prefix = isRemoved ? 'TROCAR_EXCLUIDO' : 'TROCAR_PRIVILEGIO';
+        const kindLabel = isRemoved ? 'Exclusão/Inativação no Cadastro' : 'Alteração de Privilégio';
+        const meetingDateLabel = formatMeetingDate(meetingDate);
+        const partLabel = part.part_title || part.tipo_parte || 'Designação';
+        const assigneeName = part.resolved_publisher_name || part.raw_publisher_name || 'Publicador';
+
+        const buttons: Array<{ id: string; type: 'REPLY'; label: string }> = [
+            { id: `${prefix}_SIM:${part.id}`, type: 'REPLY', label: '✅ Sim, trocar agora' },
+            { id: `${prefix}_NAO:${part.id}`, type: 'REPLY', label: '✏️ Decidir manual' },
+            { id: `${prefix}_MANTER:${part.id}`, type: 'REPLY', label: '❌ Manter esta vez' },
+        ];
+
+        for (const target of decisionTargets.values()) {
+            const tail8 = target.phone.slice(-8);
+            const { data: logs } = await supabase
+                .from('zapi_dispatch_log')
+                .select('dispatched_at, message_id, recipient_phone')
+                .eq('part_id', part.id)
+                .in('dispatch_type', ['ALERTA_EXCLUSAO_DECISAO', 'ALERTA_PRIVILEGIO_DECISAO', 'COBRANCA_DECISAO_72H'])
+                .eq('status', 'SUCCESS')
+                .order('dispatched_at', { ascending: false })
+                .limit(20);
+
+            const matchingLog = (logs || []).find((l: any) =>
+                String(l.recipient_phone || '').replace(/\D/g, '').endsWith(tail8)
+            );
+
+            const referenceIso = matchingLog?.dispatched_at || part.reassignment_marked_at;
+            if (!referenceIso) continue;
+
+            const refDate = new Date(referenceIso);
+            if (Number.isNaN(refDate.getTime())) continue;
+            const refBRT = new Date(refDate.getTime() - 3 * 60 * 60 * 1000);
+            const utcRef = Date.UTC(refBRT.getUTCFullYear(), refBRT.getUTCMonth(), refBRT.getUTCDate());
+            const diffDays = Math.round((utcToday - utcRef) / (1000 * 60 * 60 * 24));
+
+            if (diffDays < 3) continue;
+
+            let msg =
+                `⏰ *Lembrete de Decisão Pendente — ${kindLabel}*\n\n` +
+                `👤 *Designado atual:* ${assigneeName}\n` +
+                `📖 *Parte:* ${partLabel}\n` +
+                `📅 *Reunião:* ${meetingDateLabel}\n` +
+                `📝 *Detalhe:* ${reasonRaw}\n\n` +
+                `Ainda aguardamos a decisão para esta parte. Selecione uma das opções abaixo:`;
+
+            if (target.isAdmin) {
+                msg += `\n\n🛡️ *Visão Admin:* parte \`${part.id.slice(0, 8)}\` · pendência há ${diffDays} dia(s).`;
+            }
+
+            const sendRes = await sendButtonActionsViaEdge(target.phone, msg, buttons, matchingLog?.message_id || null);
+            try {
+                await supabase.from('zapi_dispatch_log').insert({
+                    part_id: part.id,
+                    dispatch_type: 'COBRANCA_DECISAO_72H',
+                    recipient_phone: target.phone,
+                    status: sendRes.ok ? 'SUCCESS' : `ERROR: ${sendRes.detail}`,
+                    message_id: sendRes.messageId || null,
+                });
+            } catch { /* non-blocking */ }
+
+            if (sendRes.ok) {
+                sentCount++;
+            }
+        }
+    }
+
     return sentCount;
 }
 
@@ -1241,7 +1452,7 @@ serve(async (req: Request) => {
     // Buscar partes — agora inclui PROPOSTA além de DESIGNADA
     const { data: rawParts, error } = await supabase
         .from('workbook_parts')
-        .select(`id, tipo_parte, part_title, week_id, status, funcao, raw_publisher_name, resolved_publisher_id, resolved_publisher_name, section, seq, needs_reassignment`)
+        .select(`id, tipo_parte, part_title, week_id, status, funcao, raw_publisher_name, resolved_publisher_id, resolved_publisher_name, section, seq, needs_reassignment, reassignment_reason, reassignment_marked_at, is_chairman_derived`)
         .in('status', ['DESIGNADA', 'PROPOSTA']);
 
     if (error || !rawParts) {
@@ -1270,6 +1481,10 @@ serve(async (req: Request) => {
         isIndefinitelyPaused: p.data?.isIndefinitelyPaused === true,
         indefinitePauseReason: p.data?.indefinitePauseReason ?? '',
         role: p.data?.role ?? '',
+        isServing: p.data?.isServing !== false,
+        congregationRoles: Array.isArray(p.data?.canonicalProfile?.congregationRoles)
+            ? p.data.canonicalProfile.congregationRoles.map(String)
+            : [],
     }));
 
     // ============================
@@ -1279,7 +1494,11 @@ serve(async (req: Request) => {
     if (pingsSent > 0) {
         console.log(`[cron] ${pingsSent} lembretes contínuos (72h) enviados.`);
     }
-    let sentCount = pingsSent;
+    const decisionPingsSent = await runLeadershipDecisionReminderCycle(parts, publishers, meetingDays, today);
+    if (decisionPingsSent > 0) {
+        console.log(`[cron] ${decisionPingsSent} lembretes de decisão da liderança (72h) enviados.`);
+    }
+    let sentCount = pingsSent + decisionPingsSent;
 
     // ============================
     // CICLO DIÁRIO (Lembretes D-9, D-7, D-2)
