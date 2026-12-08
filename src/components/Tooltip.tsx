@@ -8,7 +8,7 @@ import React, { useState, useRef, useCallback, useEffect, type ReactNode, type C
 void React;
 
 interface TooltipProps {
-    content: ReactNode;
+    content: ReactNode | (() => ReactNode);
     children: ReactNode;
     /** Estilo adicional para o ícone/trigger */
     triggerStyle?: CSSProperties;
@@ -159,7 +159,7 @@ export function Tooltip({ content, children, triggerStyle, triggerClassName }: T
                     }}
                     onClick={(e) => e.stopPropagation()} // Evitar fechar ao clicar no tooltip
                 >
-                    {content}
+                    {typeof content === 'function' ? content() : content}
                 </span>
             )}
         </span>

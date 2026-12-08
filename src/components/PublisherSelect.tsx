@@ -1,9 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { type Publisher, type WorkbookPart, type HistoryRecord } from '../types';
 import { checkEligibility, buildEligibilityContext, isPastWeekDate, getTextualConstraintSummary } from '../services/eligibilityService';
 import { getBlockInfo, checkMultipleAssignments, type AssignmentWarning } from '../services/cooldownService';
 import { getMostRecentFSMRole, wasRecentlyPairedWith, getRotationConfig } from '../services/unifiedRotationService';
-import { collectPublisherKnownNames } from '../contracts/canonicalPublisherContract';
+import { collectPublisherKnownNames, normalizePublisherLookupKey } from '../contracts/canonicalPublisherContract';
 import { markManualSelection } from '../services/manualSelectionTracker';
 import { EnumModalidade, EnumFuncao } from '../types';
 import { getRankedEligibleForPart } from '../services/rankedEligibleService';
@@ -47,7 +47,9 @@ const getModalidade = (part: WorkbookPart): string => {
     return getModalidadeFromTipo(part.tipoParte, part.section);
 };
 
-export const PublisherSelect = ({ part, publishers, value, displayName, onChange, disabled, style, weekParts, allParts, history, profileChangeNotifications = [], ignoreEngineRules = false }: PublisherSelectProps) => {
+const PublisherSelectInner = ({ part, publishers, value, displayName, onChange, disabled, style, weekParts, allParts, history, profileChangeNotifications = [], ignoreEngineRules = false }: PublisherSelectProps) => {
+    const onChangeRef = useRef(onChange);
+    onChangeRef.current = onChange;
 
     // Converter allParts para HistoryRecord[] (Memoizado para uso geral)
     // Se history já for fornecido (preferencial), usa ele.
@@ -376,7 +378,7 @@ export const PublisherSelect = ({ part, publishers, value, displayName, onChange
         const isCurrentSlotAssignee = Boolean(
             part.status !== 'CANCELADA' && (
                 (part.resolvedPublisherId && String(part.resolvedPublisherId) === String(foundPublisher.id)) ||
-                (part.resolvedPublisherName && collectPublisherKnownNames(foundPublisher).has(part.resolvedPublisherName.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim()))
+                (part.resolvedPublisherName && collectPublisherKnownNames(foundPublisher).has(normalizePublisherLookupKey(part.resolvedPublisherName)))
             )
         );
         return (
@@ -609,6 +611,15 @@ export const PublisherSelect = ({ part, publishers, value, displayName, onChange
         selectedIneligibleOption?.publisher.id === selectValue
     );
 
+    const optionHorizonBlocks = useMemo(() => {
+        const blocks = new Map<string, string>();
+        for (const { publisher: p } of visibleOptions) {
+            const cells = buildWeekHorizon(part, p, historyRecords, avAssignments, weekPartsSnapshot);
+            blocks.set(p.id, formatCompactHorizonBlocks(cells));
+        }
+        return blocks;
+    }, [visibleOptions, part, historyRecords, avAssignments, weekPartsSnapshot]);
+
     return (
         <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
             <select
@@ -616,11 +627,11 @@ export const PublisherSelect = ({ part, publishers, value, displayName, onChange
                 onChange={(e) => {
                     const id = e.target.value;
                     if (!id || id === '__unmatched__') {
-                        onChange('', ''); // Limpar seleção
+                        onChangeRef.current('', ''); // Limpar seleção
                     } else {
                         const pub = publishers.find(p => p.id === id);
                         if (pub) {
-                            onChange(pub.id, pub.name);
+                            onChangeRef.current(pub.id, pub.name);
                             // v8.3: Registrar seleção manual para evitar duplicatas na próxima geração
                             markManualSelection(pub.name, part.tipoParte, part.weekId, part.date);
                         }
@@ -668,8 +679,7 @@ export const PublisherSelect = ({ part, publishers, value, displayName, onChange
                         : highVisibilityBlocked ? `⭐ Alta visibilidade: ${highVisibilityConflictPart || 'Presidente/EBC'} em ${highVisibilityConflictDate || 'semana próxima'} — motor evita colar Presidência e Dirigente EBC`
                         : sectionBlocked ? '🧩 Deve outras partes da seção — motor prefere rodar'
                         : engineGateReason ? `↔️ ${engineGateReason}` : '';
-                    const horizonCells = buildWeekHorizon(part, p, historyRecords, avAssignments, weekPartsSnapshot);
-                    const horizonBlocks = formatCompactHorizonBlocks(horizonCells);
+                    const horizonBlocks = optionHorizonBlocks.get(p.id) || '';
 
                     return (
                         <option
@@ -738,8 +748,8 @@ export const PublisherSelect = ({ part, publishers, value, displayName, onChange
                 tone="light"
             />
 
-            {/* Ícone de ajuda com tooltip dinâmico (HTML/JSX) */}
-            <Tooltip content={renderTooltipContent()}>
+            {/* Ícone de ajuda com tooltip dinâmico (HTML/JSX) — lazy para só renderizar quando aberto */}
+            <Tooltip content={renderTooltipContent}>
                 <span
                     style={{
                         cursor: 'help',
@@ -785,3 +795,17 @@ export const PublisherSelect = ({ part, publishers, value, displayName, onChange
         </div>
     );
 };
+
+export const PublisherSelect = React.memo(PublisherSelectInner, (prev, next) => (
+    prev.part === next.part &&
+    prev.publishers === next.publishers &&
+    prev.value === next.value &&
+    prev.displayName === next.displayName &&
+    prev.disabled === next.disabled &&
+    prev.weekParts === next.weekParts &&
+    prev.allParts === next.allParts &&
+    prev.history === next.history &&
+    prev.profileChangeNotifications === next.profileChangeNotifications &&
+    prev.ignoreEngineRules === next.ignoreEngineRules &&
+    prev.style?.border === next.style?.border
+));

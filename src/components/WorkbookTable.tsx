@@ -3,7 +3,7 @@
  * Extraído de WorkbookManager.tsx (Fase 5C da Auditoria)
  */
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import type { WorkbookPart, Publisher, HistoryRecord } from '../types';
 import { PublisherSelect } from './PublisherSelect';
 import { SemanticDraggableGenerator } from './ui/SemanticDraggableGenerator';
@@ -79,11 +79,26 @@ export function WorkbookTable({
         });
     };
     
-    const currentFilteredWeeks = [...new Set(filteredParts.map(p => p.weekId))].sort().reverse();
-    const totalPages = currentFilteredWeeks.length || 1;
-    const safePage = Math.min(Math.max(currentPage, 1), totalPages);
-    const targetWeekId = currentFilteredWeeks[safePage - 1];
-    const partsToRender = targetWeekId ? filteredParts.filter(p => p.weekId === targetWeekId) : [];
+    const { targetWeekId, partsToRender } = useMemo(() => {
+        const weeks = [...new Set(filteredParts.map(p => p.weekId))].sort().reverse();
+        const total = weeks.length || 1;
+        const safe = Math.min(Math.max(currentPage, 1), total);
+        const weekId = weeks[safe - 1];
+        return {
+            targetWeekId: weekId,
+            partsToRender: weekId ? filteredParts.filter(p => p.weekId === weekId) : [],
+        };
+    }, [filteredParts, currentPage]);
+
+    const { publishersById, publishersByLowerName } = useMemo(() => {
+        const byId = new Map<string, Publisher>();
+        const byName = new Map<string, Publisher>();
+        for (const pub of publishers) {
+            byId.set(pub.id, pub);
+            byName.set(pub.name.trim().toLowerCase(), pub);
+        }
+        return { publishersById: byId, publishersByLowerName: byName };
+    }, [publishers]);
 
     return (
         <div style={{ position: 'relative' }}>
@@ -128,14 +143,14 @@ export function WorkbookTable({
 
                         // Prioridade 1: Se temos ID, buscamos o nome atualizado na lista oficial
                         if (currentPubId) {
-                            const found = publishers.find(p => p.id === currentPubId);
+                            const found = publishersById.get(currentPubId);
                             if (found) {
                                 displayRaw = found.name;
                             }
                         }
                         // Prioridade 2: Se não temos ID mas temos nome, tentamos o ID via nome (retrocompatibilidade)
                         else if (displayRaw) {
-                            const found = publishers.find(p => p.name.trim().toLowerCase() === displayRaw.trim().toLowerCase());
+                            const found = publishersByLowerName.get(displayRaw.trim().toLowerCase());
                             if (found) {
                                 currentPubId = found.id;
                             }

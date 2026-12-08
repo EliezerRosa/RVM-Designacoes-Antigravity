@@ -152,6 +152,27 @@ function mapDbToEvent(row: Record<string, unknown>): SpecialEvent {
 // MÉTODOS DO SERVIÇO
 // ============================================================================
 
+function isTransientAbortError(err: unknown): boolean {
+    if (!err || typeof err !== 'object') return false;
+    const e = err as { name?: string; message?: string };
+    return e.name === 'AbortError' || /aborted/i.test(String(e.message || ''));
+}
+
+async function runEventQueryWithRetry<T>(
+    executor: () => PromiseLike<{ data: T | null; error: { name?: string; message?: string } | null }>
+): Promise<{ data: T | null; error: { name?: string; message?: string } | null }> {
+    let last: { data: T | null; error: { name?: string; message?: string } | null } = { data: null, error: null };
+    for (let attempt = 0; attempt < 3; attempt++) {
+        last = await executor();
+        if (!last.error || !isTransientAbortError(last.error)) {
+            return last;
+        }
+        console.warn(`[specialEventService] AbortError transitório (tentativa ${attempt + 1}/3), retry...`);
+        await new Promise(resolve => setTimeout(resolve, 300 * (attempt + 1)));
+    }
+    return last;
+}
+
 export const specialEventService = {
     // Obter todos os templates disponíveis
     getTemplates(): EventTemplate[] {
@@ -165,11 +186,13 @@ export const specialEventService = {
 
     // Obter eventos de uma semana específica
     async getEventsByWeek(weekId: string): Promise<SpecialEvent[]> {
-        const { data, error } = await supabase
-            .from('special_events')
-            .select('*')
-            .eq('week', weekId)
-            .order('created_at', { ascending: true });
+        const { data, error } = await runEventQueryWithRetry(() =>
+            supabase
+                .from('special_events')
+                .select('*')
+                .eq('week', weekId)
+                .order('created_at', { ascending: true })
+        );
 
         if (error) throw new Error(`Erro ao buscar eventos: ${error.message}`);
         return (data || []).map(row => mapDbToEvent(row as Record<string, unknown>));
@@ -177,10 +200,12 @@ export const specialEventService = {
 
     // Obter TODOS os eventos ordenados por semana
     async getAllEvents(): Promise<SpecialEvent[]> {
-        const { data, error } = await supabase
-            .from('special_events')
-            .select('*')
-            .order('week', { ascending: true });
+        const { data, error } = await runEventQueryWithRetry(() =>
+            supabase
+                .from('special_events')
+                .select('*')
+                .order('week', { ascending: true })
+        );
 
         if (error) throw new Error(`Erro ao buscar eventos: ${error.message}`);
         return (data || []).map(row => mapDbToEvent(row as Record<string, unknown>));
@@ -189,11 +214,13 @@ export const specialEventService = {
     // Obter todos os eventos futuros
     async getFutureEvents(): Promise<SpecialEvent[]> {
         const today = new Date().toISOString().split('T')[0];
-        const { data, error } = await supabase
-            .from('special_events')
-            .select('*')
-            .gte('week', today)
-            .order('week', { ascending: true });
+        const { data, error } = await runEventQueryWithRetry(() =>
+            supabase
+                .from('special_events')
+                .select('*')
+                .gte('week', today)
+                .order('week', { ascending: true })
+        );
 
         if (error) throw new Error(`Erro ao buscar eventos: ${error.message}`);
         return (data || []).map(row => mapDbToEvent(row as Record<string, unknown>));

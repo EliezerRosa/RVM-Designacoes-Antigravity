@@ -378,8 +378,13 @@ export const curatorKnowledgeBaseService = {
                 .select('*')
                 .order('nome', { ascending: true });
 
-            if (error || !data || data.length === 0) {
-                console.warn('[CuratorKnowledgeBase] Tabela vazia ou erro. Realizando seed inicial...');
+            if (error) {
+                console.warn('[CuratorKnowledgeBase] Erro transitório ao buscar perfis (sem seed indevido):', error.message || error);
+                return profilesMemoryCache || INITIAL_CURATOR_PROFILES;
+            }
+
+            if (!data || data.length === 0) {
+                console.warn('[CuratorKnowledgeBase] Tabela vazia. Realizando seed inicial...');
                 const seeded = await this.seedInitialProfiles();
                 profilesMemoryCache = seeded;
                 return seeded;

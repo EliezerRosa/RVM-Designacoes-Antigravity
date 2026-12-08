@@ -244,18 +244,32 @@ export function useAuthenticatedAppData({ onInitialTabResolved, onCriticalError 
   }, [refreshAllData]);
 
   // Re-hidratação ao retomar (acordar de hibernação / voltar a aba / reconectar).
-  // Sem isso, leituras abortadas durante o refresh do token deixam as colunas
-  // (workbook_parts) vazias até o próximo poll. Aqui forçamos refresh imediato.
+  // Deduplicada (sem chamar getAllParts 2× em paralelo) e com cooldown curto para evitar rajada ao alternar foco.
   useEffect(() => {
     let resumeDebounce: ReturnType<typeof setTimeout> | null = null;
+    let lastRehydrateAt = 0;
 
     const rehydrate = (reason: string) => {
+      const now = Date.now();
+      if (reason === 'focus' && now - lastRehydrateAt < 15_000) return;
       if (resumeDebounce) clearTimeout(resumeDebounce);
       resumeDebounce = setTimeout(() => {
+        lastRehydrateAt = Date.now();
         console.log(`[RESUME] Re-hydrating data after ${reason}...`);
-        void refreshAllData();
-        void refreshWorkbookParts({ forceRefresh: true });
-      }, 300);
+        void (async () => {
+          await refreshWorkbookParts({ forceRefresh: true });
+          try {
+            const pubs = await publisherDirectoryService.loadAllPublishers();
+            const newHash = computePublisherHash(pubs);
+            if (newHash !== publisherHashRef.current) {
+              publisherHashRef.current = newHash;
+              setPublishers(pubs);
+            }
+          } catch (err) {
+            console.warn('[RESUME] Error refreshing publishers:', err);
+          }
+        })();
+      }, 400);
     };
 
     const onVisibility = () => {
@@ -274,7 +288,7 @@ export function useAuthenticatedAppData({ onInitialTabResolved, onCriticalError 
       window.removeEventListener('online', onOnline);
       window.removeEventListener('focus', onFocus);
     };
-  }, [refreshAllData, refreshWorkbookParts]);
+  }, [refreshWorkbookParts]);
 
   return {
     publishers,

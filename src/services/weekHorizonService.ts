@@ -72,11 +72,147 @@ function formatShortDdMm(iso: string): string {
     return m ? `${m[3]}/${m[2]}` : iso;
 }
 
-function isSamePartType(targetTipo: string, candidateTipo: string): boolean {
-    const a = normPartType(targetTipo);
-    const b = normPartType(candidateTipo);
-    if (!a || !b) return false;
-    return a === b || a.includes(b) || b.includes(a);
+const weekWindowCache = new Map<string, { weekIds: string[]; shortLabels: string[] }>();
+
+function getWeekWindow(weekOrDate?: string | null): { weekIds: string[]; shortLabels: string[] } | null {
+    const raw = String(weekOrDate || '').trim();
+    if (!raw) return null;
+    const cached = weekWindowCache.get(raw);
+    if (cached) return cached;
+    const baseMonday = parseIsoMonday(raw);
+    if (!baseMonday) return null;
+    const weekIds = OFFSETS.map(offset => addDaysIso(baseMonday, offset * 7));
+    const shortLabels = weekIds.map(formatShortDdMm);
+    const entry = { weekIds, shortLabels };
+    weekWindowCache.set(raw, entry);
+    return entry;
+}
+
+function isSamePartTypeNorm(targetNorm: string, candidateNorm: string): boolean {
+    if (!targetNorm || !candidateNorm) return false;
+    return targetNorm === candidateNorm || targetNorm.includes(candidateNorm) || candidateNorm.includes(targetNorm);
+}
+
+interface IndexedHorizonEntry {
+    id: string;
+    tipoParte: string;
+    normTipo: string;
+    label: string;
+}
+
+interface IndexedWeekBucket {
+    byPubId: Map<string, IndexedHorizonEntry[]>;
+    byNormName: Map<string, IndexedHorizonEntry[]>;
+}
+
+interface HorizonArrayIndex {
+    length: number;
+    byWeek: Map<string, IndexedWeekBucket>;
+}
+
+const historyIndexCache = new WeakMap<readonly HistoryRecord[], HorizonArrayIndex>();
+const weekPartsIndexCache = new WeakMap<readonly WorkbookPart[], HorizonArrayIndex>();
+const knownNamesCache = new WeakMap<Publisher, ReadonlySet<string>>();
+
+function getCachedKnownNames(publisher: Publisher): ReadonlySet<string> {
+    let set = knownNamesCache.get(publisher);
+    if (!set) {
+        set = collectPublisherKnownNames(publisher);
+        knownNamesCache.set(publisher, set);
+    }
+    return set;
+}
+
+function appendToBucket(
+    byWeek: Map<string, IndexedWeekBucket>,
+    weekId: string,
+    entry: IndexedHorizonEntry,
+    pubId?: string | null,
+    resolvedName?: string | null,
+    rawName?: string | null,
+): void {
+    let bucket = byWeek.get(weekId);
+    if (!bucket) {
+        bucket = { byPubId: new Map(), byNormName: new Map() };
+        byWeek.set(weekId, bucket);
+    }
+    if (pubId) {
+        const key = String(pubId);
+        let list = bucket.byPubId.get(key);
+        if (!list) {
+            list = [];
+            bucket.byPubId.set(key, list);
+        }
+        list.push(entry);
+    }
+    const seenNameKeys = new Set<string>();
+    for (const raw of [resolvedName, rawName]) {
+        if (!raw) continue;
+        const normKey = normalizePublisherLookupKey(raw);
+        if (!normKey || seenNameKeys.has(normKey)) continue;
+        seenNameKeys.add(normKey);
+        let list = bucket.byNormName.get(normKey);
+        if (!list) {
+            list = [];
+            bucket.byNormName.set(normKey, list);
+        }
+        list.push(entry);
+    }
+}
+
+function getHistoryIndex(records: readonly HistoryRecord[]): Map<string, IndexedWeekBucket> {
+    const cached = historyIndexCache.get(records);
+    if (cached && cached.length === records.length) {
+        return cached.byWeek;
+    }
+    const byWeek = new Map<string, IndexedWeekBucket>();
+    for (const rec of records) {
+        if (!rec.tipoParte || isCleanablePart(rec.tipoParte) || isAutoAssignedToChairman(rec.tipoParte)) continue;
+        const recMonday = parseIsoMonday(rec.weekId) || parseIsoMonday(rec.date);
+        if (!recMonday) continue;
+        const recWeekId = recMonday.toISOString().slice(0, 10);
+        const label = rec.tituloParte && rec.tituloParte.trim()
+            ? `${rec.tipoParte}: ${rec.tituloParte.trim()}`
+            : rec.tipoParte;
+        appendToBucket(
+            byWeek,
+            recWeekId,
+            { id: rec.id, tipoParte: rec.tipoParte, normTipo: normPartType(rec.tipoParte), label },
+            rec.resolvedPublisherId,
+            rec.resolvedPublisherName,
+            rec.rawPublisherName,
+        );
+    }
+    historyIndexCache.set(records, { length: records.length, byWeek });
+    return byWeek;
+}
+
+function getWeekPartsIndex(weekParts: readonly WorkbookPart[]): Map<string, IndexedWeekBucket> {
+    const cached = weekPartsIndexCache.get(weekParts);
+    if (cached && cached.length === weekParts.length) {
+        return cached.byWeek;
+    }
+    const byWeek = new Map<string, IndexedWeekBucket>();
+    for (const wp of weekParts) {
+        if (wp.status === 'CANCELADA') continue;
+        if (!wp.tipoParte || isCleanablePart(wp.tipoParte) || isAutoAssignedToChairman(wp.tipoParte)) continue;
+        const wpMonday = parseIsoMonday(wp.weekId) || parseIsoMonday(wp.date);
+        if (!wpMonday) continue;
+        const wpWeekId = wpMonday.toISOString().slice(0, 10);
+        const label = wp.tituloParte && wp.tituloParte.trim()
+            ? `${wp.tipoParte}: ${wp.tituloParte.trim()}`
+            : wp.tipoParte;
+        appendToBucket(
+            byWeek,
+            wpWeekId,
+            { id: wp.id, tipoParte: wp.tipoParte, normTipo: normPartType(wp.tipoParte), label },
+            wp.resolvedPublisherId,
+            wp.resolvedPublisherName,
+            wp.rawPublisherName,
+        );
+    }
+    weekPartsIndexCache.set(weekParts, { length: weekParts.length, byWeek });
+    return byWeek;
 }
 
 function formatStatusLabel(status?: string | null): string {
@@ -113,12 +249,13 @@ export function buildWeekHorizon(
     mechanicalAssignments: AvAssignment[] = [],
     weekParts?: WorkbookPart[],
 ): WeekHorizonCell[] {
-    const baseMonday = parseIsoMonday(targetPart.weekId) || parseIsoMonday(targetPart.date);
-    if (!baseMonday) return [];
+    const windowInfo = getWeekWindow(targetPart.weekId) || getWeekWindow(targetPart.date);
+    if (!windowInfo) return [];
 
-    const knownNames = collectPublisherKnownNames(publisher);
-    const weekIds = OFFSETS.map(offset => addDaysIso(baseMonday, offset * 7));
-    const weekIdSet = new Set(weekIds);
+    const knownNames = getCachedKnownNames(publisher);
+    const { weekIds, shortLabels } = windowInfo;
+    const targetNormTipo = normPartType(targetPart.tipoParte);
+    const pubIdStr = String(publisher.id);
 
     const isAssignedToTargetSlot =
         targetPart.status !== 'CANCELADA' &&
@@ -127,42 +264,48 @@ export function buildWeekHorizon(
         ? `${targetPart.tipoParte}: ${targetPart.tituloParte.trim()}`
         : targetPart.tipoParte;
 
-    const rvmByWeek = new Map<string, Array<{ tipoParte: string; label: string; isSame: boolean }>>();
+    const historyByWeek = getHistoryIndex(historyRecords);
+    const weekPartsByWeek = weekParts && weekParts.length > 0 ? getWeekPartsIndex(weekParts) : null;
 
-    const registerRvm = (weekId: string, tipoParte: string, titulo?: string) => {
-        if (!weekIdSet.has(weekId)) return;
-        if (!tipoParte || isCleanablePart(tipoParte) || isAutoAssignedToChairman(tipoParte)) return;
-        const list = rvmByWeek.get(weekId) || [];
-        const label = titulo && titulo.trim() ? `${tipoParte}: ${titulo.trim()}` : tipoParte;
-        if (list.some(item => item.label === label)) return;
-        list.push({
-            tipoParte,
-            label,
-            isSame: isSamePartType(targetPart.tipoParte, tipoParte),
-        });
-        rvmByWeek.set(weekId, list);
+    const collectRvmForWeek = (weekId: string): Array<{ tipoParte: string; label: string; isSame: boolean }> => {
+        const list: Array<{ tipoParte: string; label: string; isSame: boolean }> = [];
+        const seenLabels = new Set<string>();
+
+        const scanBucket = (bucket: IndexedWeekBucket | undefined) => {
+            if (!bucket) return;
+            const byId = bucket.byPubId.get(pubIdStr);
+            if (byId) {
+                for (const entry of byId) {
+                    if (entry.id === targetPart.id || seenLabels.has(entry.label)) continue;
+                    seenLabels.add(entry.label);
+                    list.push({
+                        tipoParte: entry.tipoParte,
+                        label: entry.label,
+                        isSame: isSamePartTypeNorm(targetNormTipo, entry.normTipo),
+                    });
+                }
+            }
+            for (const nameKey of knownNames) {
+                const byName = bucket.byNormName.get(nameKey);
+                if (!byName) continue;
+                for (const entry of byName) {
+                    if (entry.id === targetPart.id || seenLabels.has(entry.label)) continue;
+                    seenLabels.add(entry.label);
+                    list.push({
+                        tipoParte: entry.tipoParte,
+                        label: entry.label,
+                        isSame: isSamePartTypeNorm(targetNormTipo, entry.normTipo),
+                    });
+                }
+            }
+        };
+
+        scanBucket(historyByWeek.get(weekId));
+        if (weekPartsByWeek) {
+            scanBucket(weekPartsByWeek.get(weekId));
+        }
+        return list;
     };
-
-    for (const rec of historyRecords) {
-        if (rec.id === targetPart.id) continue;
-        const recMonday = parseIsoMonday(rec.weekId) || parseIsoMonday(rec.date);
-        if (!recMonday) continue;
-        const recWeekId = recMonday.toISOString().slice(0, 10);
-        if (!weekIdSet.has(recWeekId)) continue;
-        if (!recordMatchesPublisher(rec, publisher, knownNames)) continue;
-        registerRvm(recWeekId, rec.tipoParte, rec.tituloParte);
-    }
-
-    for (const wp of weekParts || []) {
-        if (wp.id === targetPart.id) continue;
-        if (wp.status === 'CANCELADA') continue;
-        const wpMonday = parseIsoMonday(wp.weekId) || parseIsoMonday(wp.date);
-        if (!wpMonday) continue;
-        const wpWeekId = wpMonday.toISOString().slice(0, 10);
-        if (!weekIdSet.has(wpWeekId)) continue;
-        if (!recordMatchesPublisher(wp, publisher, knownNames)) continue;
-        registerRvm(wpWeekId, wp.tipoParte, wp.tituloParte);
-    }
 
     const mechByWeek = findMechanicalAssignmentsByWeek(
         mechanicalAssignments,
@@ -176,7 +319,7 @@ export function buildWeekHorizon(
         const weekId = weekIds[idx];
         const isTargetWeek = offset === 0;
         const isCurrentSlotAssignee = isTargetWeek && isAssignedToTargetSlot;
-        const rvmList = rvmByWeek.get(weekId) || [];
+        const rvmList = collectRvmForWeek(weekId);
         const mech = mechByWeek.get(weekId);
         const mechLevel: MechanicalAbsorptionLevel = mech
             ? (mech.absorptionLevel ?? getMechanicalAbsorptionLevel(mech.type, mech.label))
@@ -240,7 +383,7 @@ export function buildWeekHorizon(
         return {
             offset,
             weekId,
-            shortLabel: formatShortDdMm(weekId),
+            shortLabel: shortLabels[idx],
             isTargetWeek,
             isCurrentSlotAssignee,
             kind,

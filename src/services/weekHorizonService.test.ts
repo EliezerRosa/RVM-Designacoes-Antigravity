@@ -191,3 +191,59 @@ test('weekHorizonService (Opção B) - designado atual do slot exibe 🟪 AQUI (
     assert.equal(cellsAltConflict[3].secondaryBadgeText, undefined);
     assert.equal(formatCompactHorizonBlocks(cellsAltConflict), '🟩🟩🟩[🟥]🟩🟩🟩');
 });
+
+test('weekHorizonService - indexação O(1) evita congelamento da main thread em 14 linhas x 80 opções x 1300 históricos', () => {
+    const pubs: Publisher[] = Array.from({ length: 80 }, (_, i) => ({
+        ...pub,
+        id: `perf-pub-${i}`,
+        name: `Publicador Perf ${i}`,
+        aliases: [`Apelido Perf ${i}`],
+    }));
+    const bigHistory: HistoryRecord[] = Array.from({ length: 1300 }, (_, i) => ({
+        id: `perf-h-${i}`,
+        weekId: `2026-${String(1 + (i % 12)).padStart(2, '0')}-${String(1 + (i % 7)).padStart(2, '0')}`,
+        weekDisplay: 'Semana',
+        date: '2026-12-07',
+        section: 'Nossa Vida Cristã',
+        tipoParte: i % 3 === 0 ? 'Parte na Vida Cristã' : 'Discurso Tesouros',
+        modalidade: 'Discurso de Ensino',
+        tituloParte: `Parte ${i}`,
+        descricaoParte: '',
+        detalhesParte: '',
+        seq: 10,
+        funcao: 'Titular',
+        duracao: 10,
+        horaInicio: '',
+        horaFim: '',
+        rawPublisherName: `Publicador Perf ${i % 80}`,
+        resolvedPublisherName: `Publicador Perf ${i % 80}`,
+        resolvedPublisherId: `perf-pub-${i % 80}`,
+        status: HistoryStatus.APPROVED,
+        importSource: 'AUTO',
+        importBatchId: '',
+        createdAt: '',
+    }));
+    const bigAv: AvAssignment[] = Array.from({ length: 124 }, (_, i) => ({
+        id: `perf-av-${i}`,
+        publisher_id: `perf-pub-${i % 40}`,
+        publisher_name: `Publicador Perf ${i % 40}`,
+        date: '2026-12-21',
+        type: 'attendant',
+        label: 'Indicador',
+        slot: 1,
+        absorptionLevel: 2,
+    }));
+
+    const t0 = performance.now();
+    let sampleBlocks = '';
+    for (let row = 0; row < 14; row++) {
+        for (const p of pubs) {
+            const cells = buildWeekHorizon(targetPart, p, bigHistory, bigAv, []);
+            sampleBlocks = formatCompactHorizonBlocks(cells);
+        }
+    }
+    const elapsedMs = performance.now() - t0;
+
+    assert.ok(sampleBlocks.length > 0);
+    assert.ok(elapsedMs < 500, `Esperado < 500ms após indexação O(1), levou ${elapsedMs.toFixed(1)}ms`);
+});

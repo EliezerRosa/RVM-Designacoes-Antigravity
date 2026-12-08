@@ -33,9 +33,75 @@ interface AvScheduleCache {
 }
 
 let _cache: AvScheduleCache | null = null;
+let _inFlight: Promise<AvAssignment[]> | null = null;
 const CACHE_TTL = 60000; // 60 segundos
 
 const SUPPORT_TYPE_CODES = ['av_sound', 'attendants'];
+
+function isTransientAbortError(err: unknown): boolean {
+    if (!err || typeof err !== 'object') return false;
+    const e = err as { name?: string; message?: string };
+    return e.name === 'AbortError' || /aborted/i.test(String(e.message || ''));
+}
+
+interface AvWeekBucket {
+    byPubId: Map<string, AvAssignment>;
+    byNormName: Map<string, AvAssignment>;
+}
+
+interface AvArrayIndex {
+    length: number;
+    byWeek: Map<string, AvWeekBucket>;
+}
+
+const avIndexCache = new WeakMap<readonly AvAssignment[], AvArrayIndex>();
+
+function putBestAv(map: Map<string, AvAssignment>, key: string, candidate: AvAssignment): void {
+    const prev = map.get(key);
+    const candLevel = candidate.absorptionLevel ?? 0;
+    const prevLevel = prev?.absorptionLevel ?? 0;
+    if (!prev || candLevel > prevLevel) {
+        map.set(key, candidate);
+    }
+}
+
+function getAvIndex(assignments: readonly AvAssignment[]): Map<string, AvWeekBucket> {
+    const cached = avIndexCache.get(assignments);
+    if (cached && cached.length === assignments.length) {
+        return cached.byWeek;
+    }
+    const byWeek = new Map<string, AvWeekBucket>();
+    for (const item of assignments) {
+        const weekKey = toWeekMondayIso(item.date) || (item.date ? String(item.date).slice(0, 10) : null);
+        if (!weekKey) continue;
+        const level = item.absorptionLevel ?? getMechanicalAbsorptionLevel(item.type, item.label);
+        const normalizedItem: AvAssignment = item.absorptionLevel === level ? item : { ...item, absorptionLevel: level };
+
+        const keysToIndex = new Set<string>([weekKey]);
+        if (item.date && item.date !== weekKey) {
+            keysToIndex.add(item.date);
+        }
+
+        for (const k of keysToIndex) {
+            let bucket = byWeek.get(k);
+            if (!bucket) {
+                bucket = { byPubId: new Map(), byNormName: new Map() };
+                byWeek.set(k, bucket);
+            }
+            if (item.publisher_id) {
+                putBestAv(bucket.byPubId, String(item.publisher_id), normalizedItem);
+            }
+            if (item.publisher_name) {
+                const normName = normalizePublisherLookupKey(item.publisher_name);
+                if (normName) {
+                    putBestAv(bucket.byNormName, normName, normalizedItem);
+                }
+            }
+        }
+    }
+    avIndexCache.set(assignments, { length: assignments.length, byWeek });
+    return byWeek;
+}
 
 /**
  * Classifica o nível de absorção/continuidade de uma função mecânica (0..4).
@@ -138,25 +204,31 @@ function inferTypeFromTemplateLabel(typeCode: string, label: string): string {
 
 export function clearAvScheduleCache(): void {
     _cache = null;
+    _inFlight = null;
 }
 
-export async function loadAvSchedule(forceRefresh = false): Promise<AvAssignment[]> {
-    if (!forceRefresh && _cache && Date.now() - _cache.ts < CACHE_TTL) {
-        return _cache.assignments;
-    }
-
-    // 1. Fonte canônica: public.schedule_slots (+ slot_templates)
+async function fetchAvScheduleFromBackend(): Promise<AvAssignment[]> {
+    // 1. Fonte canônica: public.schedule_slots (+ slot_templates), com retry em AbortError transitório
     try {
         const since = new Date();
         since.setUTCDate(since.getUTCDate() - 45);
         const sinceIso = since.toISOString().slice(0, 10);
 
-        const { data: slotRows, error: slotErr } = await supabase
-            .from('schedule_slots')
-            .select('id, slot_date, schedule_type_code, status, assignee_publisher_id, slot_templates(label)')
-            .in('schedule_type_code', SUPPORT_TYPE_CODES)
-            .gte('slot_date', sinceIso)
-            .neq('status', 'cancelled');
+        let slotRows: Array<Record<string, unknown>> | null = null;
+        let slotErr: { name?: string; message?: string } | null = null;
+
+        for (let attempt = 0; attempt < 3; attempt++) {
+            const res = await supabase
+                .from('schedule_slots')
+                .select('id, slot_date, schedule_type_code, status, assignee_publisher_id, slot_templates(label)')
+                .in('schedule_type_code', SUPPORT_TYPE_CODES)
+                .gte('slot_date', sinceIso)
+                .neq('status', 'cancelled');
+            slotRows = (res.data as Array<Record<string, unknown>> | null) ?? null;
+            slotErr = res.error;
+            if (!slotErr || !isTransientAbortError(slotErr)) break;
+            await new Promise(resolve => setTimeout(resolve, 250 * (attempt + 1)));
+        }
 
         if (!slotErr && Array.isArray(slotRows) && slotRows.length > 0) {
             const assignments: AvAssignment[] = [];
@@ -193,14 +265,23 @@ export async function loadAvSchedule(forceRefresh = false): Promise<AvAssignment
 
     // 2. Fallback de compatibilidade: app_settings legado (quando RLS/ambiente headless restringe schedule_slots)
     try {
-        const { data, error } = await supabase
-            .from('app_settings')
-            .select('value')
-            .eq('key', 'hg_av_schedule')
-            .maybeSingle();
+        let data: { value?: { assignments?: AvAssignment[] } } | null = null;
+        let error: { name?: string; message?: string } | null = null;
+
+        for (let attempt = 0; attempt < 3; attempt++) {
+            const res = await supabase
+                .from('app_settings')
+                .select('value')
+                .eq('key', 'hg_av_schedule')
+                .maybeSingle();
+            data = res.data as { value?: { assignments?: AvAssignment[] } } | null;
+            error = res.error;
+            if (!error || !isTransientAbortError(error)) break;
+            await new Promise(resolve => setTimeout(resolve, 250 * (attempt + 1)));
+        }
 
         if (error || !data?.value) {
-            return [];
+            return _cache?.assignments || [];
         }
 
         const rawList: AvAssignment[] = Array.isArray(data.value.assignments)
@@ -215,39 +296,60 @@ export async function loadAvSchedule(forceRefresh = false): Promise<AvAssignment
         _cache = { ts: Date.now(), assignments };
         return assignments;
     } catch {
-        return [];
+        return _cache?.assignments || [];
     }
 }
 
-function matchesPublisherForAv(
-    item: AvAssignment,
+export async function loadAvSchedule(forceRefresh = false): Promise<AvAssignment[]> {
+    if (!forceRefresh && _cache && Date.now() - _cache.ts < CACHE_TTL) {
+        return _cache.assignments;
+    }
+    if (!forceRefresh && _inFlight) {
+        return _inFlight;
+    }
+
+    const req = fetchAvScheduleFromBackend().finally(() => {
+        if (_inFlight === req) {
+            _inFlight = null;
+        }
+    });
+    _inFlight = req;
+    return req;
+}
+
+function pickBestAvFromBucket(
+    bucket: AvWeekBucket | undefined,
     publisherId: string,
     publisherName?: string,
-    knownNames?: ReadonlySet<string>
-): boolean {
-    if (publisherId && item.publisher_id && String(item.publisher_id) === String(publisherId)) {
-        return true;
-    }
-    if (!item.publisher_name) return false;
-    if (publisherName && item.publisher_name === publisherName) return true;
-    const itemNorm = normalizePublisherLookupKey(item.publisher_name);
-    if (!itemNorm) return false;
-    if (knownNames && knownNames.has(itemNorm)) return true;
-    if (publisherName && normalizePublisherLookupKey(publisherName) === itemNorm) return true;
-    return false;
-}
+    knownNames?: ReadonlySet<string>,
+): AvAssignment | undefined {
+    if (!bucket) return undefined;
+    let best: AvAssignment | undefined;
+    let bestLevel: MechanicalAbsorptionLevel = 0;
 
-function matchesWeekForAv(item: AvAssignment, weekId?: string, date?: string): boolean {
-    if (weekId && item.date === weekId) return true;
-    if (date && item.date === date) return true;
-    const itemWeek = toWeekMondayIso(item.date);
-    if (!itemWeek) return false;
-    if (weekId && itemWeek === weekId) return true;
-    if (date) {
-        const targetWeek = toWeekMondayIso(date);
-        if (targetWeek && itemWeek === targetWeek) return true;
+    const consider = (cand: AvAssignment | undefined) => {
+        if (!cand) return;
+        const lvl = cand.absorptionLevel ?? 0;
+        if (!best || lvl > bestLevel) {
+            best = cand;
+            bestLevel = lvl;
+        }
+    };
+
+    if (publisherId) {
+        consider(bucket.byPubId.get(String(publisherId)));
     }
-    return false;
+    if (knownNames && knownNames.size > 0) {
+        for (const k of knownNames) {
+            consider(bucket.byNormName.get(k));
+        }
+    } else if (publisherName) {
+        const normName = normalizePublisherLookupKey(publisherName);
+        if (normName) {
+            consider(bucket.byNormName.get(normName));
+        }
+    }
+    return best;
 }
 
 /**
@@ -263,21 +365,32 @@ export function findAvAssignmentForPublisher(
     knownNames?: ReadonlySet<string>
 ): AvAssignment | undefined {
     if (!assignments || assignments.length === 0) return undefined;
+    const byWeek = getAvIndex(assignments);
+
+    const lookupKeys = new Set<string>();
+    if (weekId) {
+        lookupKeys.add(weekId);
+        const w = toWeekMondayIso(weekId);
+        if (w) lookupKeys.add(w);
+    }
+    if (date) {
+        lookupKeys.add(date);
+        const d = toWeekMondayIso(date);
+        if (d) lookupKeys.add(d);
+    }
 
     let best: AvAssignment | undefined;
     let bestLevel: MechanicalAbsorptionLevel = 0;
-
-    for (const item of assignments) {
-        if (!matchesPublisherForAv(item, publisherId, publisherName, knownNames)) continue;
-        if (!matchesWeekForAv(item, weekId, date)) continue;
-
-        const level = item.absorptionLevel ?? getMechanicalAbsorptionLevel(item.type, item.label);
-        if (!best || level > bestLevel) {
-            best = { ...item, absorptionLevel: level };
-            bestLevel = level;
+    for (const k of lookupKeys) {
+        const cand = pickBestAvFromBucket(byWeek.get(k), publisherId, publisherName, knownNames);
+        if (cand) {
+            const lvl = cand.absorptionLevel ?? 0;
+            if (!best || lvl > bestLevel) {
+                best = cand;
+                bestLevel = lvl;
+            }
         }
     }
-
     return best;
 }
 
@@ -293,9 +406,10 @@ export function findMechanicalAssignmentsByWeek(
 ): Map<string, AvAssignment> {
     const result = new Map<string, AvAssignment>();
     if (!assignments || assignments.length === 0 || weekIds.length === 0) return result;
+    const byWeek = getAvIndex(assignments);
 
     for (const weekId of weekIds) {
-        const found = findAvAssignmentForPublisher(assignments, publisherId, publisherName, weekId, weekId, knownNames);
+        const found = pickBestAvFromBucket(byWeek.get(weekId), publisherId, publisherName, knownNames);
         if (found) result.set(weekId, found);
     }
     return result;

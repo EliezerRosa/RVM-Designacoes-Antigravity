@@ -253,20 +253,26 @@ export function WorkbookManager({ publishers, isActive, initialPartId, focusPart
     }) => {
         try {
             setLoading(true);
+            setError(null);
             const data = await workbookQueryService.getAllParts(filters);
             setParts(data);
 
-            // Buscar eventos para mapear notas de rodapé nas tooltips
+            // Buscar eventos para mapear notas de rodapé nas tooltips (não bloqueante: falha transitória
+            // em notas de eventos não deve mascarar a apostila já carregada com banner de erro crítico)
             const affectedIds = data.map(p => p.affectedByEventId).filter(Boolean) as string[];
             if (affectedIds.length > 0) {
-                const events = await specialEventQueryService.getActiveEvents();
-                const map: Record<string, string> = {};
-                events.forEach(e => {
-                    if (e.details?.s140Note) {
-                        map[e.id] = e.details.s140Note;
-                    }
-                });
-                setEventNotesMap(map);
+                try {
+                    const events = await specialEventQueryService.getActiveEvents();
+                    const map: Record<string, string> = {};
+                    events.forEach(e => {
+                        if (e.details?.s140Note) {
+                            map[e.id] = e.details.s140Note;
+                        }
+                    });
+                    setEventNotesMap(map);
+                } catch (evErr) {
+                    console.warn('[WorkbookManager] Falha não-bloqueante ao carregar notas de eventos:', evErr);
+                }
             } else {
                 setEventNotesMap({});
             }
