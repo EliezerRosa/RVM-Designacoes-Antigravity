@@ -56,7 +56,7 @@ const targetPart: WorkbookPart = {
     createdAt: '2026-11-01T00:00:00Z',
 };
 
-test('weekHorizonService - distingue livre, apoio mecânico (nível), outra RVM e mesma parte em ±3 semanas', () => {
+test('weekHorizonService (Opção B) - candidato alternativo: livre 🟩, apoio ⬜, outra sem. 🟦 e repetição 🟨', () => {
     const history: HistoryRecord[] = [
         {
             id: 'h-1',
@@ -88,7 +88,7 @@ test('weekHorizonService - distingue livre, apoio mecânico (nível), outra RVM 
             weekDisplay: '28 Dez',
             date: '2026-12-28',
             section: 'Nossa Vida Cristã',
-            tipoParte: 'Parte Vida Cristã',
+            tipoParte: 'Parte na Vida Cristã',
             modalidade: 'Discurso de Ensino',
             tituloParte: '7. Salve a si mesmo',
             descricaoParte: '',
@@ -127,11 +127,67 @@ test('weekHorizonService - distingue livre, apoio mecânico (nível), outra RVM 
     assert.equal(cells[2].kind, 'free');       // 14/12 (-1)
     assert.equal(cells[3].kind, 'mechanical'); // 21/12 (0 alvo) Indicador
     assert.equal(cells[3].isTargetWeek, true);
+    assert.equal(cells[3].isCurrentSlotAssignee, false);
     assert.equal(cells[3].badgeText, 'AP2');
-    assert.equal(cells[4].kind, 'same_part');  // 28/12 (+1) Parte Vida Cristã
-    assert.equal(cells[4].badgeText, 'MESMA');
+    assert.equal(cells[4].kind, 'same_part');  // 28/12 (+1) Parte na Vida Cristã (normalizado === Parte Vida Cristã)
+    assert.equal(cells[4].badgeText, 'REPET.');
     assert.equal(cells[5].kind, 'free');       // 04/01 (+2)
     assert.equal(cells[6].kind, 'free');       // 11/01 (+3)
 
-    assert.equal(formatCompactHorizonBlocks(cells), '🟩🟦🟩[🟨]🟥🟩🟩');
+    assert.equal(formatCompactHorizonBlocks(cells), '🟩🟦🟩[⬜]🟨🟩🟩');
+});
+
+test('weekHorizonService (Opção B) - designado atual do slot exibe 🟪 AQUI (com +AP se houver apoio) e 🟥 +1 em conflito na mesma semana', () => {
+    const assignedPart: WorkbookPart = {
+        ...targetPart,
+        resolvedPublisherId: 'pub-20',
+        resolvedPublisherName: 'Emerson Souza',
+        status: 'DESIGNADA',
+    };
+
+    const avSameWeek: AvAssignment[] = [
+        {
+            id: 'av-mic',
+            publisher_id: 'pub-20',
+            date: '2026-12-21',
+            type: 'mics',
+            label: 'Microfone Volante 1',
+            slot: 0,
+            absorptionLevel: 1,
+        },
+    ];
+
+    // 1) Designado atual + apoio mecânico no mesmo dia -> 🟪 AQUI + micro-selo +AP1
+    const cellsCurrentWithAv = buildWeekHorizon(assignedPart, pub, [], avSameWeek);
+    assert.equal(cellsCurrentWithAv[3].kind, 'current_slot');
+    assert.equal(cellsCurrentWithAv[3].isCurrentSlotAssignee, true);
+    assert.equal(cellsCurrentWithAv[3].badgeText, 'AQUI');
+    assert.equal(cellsCurrentWithAv[3].secondaryBadgeText, '+AP1');
+    assert.equal(formatCompactHorizonBlocks(cellsCurrentWithAv), '🟩🟩🟩[🟪]🟩🟩🟩');
+
+    // 2) Designado atual + OUTRA parte RVM na mesma semana -> 🟥 +1 com selo AQUI
+    const otherSameWeekPart: WorkbookPart = {
+        ...targetPart,
+        id: 'part-other-same-week',
+        section: 'Tesouros da Palavra de Deus',
+        tipoParte: 'Discurso Tesouros',
+        tituloParte: '1. Tema',
+        resolvedPublisherId: 'pub-20',
+        resolvedPublisherName: 'Emerson Souza',
+        status: 'DESIGNADA',
+    };
+    const cellsDuplicate = buildWeekHorizon(assignedPart, pub, [], [], [assignedPart, otherSameWeekPart]);
+    assert.equal(cellsDuplicate[3].kind, 'same_week_conflict');
+    assert.equal(cellsDuplicate[3].isCurrentSlotAssignee, true);
+    assert.equal(cellsDuplicate[3].badgeText, '+1');
+    assert.equal(cellsDuplicate[3].secondaryBadgeText, 'AQUI');
+    assert.equal(formatCompactHorizonBlocks(cellsDuplicate), '🟩🟩🟩[🟥]🟩🟩🟩');
+
+    // 3) Candidato alternativo (NÃO é o atual do slot) que tem outra RVM na mesma semana -> 🟥 +1 sem selo AQUI
+    const cellsAltConflict = buildWeekHorizon(targetPart, pub, [], [], [targetPart, otherSameWeekPart]);
+    assert.equal(cellsAltConflict[3].kind, 'same_week_conflict');
+    assert.equal(cellsAltConflict[3].isCurrentSlotAssignee, false);
+    assert.equal(cellsAltConflict[3].badgeText, '+1');
+    assert.equal(cellsAltConflict[3].secondaryBadgeText, undefined);
+    assert.equal(formatCompactHorizonBlocks(cellsAltConflict), '🟩🟩🟩[🟥]🟩🟩🟩');
 });

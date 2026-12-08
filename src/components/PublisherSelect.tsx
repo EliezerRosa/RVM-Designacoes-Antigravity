@@ -373,11 +373,33 @@ export const PublisherSelect = ({ part, publishers, value, displayName, onChange
                 }
             }
         }
+        const isCurrentSlotAssignee = Boolean(
+            part.status !== 'CANCELADA' && (
+                (part.resolvedPublisherId && String(part.resolvedPublisherId) === String(foundPublisher.id)) ||
+                (part.resolvedPublisherName && collectPublisherKnownNames(foundPublisher).has(part.resolvedPublisherName.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim()))
+            )
+        );
         return (
             <div>
                 <div style={{ borderBottom: '1px solid rgba(255,255,255,0.1)', paddingBottom: '6px', marginBottom: '6px' }}>
-                    <div style={{ fontSize: '1.1em', fontWeight: 'bold', color: '#fff' }}>
-                        {foundPublisher.name}
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap' }}>
+                        <div style={{ fontSize: '1.1em', fontWeight: 'bold', color: '#fff' }}>
+                            {foundPublisher.name}
+                        </div>
+                        {isCurrentSlotAssignee && (
+                            <span style={{
+                                fontSize: '0.72em',
+                                fontWeight: 800,
+                                padding: '2px 6px',
+                                borderRadius: '999px',
+                                background: 'rgba(139, 92, 246, 0.35)',
+                                border: '1px solid #c4b5fd',
+                                color: '#f5f3ff',
+                                letterSpacing: '0.3px',
+                            }}>
+                                🟪 DESIGNADO AQUI
+                            </span>
+                        )}
                     </div>
                     <div style={{ display: 'flex', gap: '6px', fontSize: '0.85em', color: '#d1d5db' }}>
                         <span>{foundPublisher.gender === 'brother' ? '👨 Irmão' : '👩 Irmã'}</span>
