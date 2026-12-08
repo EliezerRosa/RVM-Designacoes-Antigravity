@@ -28,6 +28,8 @@ interface PublisherSelectProps {
     allParts?: WorkbookPart[];
     /** Notificacoes de mudanca de perfil carregadas pelo painel pai (evita subscricao por linha). */
     profileChangeNotifications?: PublisherProfileChangeNotification[];
+    /** Callback opcional para dispensar uma notificação de mudança de perfil direto no tooltip. */
+    onDismissProfileNotification?: (id: number) => Promise<void> | void;
     /** Ignorar janelas de bloqueio duro do motor */
     ignoreEngineRules?: boolean;
 }
@@ -47,7 +49,7 @@ const getModalidade = (part: WorkbookPart): string => {
     return getModalidadeFromTipo(part.tipoParte, part.section);
 };
 
-const PublisherSelectInner = ({ part, publishers, value, displayName, onChange, disabled, style, weekParts, allParts, history, profileChangeNotifications = [], ignoreEngineRules = false }: PublisherSelectProps) => {
+const PublisherSelectInner = ({ part, publishers, value, displayName, onChange, disabled, style, weekParts, allParts, history, profileChangeNotifications = [], onDismissProfileNotification, ignoreEngineRules = false }: PublisherSelectProps) => {
     const onChangeRef = useRef(onChange);
     onChangeRef.current = onChange;
 
@@ -746,6 +748,7 @@ const PublisherSelectInner = ({ part, publishers, value, displayName, onChange, 
                 notifications={profileChangeNotifications}
                 publisherName={profileNotificationTargetName}
                 tone="light"
+                onDismiss={onDismissProfileNotification}
             />
 
             {/* Ícone de ajuda com tooltip dinâmico (HTML/JSX) — lazy para só renderizar quando aberto */}

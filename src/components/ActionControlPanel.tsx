@@ -75,7 +75,10 @@ export default function ActionControlPanel({ selectedPartId, parts, publishers, 
     const [topCandidates, setTopCandidates] = useState<CandidatePanelItem[]>([]);
     const [loading, setLoading] = useState(false);
     const [showPartHistory, setShowPartHistory] = useState(false);
-    const { notifications: profileChangeNotifications } = usePublisherProfileNotifications();
+    const {
+        notifications: profileChangeNotifications,
+        dismiss: dismissProfileNotification,
+    } = usePublisherProfileNotifications();
 
     const weekParts = useMemo(
         () => (selectedPart ? parts.filter(p => p.weekId === selectedPart.weekId) : []),
@@ -718,6 +721,7 @@ export default function ActionControlPanel({ selectedPartId, parts, publishers, 
                                                 notifications={profileChangeNotifications}
                                                 publisherName={assignedPublisher?.name || selectedPart.resolvedPublisherName || selectedPart.rawPublisherName || null}
                                                 tone="light"
+                                                onDismiss={dismissProfileNotification}
                                             />
                                         </div>
 

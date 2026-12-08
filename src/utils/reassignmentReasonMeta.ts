@@ -164,11 +164,13 @@ export function resolveReassignmentMeta(
     const pubNameNorm = norm(options?.publisher?.name || part.resolvedPublisherName || part.rawPublisherName);
 
     const findNotif = <T extends { affected_part_ids?: string[]; publisher_id?: string; publisher_name?: string | null; author_label?: string; created_at?: string }>(
-        list?: readonly T[]
+        list?: readonly T[],
+        requirePartLink = false
     ): T | undefined => {
         if (!list || list.length === 0) return undefined;
         const byPart = list.find(n => Array.isArray(n.affected_part_ids) && n.affected_part_ids.includes(part.id));
         if (byPart) return byPart;
+        if (requirePartLink) return undefined;
         if (pubId) {
             const byId = list.find(n => n.publisher_id && String(n.publisher_id) === pubId);
             if (byId) return byId;
@@ -180,46 +182,58 @@ export function resolveReassignmentMeta(
         return undefined;
     };
 
+    const markedAtIso = part.reassignmentMarkedAt || part.reassignment_marked_at || undefined;
+    const isRealAuthor = (val?: string | null): boolean => {
+        const s = String(val || '').trim();
+        return Boolean(s && s.toLowerCase() !== 'legado');
+    };
+
+    // 1. Prioriza notificação explicitamente vinculada a esta parte (affected_part_ids)
     if (!authorLabel || !changedAtIso) {
-        if (category === 'availability') {
-            const avNotif = findNotif(options?.availabilityNotifications);
-            if (avNotif) {
-                authorLabel = authorLabel || avNotif.author_label || undefined;
-                changedAtIso = changedAtIso || avNotif.created_at || undefined;
+        const linkedNotif = category === 'availability'
+            ? findNotif(options?.availabilityNotifications, true)
+            : findNotif(options?.profileNotifications, true);
+        if (linkedNotif) {
+            if (!authorLabel && isRealAuthor(linkedNotif.author_label)) authorLabel = linkedNotif.author_label;
+            if (!changedAtIso && linkedNotif.created_at) changedAtIso = linkedNotif.created_at;
+        }
+    }
+
+    // 2. Fallback para notificação do publicador (somente com autor real e sem sobrescrever data se mais antiga que a marcação)
+    if (!authorLabel) {
+        const pubNotif = category === 'availability'
+            ? findNotif(options?.availabilityNotifications, false)
+            : (findNotif(options?.profileNotifications, false) || (category === 'generic' ? findNotif(options?.availabilityNotifications, false) : undefined));
+        if (pubNotif && isRealAuthor(pubNotif.author_label)) {
+            authorLabel = pubNotif.author_label;
+            if (!changedAtIso && pubNotif.created_at) {
+                changedAtIso = pubNotif.created_at;
             }
-        } else {
-            const profNotif = findNotif(options?.profileNotifications);
-            if (profNotif) {
-                authorLabel = authorLabel || profNotif.author_label || undefined;
-                changedAtIso = changedAtIso || profNotif.created_at || undefined;
-            }
-            if ((!authorLabel || !changedAtIso) && category === 'generic') {
-                const avNotif = findNotif(options?.availabilityNotifications);
-                if (avNotif) {
-                    authorLabel = authorLabel || avNotif.author_label || undefined;
-                    changedAtIso = changedAtIso || avNotif.created_at || undefined;
+        }
+    }
+
+    // 3. Fallback para profileMeta/availabilityMeta SOMENTE quando houver autor real (nunca 'legado' antigo!)
+    const pubWithMeta = options?.publisher as (Publisher & PublisherMetaLike) | undefined;
+    if (!authorLabel) {
+        const meta = category === 'availability'
+            ? pubWithMeta?.availabilityMeta
+            : pubWithMeta?.profileMeta;
+        if (meta && isRealAuthor(meta.updatedBy)) {
+            const metaTs = meta.updatedAt ? Date.parse(String(meta.updatedAt)) : NaN;
+            const markedTs = markedAtIso ? Date.parse(markedAtIso) : NaN;
+            const isStaleMeta = Number.isFinite(metaTs) && Number.isFinite(markedTs) && (markedTs - metaTs) > 30 * 24 * 60 * 60 * 1000;
+            if (!isStaleMeta) {
+                authorLabel = String(meta.updatedBy).trim();
+                if (!changedAtIso && meta.updatedAt) {
+                    changedAtIso = String(meta.updatedAt);
                 }
             }
         }
     }
 
-    const pubWithMeta = options?.publisher as (Publisher & PublisherMetaLike) | undefined;
-    if (!authorLabel || !changedAtIso) {
-        const meta = category === 'availability'
-            ? pubWithMeta?.availabilityMeta
-            : pubWithMeta?.profileMeta;
-        if (meta) {
-            if (!authorLabel && meta.updatedBy && String(meta.updatedBy).trim() && String(meta.updatedBy).trim().toLowerCase() !== 'legado') {
-                authorLabel = String(meta.updatedBy).trim();
-            }
-            if (!changedAtIso && meta.updatedAt) {
-                changedAtIso = String(meta.updatedAt);
-            }
-        }
-    }
-
+    // 4. Data confiável de fallback: sempre a data real em que a parte foi sinalizada (reassignmentMarkedAt)
     if (!changedAtIso) {
-        changedAtIso = part.reassignmentMarkedAt || part.reassignment_marked_at || undefined;
+        changedAtIso = markedAtIso;
     }
 
     const changedAtLabel = formatAuditTimestampPtBr(changedAtIso);

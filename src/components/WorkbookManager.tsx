@@ -97,8 +97,16 @@ export function WorkbookManager({ publishers, isActive, initialPartId, focusPart
     const [parserWarnings, setParserWarnings] = useState<ImportWarning[]>([]);
     const [historyRecords, setHistoryRecords] = useState<HistoryRecord[]>([]);
     const [eventNotesMap, setEventNotesMap] = useState<Record<string, string>>({});
-    const { notifications: profileChangeNotifications } = usePublisherProfileNotifications();
+    const {
+        notifications: profileChangeNotifications,
+        dismiss: dismissProfileNotification,
+    } = usePublisherProfileNotifications();
     const { notifications: availabilityChangeNotifications } = useAvailabilityNotifications();
+    // Na tabela da Apostila, só mostra o chip "Perfil Alterado" quando a mudança realmente impacta designações
+    const impactfulProfileNotifications = useMemo(
+        () => profileChangeNotifications.filter(n => (n.affected_part_count || 0) > 0 || n.severity === 'critical'),
+        [profileChangeNotifications]
+    );
 
     // Filtros - carregar do localStorage para persistência
     const [filterWeek, setFilterWeek] = useState<string>(() => localStorage.getItem('wm_filterWeek') || '');
@@ -1136,8 +1144,9 @@ export function WorkbookManager({ publishers, isActive, initialPartId, focusPart
                             onEditPart={handleEditPart}
                             eventNotesMap={eventNotesMap}
                             canGenerateRules={canGenerateRules}
-                            profileChangeNotifications={profileChangeNotifications}
+                            profileChangeNotifications={impactfulProfileNotifications}
                             availabilityChangeNotifications={availabilityChangeNotifications}
+                            onDismissProfileNotification={dismissProfileNotification}
                         />
 
                         {/* Modal de Substituição Manual */}

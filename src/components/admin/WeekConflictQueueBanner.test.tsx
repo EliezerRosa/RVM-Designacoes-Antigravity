@@ -72,6 +72,39 @@ test('WeekConflictQueueBanner: renderiza banner contextual com chip dinâmico e 
     assert.ok(getByText(/Alterado por Israel Vieira/));
 });
 
+test('WeekConflictQueueBanner: ignora profileMeta legado antigo e preserva data real de reassignmentMarkedAt', () => {
+    installDom();
+    const part = buildWorkbookPart({
+        id: 'part-carlos-legacy',
+        weekId: '2026-12-28',
+        tipoParte: 'Leitor EBC',
+        funcao: 'Titular',
+        resolvedPublisherId: 'pub-carlos',
+        resolvedPublisherName: 'Carlos Ramos',
+        needsReassignment: true,
+        reassignmentReason: 'Privilégio de Leitor do EBC removido no cadastro',
+        reassignmentMarkedAt: '2026-12-08T01:01:08Z',
+        status: WorkbookStatus.DESIGNADA,
+    });
+    const stalePublisher = {
+        id: 'pub-carlos',
+        name: 'Carlos Ramos',
+        profileMeta: { updatedBy: 'legado', updatedAt: '2026-07-01T22:12:46Z' },
+    } as unknown as import('../../types').Publisher;
+
+    const { getByText, queryByText } = render(
+        <WeekConflictQueueBanner
+            weekId="2026-12-28"
+            conflictParts={[part]}
+            publishers={[stalePublisher]}
+            allParts={[part]}
+        />
+    );
+
+    assert.equal(queryByText(/01\/07\/2026/), null, 'Nunca deve exibir data antiga de profileMeta legado');
+    assert.ok(getByText(/Sinalizado em 07\/12\/2026/));
+});
+
 test('WeekConflictQueueBanner: dispensar chama callback onDismissConflict', async () => {
     installDom();
     const originalRpc = supabase.rpc.bind(supabase);

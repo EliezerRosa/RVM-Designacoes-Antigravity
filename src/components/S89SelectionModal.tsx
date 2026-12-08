@@ -65,7 +65,10 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
     const [substitutionIds, setSubstitutionIds] = useState<Set<string>>(new Set());
     /** Override do dia da reunião (apenas para a mensagem). 0=dom..6=sáb. Default=4 (qui). */
     const [meetingDayOfWeek, setMeetingDayOfWeek] = useState<number>(DEFAULT_MEETING_DAY_OF_WEEK);
-    const { notifications: profileChangeNotifications } = usePublisherProfileNotifications();
+    const {
+        notifications: profileChangeNotifications,
+        dismiss: dismissProfileNotification,
+    } = usePublisherProfileNotifications();
     const s140Ref = useRef<HTMLDivElement>(null);
     const statusRef = useRef<HTMLDivElement>(null);
 
@@ -1005,6 +1008,7 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
                         <ProfileChangeTooltipChip
                             notifications={profileChangeNotifications}
                             tone="light"
+                            onDismiss={dismissProfileNotification}
                         />
                     </div>
 

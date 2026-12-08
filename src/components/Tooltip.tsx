@@ -4,8 +4,10 @@
  * COMPORTAMENTO: Click toggle (clique para abrir, clique novamente para fechar)
  */
 
-import React, { useState, useRef, useCallback, useEffect, type ReactNode, type CSSProperties } from 'react';
+import React, { useState, useRef, useCallback, useEffect, useId, type ReactNode, type CSSProperties } from 'react';
 void React;
+
+const TOOLTIP_OPEN_EVENT = 'rvm:tooltip-open';
 
 interface TooltipProps {
     content: ReactNode | (() => ReactNode);
@@ -17,6 +19,7 @@ interface TooltipProps {
 }
 
 export function Tooltip({ content, children, triggerStyle, triggerClassName }: TooltipProps) {
+    const instanceId = useId();
     const [isVisible, setIsVisible] = useState(false);
     const [position, setPosition] = useState({ top: 0, left: 0 });
     const triggerRef = useRef<HTMLSpanElement>(null);
@@ -78,25 +81,33 @@ export function Tooltip({ content, children, triggerStyle, triggerClassName }: T
         setPosition({ top, left });
     }, []);
 
-    // Click toggle handler
+    // Click toggle handler (fecha outros tooltips abertos para evitar empilhamento)
     const handleClick = useCallback((e: React.MouseEvent) => {
         e.stopPropagation(); // Evitar propagação do click
         setIsVisible(prev => {
             const newVisible = !prev;
             if (newVisible) {
+                window.dispatchEvent(new CustomEvent(TOOLTIP_OPEN_EVENT, { detail: instanceId }));
                 // Calcular posição ao abrir
                 requestAnimationFrame(calculatePosition);
             }
             return newVisible;
         });
-    }, [calculatePosition]);
+    }, [calculatePosition, instanceId]);
 
-    // Fechar ao clicar fora
+    // Fechar ao clicar fora ou quando outro Tooltip abrir
     useEffect(() => {
         if (!isVisible) return;
 
         const handleClickOutside = (e: MouseEvent) => {
             if (triggerRef.current && !triggerRef.current.contains(e.target as Node)) {
+                setIsVisible(false);
+            }
+        };
+
+        const handleOtherTooltipOpen = (e: Event) => {
+            const custom = e as CustomEvent<string>;
+            if (custom.detail !== instanceId) {
                 setIsVisible(false);
             }
         };
@@ -107,13 +118,15 @@ export function Tooltip({ content, children, triggerStyle, triggerClassName }: T
         };
 
         document.addEventListener('click', handleClickOutside);
+        window.addEventListener(TOOLTIP_OPEN_EVENT, handleOtherTooltipOpen);
         window.addEventListener('scroll', handleScroll, true);
 
         return () => {
             document.removeEventListener('click', handleClickOutside);
+            window.removeEventListener(TOOLTIP_OPEN_EVENT, handleOtherTooltipOpen);
             window.removeEventListener('scroll', handleScroll, true);
         };
-    }, [isVisible]);
+    }, [isVisible, instanceId]);
 
     // Recalcular posição quando visível
     useEffect(() => {

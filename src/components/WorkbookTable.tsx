@@ -58,6 +58,7 @@ interface WorkbookTableProps {
     canGenerateRules?: boolean;
     profileChangeNotifications?: PublisherProfileChangeNotification[];
     availabilityChangeNotifications?: AvailabilityChangeNotification[];
+    onDismissProfileNotification?: (id: number) => Promise<void> | void;
 }
 
 export function WorkbookTable({
@@ -71,6 +72,7 @@ export function WorkbookTable({
     canGenerateRules = false,
     profileChangeNotifications = [],
     availabilityChangeNotifications = [],
+    onDismissProfileNotification,
 }: WorkbookTableProps) {
     // Paginação por semana
     const [unlockedParts, setUnlockedParts] = useState<Set<string>>(new Set());
@@ -232,6 +234,7 @@ export function WorkbookTable({
                                             allParts={filteredParts}
                                             history={historyRecords}
                                             profileChangeNotifications={profileChangeNotifications}
+                                            onDismissProfileNotification={onDismissProfileNotification}
                                             ignoreEngineRules={unlockedParts.has(part.id)}
                                             style={{ flex: 1, border: (part.needsReassignment || part.needs_reassignment) ? '1px solid #F59E0B' : '1px solid #E5E7EB', borderRadius: '4px', padding: '4px', fontSize: '13px' }}
                                         />
