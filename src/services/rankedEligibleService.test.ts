@@ -746,3 +746,174 @@ test('ORAÇÃO FINAL: isenta de restrição mecânica e escalona relaxamento RVM
     assert.equal(bPres, 5, 'Presidente (mesmo renomeado) = bucket 5 (último recurso)');
     assert.equal(res.eligibleCandidates[0]?.publisher.id, 'p-est', 'Oração Final ignora cabine de som e escolhe parte menos absorvente');
 });
+
+test('NÍVEL 1 — Parte Vida Cristã resolve para Parte na Vida Cristã (bloqueia PVC recente e NÃO bloqueia Discurso Tesouros)', () => {
+    const anciaoFezTesouros: Publisher = { ...mockElder, id: 'e-tes', name: 'Jairo Tesouros' };
+    const anciaoFezPvc: Publisher = { ...mockElder, id: 'e-pvc', name: 'Diego Vida Crista' };
+
+    const targetPvc: WorkbookPart = {
+        ...targetTreasuresPart,
+        id: 'part-vc-target',
+        weekId: '2026-12-21',
+        date: '2026-12-21',
+        section: 'Nossa Vida Cristã',
+        tipoParte: 'Parte Vida Cristã',
+        modalidade: 'Discurso de Ensino',
+        tituloParte: '7. Pense nas consequências',
+    };
+
+    const history: HistoryRecord[] = [
+        h(anciaoFezTesouros, {
+            id: 'h-tes',
+            weekId: '2026-11-30',
+            date: '2026-11-30',
+            section: 'Tesouros da Palavra de Deus',
+            tipoParte: 'Discurso Tesouros',
+            modalidade: 'Discurso de Ensino',
+        }),
+        h(anciaoFezPvc, {
+            id: 'h-pvc',
+            weekId: '2026-12-14',
+            date: '2026-12-14',
+            section: 'Nossa Vida Cristã',
+            tipoParte: 'Parte Vida Cristã',
+            modalidade: 'Discurso de Ensino',
+        }),
+    ];
+
+    const res = getRankedEligibleForPart(targetPvc, [targetPvc], [anciaoFezTesouros, anciaoFezPvc], history);
+    assert.equal(res.scoringPartType, 'Parte na Vida Cristã');
+
+    const cTes = res.allCandidates.find(c => c.publisher.id === 'e-tes');
+    const cPvc = res.allCandidates.find(c => c.publisher.id === 'e-pvc');
+    assert.equal(cTes?.samePartBlocked, false, 'Quem fez Discurso Tesouros NÃO pode sofrer samePartBlocked em Parte Vida Cristã');
+    assert.equal(cPvc?.samePartBlocked, true, 'Quem fez Parte Vida Cristã na semana anterior DEVE sofrer samePartBlocked');
+    assert.equal(res.eligibleCandidates[0]?.publisher.id, 'e-tes');
+});
+
+test('NÍVEL 1 — Consideração FSM e Necessidades Locais (modalidade Discurso de Ensino) resolvem tipo canônico próprio', () => {
+    const elderA: Publisher = { ...mockElder, id: 'e-a', name: 'Ancião A' };
+    const partFsmDisc: WorkbookPart = {
+        ...targetTreasuresPart,
+        id: 'part-fsm-disc',
+        weekId: '2027-01-04',
+        date: '2027-01-04',
+        section: 'Faça Seu Melhor no Ministério',
+        tipoParte: 'O que você diria?',
+        modalidade: 'Discurso de Ensino',
+        tituloParte: '6. O que você diria?',
+    };
+    const partLocalNeeds: WorkbookPart = {
+        ...targetTreasuresPart,
+        id: 'part-local-needs',
+        weekId: '2027-01-04',
+        date: '2027-01-04',
+        section: 'Nossa Vida Cristã',
+        tipoParte: 'Necessidades Locais',
+        modalidade: 'Discurso de Ensino',
+        tituloParte: '7. Necessidades locais',
+    };
+
+    const resFsm = getRankedEligibleForPart(partFsmDisc, [partFsmDisc], [elderA], []);
+    const resLn = getRankedEligibleForPart(partLocalNeeds, [partLocalNeeds], [elderA], []);
+    assert.equal(resFsm.scoringPartType, 'Consideração FSM');
+    assert.equal(resLn.scoringPartType, 'Necessidades Locais');
+});
+
+test('NÍVEL 1 — Desempates 4 e 5 (ID-first) enxergam histórico de publicador renomeado e com espaço sobrando', () => {
+    const renomeada: Publisher = {
+        ...mockElder,
+        id: '79',
+        name: 'Ágatha Silva',
+        gender: 'sister',
+        condition: 'Publicador',
+        aliases: ['Ágatha do Nascimento'],
+        privileges: { canGiveTalks: false, canConductCBS: false, canReadCBS: false, canPray: false, canPreside: false },
+        privilegesBySection: { canParticipateInMinistry: true, canParticipateInLife: false, canParticipateInTreasures: false },
+    };
+    const poucoUsada: Publisher = {
+        ...renomeada,
+        id: '843',
+        name: 'Elisa Oliveira',
+        aliases: [],
+    };
+
+    const targetDemo: WorkbookPart = {
+        ...targetTreasuresPart,
+        id: 'part-demo-id',
+        weekId: '2027-01-25',
+        date: '2027-01-25',
+        section: 'Faça Seu Melhor no Ministério',
+        tipoParte: 'Fazendo Discípulos',
+        modalidade: 'Demonstração',
+        tituloParte: '4. Fazendo discípulos',
+    };
+
+    // Ambas com proximityCost=0 e recentCount=0 (±12 sem), mas Ágatha teve 3 partes mais recentes sob o nome antigo
+    // enquanto Elisa teve 1 parte mais antiga gravada com espaço no fim do nome.
+    const history: HistoryRecord[] = [
+        { ...h(renomeada, { id: 'h-ag-1', weekId: '2026-09-28', date: '2026-09-28', section: 'Faça Seu Melhor no Ministério', tipoParte: 'Iniciando Conversas', modalidade: 'Demonstração' }), resolvedPublisherName: 'Ágatha do Nascimento' },
+        { ...h(renomeada, { id: 'h-ag-2', weekId: '2026-08-10', date: '2026-08-10', section: 'Faça Seu Melhor no Ministério', tipoParte: 'Iniciando Conversas', modalidade: 'Demonstração' }), resolvedPublisherName: 'Ágatha do Nascimento' },
+        { ...h(poucoUsada, { id: 'h-el-1', weekId: '2026-06-15', date: '2026-06-15', section: 'Faça Seu Melhor no Ministério', tipoParte: 'Iniciando Conversas', modalidade: 'Demonstração' }), resolvedPublisherName: 'Elisa Oliveira ' },
+    ];
+
+    const res = getRankedEligibleForPart(targetDemo, [targetDemo], [renomeada, poucoUsada], history);
+    assert.equal(res.eligibleCandidates[0]?.publisher.id, '843', 'Elisa (mais esquecida e menos participações) deve vencer Ágatha renomeada por ID-first');
+});
+
+test('NÍVEL 1 — Q2 (alternância) e Q3 (par recente) operam por ID e reconhecem pares em seq consecutivo (N e N+1)', () => {
+    const titular: Publisher = {
+        ...mockElder,
+        id: 'pub-tit',
+        name: 'Maria Nova',
+        gender: 'sister',
+        condition: 'Publicador',
+        aliases: ['Maria Antiga'],
+        privileges: { canGiveTalks: false, canConductCBS: false, canReadCBS: false, canPray: false, canPreside: false },
+        privilegesBySection: { canParticipateInMinistry: true, canParticipateInLife: false, canParticipateInTreasures: false },
+    };
+    const ajudanteRepetida: Publisher = { ...titular, id: 'pub-aj-rep', name: 'Ana Nova', aliases: ['Ana Antiga'] };
+    const ajudanteLivre: Publisher = { ...titular, id: 'pub-aj-livre', name: 'Carla Livre', aliases: [] };
+
+    const titPart: WorkbookPart = {
+        ...targetTreasuresPart,
+        id: 'part-tit-w2',
+        weekId: '2026-12-21',
+        date: '2026-12-21',
+        seq: 9,
+        section: 'Faça Seu Melhor no Ministério',
+        tipoParte: 'Iniciando Conversas',
+        modalidade: 'Demonstração',
+        funcao: 'Titular',
+        tituloParte: '4. Iniciando conversas',
+        resolvedPublisherId: 'pub-tit',
+        resolvedPublisherName: 'Maria Antiga',
+    };
+    const ajPart: WorkbookPart = {
+        ...titPart,
+        id: 'part-aj-w2',
+        seq: 10,
+        tipoParte: 'Iniciando Conversas (Ajudante)',
+        funcao: 'Ajudante',
+        tituloParte: '4. Iniciando conversas - Ajudante',
+        resolvedPublisherId: undefined,
+        resolvedPublisherName: '',
+    };
+
+    // Histórico 2 semanas antes com Titular em seq=9 e Ajudante em seq=10, ambos sob nomes antigos
+    const history: HistoryRecord[] = [
+        {
+            ...h(titular, { id: 'h-t-prev', weekId: '2026-12-07', date: '2026-12-07', seq: 9, section: 'Faça Seu Melhor no Ministério', tipoParte: 'Iniciando Conversas', modalidade: 'Demonstração', funcao: 'Titular', tituloParte: '4. Iniciando conversas' }),
+            resolvedPublisherName: 'Maria Antiga',
+        },
+        {
+            ...h(ajudanteRepetida, { id: 'h-a-prev', weekId: '2026-12-07', date: '2026-12-07', seq: 10, section: 'Faça Seu Melhor no Ministério', tipoParte: 'Iniciando Conversas (Ajudante)', modalidade: 'Demonstração', funcao: 'Ajudante', tituloParte: '4. Iniciando conversas - Ajudante' }),
+            resolvedPublisherName: 'Ana Antiga',
+        },
+    ];
+
+    const res = getRankedEligibleForPart(ajPart, [titPart, ajPart], [titular, ajudanteRepetida, ajudanteLivre], history);
+    const cRep = res.allCandidates.find(c => c.publisher.id === 'pub-aj-rep');
+    assert.ok(cRep?.engineGateReason, 'Ajudante renomeada com histórico recente (seq N+1) deve disparar gate Q2/Q3 por ID');
+    assert.equal(res.eligibleCandidates[0]?.publisher.id, 'pub-aj-livre');
+});

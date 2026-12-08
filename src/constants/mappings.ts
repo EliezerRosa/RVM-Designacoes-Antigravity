@@ -37,6 +37,7 @@ export const TIPO_TO_MODALIDADE: Record<string, string> = {
 
     // Tesouros da Palavra de Deus
     'Discurso Tesouros': EnumModalidade.DISCURSO_ENSINO,
+    'Discurso na Tesouros': EnumModalidade.DISCURSO_ENSINO,
     'Joias Espirituais': EnumModalidade.DISCURSO_ENSINO,
     'Leitura da Bíblia': EnumModalidade.LEITURA_ESTUDANTE,
 
@@ -47,6 +48,7 @@ export const TIPO_TO_MODALIDADE: Record<string, string> = {
     'Explicando Suas Crenças': EnumModalidade.DEMONSTRACAO,
     'Parte de Estudante': EnumModalidade.DEMONSTRACAO,
     'Discurso de Estudante': EnumModalidade.DISCURSO_ESTUDANTE,
+    'Consideração FSM': EnumModalidade.DISCURSO_ENSINO,
     'O que você diria?': EnumModalidade.DISCURSO_ENSINO,
     'O que você diria': EnumModalidade.DISCURSO_ENSINO,
     'O Que Você Diria?': EnumModalidade.DISCURSO_ENSINO,
@@ -55,11 +57,14 @@ export const TIPO_TO_MODALIDADE: Record<string, string> = {
     // Nossa Vida Cristã
     'Necessidades Locais': EnumModalidade.NECESSIDADES_LOCAIS,
     'Dirigente EBC': EnumModalidade.DIRIGENTE_EBC,
+    'Dirigente do EBC': EnumModalidade.DIRIGENTE_EBC,
     'Leitor EBC': EnumModalidade.LEITOR_EBC,
+    'Leitor do EBC': EnumModalidade.LEITOR_EBC,
 
     // Fix: Ensure Teaching Talks are strict (Brother Only)
     'Discurso de Ensino': EnumModalidade.DISCURSO_ENSINO,
     'Parte Vida Cristã': EnumModalidade.DISCURSO_ENSINO,
+    'Parte na Vida Cristã': EnumModalidade.DISCURSO_ENSINO,
     'Parte Vida Crista': EnumModalidade.DISCURSO_ENSINO,
 };
 

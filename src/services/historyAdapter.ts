@@ -168,14 +168,19 @@ export async function loadCompletedParticipations(forceRefresh = false): Promise
  * Carrega histórico de participações para um publicador específico
  * ATUALIZADO: Não filtra por status (consistente com loadCompletedParticipations)
  */
-export async function loadPublisherParticipations(publisherName: string): Promise<HistoryRecord[]> {
-    const { data, error } = await supabase
+export async function loadPublisherParticipations(publisherName: string, publisherId?: string): Promise<HistoryRecord[]> {
+    let query = supabase
         .from('workbook_parts')
         .select('*')
-        .eq('resolved_publisher_name', publisherName)
         .not('status', 'in', `(${DEAD_PARTICIPATION_STATUSES.join(',')})`)
         .order('date', { ascending: false })
         .range(0, 9999);
+
+    query = publisherId
+        ? query.eq('resolved_publisher_id', publisherId)
+        : query.eq('resolved_publisher_name', publisherName);
+
+    const { data, error } = await query;
 
     if (error) {
         console.error('[historyAdapter] Erro ao carregar participações do publicador:', error);

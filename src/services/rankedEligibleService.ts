@@ -1,9 +1,9 @@
-import { EnumFuncao, EnumModalidade, type HistoryRecord, type Publisher, type WorkbookPart } from '../types';
+import { EnumFuncao, EnumModalidade, EnumTipoParte, type HistoryRecord, type Publisher, type WorkbookPart } from '../types';
 import { getModalidadeFromTipo, isAutoAssignedToChairman } from '../constants/mappings';
 import { collectPublisherKnownNames, normalizePublisherLookupKey } from '../contracts/canonicalPublisherContract';
 import { getBlockInfo, isBlocked, type CooldownInfo } from './cooldownService';
 import { buildEligibilityContext, checkEligibility, getCompatiblePartTypes, isElderOrMS, isElderCondition } from './eligibilityService';
-import { calculateScore, getMostRecentFSMRole, getRankedCandidates, getRotationConfig, type RotationScore, wasRecentlyPairedWith, calculateSectionDebt, isFSMHistoryRecord } from './unifiedRotationService';
+import { calculateScore, getMostRecentFSMRole, getRankedCandidates, getRotationConfig, matchesHistoryPublisher, normPartType, type RotationScore, wasRecentlyPairedWith, calculateSectionDebt, isFSMHistoryRecord } from './unifiedRotationService';
 import { findAvAssignmentForPublisher, getMechanicalAbsorptionLevel, type AvAssignment, type MechanicalAbsorptionLevel } from './avScheduleService';
 
 export interface RankedEligibleCandidate {
@@ -96,12 +96,35 @@ function resolveScoringPartType(targetPart: WorkbookPart, modalidade: string): s
     if (modalidade === EnumModalidade.DISCURSO_ESTUDANTE) return 'Discurso de Estudante';
     if (modalidade === EnumModalidade.LEITURA_ESTUDANTE) return 'Leitura da Bíblia';
 
+    const targetNorm = normPartType(targetPart.tipoParte);
+    const sectionNorm = normPartType(targetPart.section || '');
+
+    if (modalidade === EnumModalidade.NECESSIDADES_LOCAIS || targetNorm.includes('necessidades locais')) {
+        return EnumTipoParte.NECESSIDADES_LOCAIS;
+    }
+
+    if (modalidade === EnumModalidade.DISCURSO_ENSINO) {
+        if (targetNorm.includes('joias')) return EnumTipoParte.JOIAS_ESPIRITUAIS;
+        if (targetNorm.includes('parte vida crista') || sectionNorm.includes('vida crista')) {
+            return EnumTipoParte.PARTE_VIDA_CRISTA;
+        }
+        if (
+            sectionNorm.includes('ministerio') ||
+            targetNorm.includes('o que voce diria') ||
+            targetNorm.includes('consideracao')
+        ) {
+            return 'Consideração FSM';
+        }
+        if (targetNorm.includes('discurso tesouros') || sectionNorm.includes('tesouros')) {
+            return EnumTipoParte.DISCURSO_TESOUROS;
+        }
+    }
+
     const compatible = getCompatiblePartTypes(modalidade as never);
     if (compatible.length === 0) return targetPart.tipoParte;
 
-    const targetNorm = normalizePartType(targetPart.tipoParte);
     const directMatch = compatible.find(partType => {
-        const compatibleNorm = normalizePartType(partType);
+        const compatibleNorm = normPartType(partType);
         return compatibleNorm === targetNorm
             || compatibleNorm.includes(targetNorm)
             || targetNorm.includes(compatibleNorm);
@@ -280,10 +303,8 @@ function getEligibleSectionPartTypes(section: string, publisher: Publisher): str
     return [];
 }
 
-function isRecordOf(h: HistoryRecord, publisher: Publisher): boolean {
-    return h.resolvedPublisherId
-        ? h.resolvedPublisherId === publisher.id
-        : (h.resolvedPublisherName === publisher.name || h.rawPublisherName === publisher.name);
+function isRecordOf(h: HistoryRecord, publisher: Publisher, knownNames?: ReadonlySet<string>): boolean {
+    return matchesHistoryPublisher(h, publisher.id, publisher.name, knownNames ?? collectPublisherKnownNames(publisher));
 }
 
 /** Registros do publicador dentro de ±windowWeeks da data de referência (passado e futuro; a semana-alvo já foi removida do histórico). */
@@ -434,6 +455,10 @@ export function getRankedEligibleForPart(
 
     const config = getRotationConfig();
     const titularNameResolved = resolveTitularName(targetPart, allWeekParts, publishers, eligibilityContext.titularPublisherId);
+    const titularPubObj = eligibilityContext.titularPublisherId
+        ? publishers.find(p => p.id === eligibilityContext.titularPublisherId)
+        : undefined;
+    const titularKnownNames = titularPubObj ? collectPublisherKnownNames(titularPubObj) : undefined;
     const droughtPromotionOpen = countElderMSStudentTitularsInWeek(targetPart, allWeekParts, publishers) < (config.STUDENT_GUARANTEE_MAX_PER_WEEK ?? 2);
 
     const precomputedCandidates = publishers.map((publisher): RankedEligibleCandidate => {
@@ -480,7 +505,7 @@ export function getRankedEligibleForPart(
         if (eligibility.eligible && applyEngineRules && isFSMTitularPart(targetPart, modalidade)) {
             const alternWeeks = config.ROLE_ALTERNATION_WINDOW_WEEKS ?? 0;
             if (alternWeeks > 0) {
-                const lastRole = getMostRecentFSMRole(publisher.name, historyForScoring, referenceDate, alternWeeks);
+                const lastRole = getMostRecentFSMRole(publisher.name, historyForScoring, referenceDate, alternWeeks, publisher.id, knownNames);
                 if (lastRole === 'Titular') {
                     engineGateReason = 'Motor: alternância FSM bloqueia novo Titular nesta janela';
                 }
@@ -490,7 +515,7 @@ export function getRankedEligibleForPart(
         if (eligibility.eligible && applyEngineRules && funcao === EnumFuncao.AJUDANTE) {
             const alternWeeks = config.ROLE_ALTERNATION_WINDOW_WEEKS ?? 0;
             if (alternWeeks > 0 && !publisher.isHelperOnly) {
-                const lastRole = getMostRecentFSMRole(publisher.name, historyForScoring, referenceDate, alternWeeks);
+                const lastRole = getMostRecentFSMRole(publisher.name, historyForScoring, referenceDate, alternWeeks, publisher.id, knownNames);
                 if (lastRole === 'Ajudante') {
                     engineGateReason = 'Motor: alternância FSM bloqueia novo Ajudante nesta janela';
                 }
@@ -503,7 +528,17 @@ export function getRankedEligibleForPart(
                     || (eligibilityContext.titularChildIds || []).includes(publisher.id)
                     || (publisher.parentIds || []).includes(eligibilityContext.titularPublisherId);
 
-                if (!isSpouseBypass && !isParentChildBypass && wasRecentlyPairedWith(publisher.name, titularNameResolved, historyForScoring, referenceDate, pairWeeks)) {
+                if (!isSpouseBypass && !isParentChildBypass && wasRecentlyPairedWith(
+                    publisher.name,
+                    titularNameResolved,
+                    historyForScoring,
+                    referenceDate,
+                    pairWeeks,
+                    publisher.id,
+                    eligibilityContext.titularPublisherId,
+                    knownNames,
+                    titularKnownNames
+                )) {
                     engineGateReason = 'Motor: par recente com o titular nesta janela';
                 }
             }
@@ -514,7 +549,7 @@ export function getRankedEligibleForPart(
         const blocked = isBlocked(publisher.name, historyForScoring, referenceDate, publisher.id);
         const cooldownInfo = getBlockInfo(publisher.name, historyForScoring, referenceDate, publisher.id);
         const lastAnyDate = historyForScoring
-            .filter(record => (record.resolvedPublisherId ? record.resolvedPublisherId === publisher.id : (record.resolvedPublisherName === publisher.name || record.rawPublisherName === publisher.name)) && !!record.date)
+            .filter(record => matchesHistoryPublisher(record, publisher.id, publisher.name, knownNames) && !!record.date)
             .map(record => record.date)
             .filter(Boolean)
             .sort()

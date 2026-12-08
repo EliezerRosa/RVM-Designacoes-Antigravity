@@ -3,6 +3,7 @@ import { type Publisher, type WorkbookPart, type HistoryRecord } from '../types'
 import { checkEligibility, buildEligibilityContext, isPastWeekDate, getTextualConstraintSummary } from '../services/eligibilityService';
 import { getBlockInfo, checkMultipleAssignments, type AssignmentWarning } from '../services/cooldownService';
 import { getMostRecentFSMRole, wasRecentlyPairedWith, getRotationConfig } from '../services/unifiedRotationService';
+import { collectPublisherKnownNames } from '../contracts/canonicalPublisherContract';
 import { markManualSelection } from '../services/manualSelectionTracker';
 import { EnumModalidade, EnumFuncao } from '../types';
 import { getRankedEligibleForPart } from '../services/rankedEligibleService';
@@ -274,6 +275,8 @@ export const PublisherSelect = ({ part, publishers, value, displayName, onChange
                 historyExcludingWeek,
                 referenceDate,
                 cfg.ROLE_ALTERNATION_WINDOW_WEEKS,
+                foundPublisher.id,
+                collectPublisherKnownNames(foundPublisher),
             );
             // Escape: "Só Ajudante" isento de alternância quando recebe Ajudante.
             const isEscape = funcaoAtual === 'Ajudante' && isHelperOnly;
@@ -304,6 +307,10 @@ export const PublisherSelect = ({ part, publishers, value, displayName, onChange
                         historyExcludingWeek,
                         referenceDate,
                         cfg.PAIR_REPETITION_WINDOW_WEEKS,
+                        foundPublisher.id,
+                        titularPub.id,
+                        collectPublisherKnownNames(foundPublisher),
+                        collectPublisherKnownNames(titularPub),
                     );
                     if (recently) {
                         warnings.push({

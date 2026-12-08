@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
     calculateScore,
+    getMostRecentFSMRole,
     getRankedCandidates,
+    normPartType,
+    wasRecentlyPairedWith,
 } from './unifiedRotationService';
 import type { Publisher, HistoryRecord } from '../types';
 
@@ -256,4 +259,57 @@ test('ALTA VISIBILIDADE: fora da janela (±3 sem → 4 sem de distância) ou par
     const sdSame = calculateScore(elder, 'Presidente', histSame, new Date('2026-12-14T12:00:00'));
     assert.equal(sdSame.details.samePartConflict, true);
     assert.equal(sdSame.details.highVisibilityConflict, false, 'mesma parte fica em samePartConflict sem duplicar');
+});
+
+test('NÍVEL 1 — normPartType unifica acentos e preposições (Parte Vida Cristã === Parte na Vida Cristã)', () => {
+    assert.equal(normPartType('Parte Vida Cristã'), normPartType('Parte na Vida Cristã'));
+    assert.equal(normPartType('Discurso Tesouros'), normPartType('Discurso na Tesouros'));
+    assert.equal(normPartType('Jóias Espirituais'), normPartType('Joias Espirituais'));
+    assert.equal(normPartType('Dirigente EBC'), normPartType('Dirigente do EBC'));
+});
+
+test('NÍVEL 1 — getMostRecentFSMRole e wasRecentlyPairedWith operam ID-first e casam seq consecutivo (N e N+1)', () => {
+    const ref = new Date('2026-12-21T12:00:00');
+    const hist: HistoryRecord[] = [
+        {
+            ...mkHist({ name: 'Titular Antigo', date: '2026-12-07', weekId: '2026-12-07', tipoParte: 'Iniciando Conversas' }),
+            resolvedPublisherId: 'p-tit',
+            modalidade: 'Demonstração',
+            funcao: 'Titular',
+            seq: 9,
+            tituloParte: '4. Iniciando conversas',
+        },
+        {
+            ...mkHist({ name: 'Ajudante Antigo', date: '2026-12-07', weekId: '2026-12-07', tipoParte: 'Iniciando Conversas (Ajudante)' }),
+            resolvedPublisherId: 'p-aj',
+            modalidade: 'Demonstração',
+            funcao: 'Ajudante',
+            seq: 10,
+            tituloParte: '4. Iniciando conversas - Ajudante',
+        },
+    ];
+
+    assert.equal(
+        getMostRecentFSMRole('Ajudante Novo', hist, ref, 4, 'p-aj'),
+        'Ajudante',
+        'Q2 deve localizar papel anterior por ID mesmo após renomeação'
+    );
+    assert.equal(
+        wasRecentlyPairedWith('Ajudante Novo', 'Titular Novo', hist, ref, 4, 'p-aj', 'p-tit'),
+        true,
+        'Q3 deve localizar par recente por ID mesmo com Titular em seq=9 e Ajudante em seq=10'
+    );
+});
+
+test('NÍVEL 1 — getRankedCandidates desempates 4 e 5 usam ID-first contra histórico com nome antigo ou espaço final', () => {
+    const renomeado = { ...mkPub('79', 'Ágatha Silva'), aliases: ['Ágatha do Nascimento'] };
+    const poucoUsado = mkPub('843', 'Elisa Oliveira');
+    const hist: HistoryRecord[] = [
+        { ...mkHist({ name: 'Ágatha do Nascimento', date: '2026-09-28', weekId: '2026-09-28', tipoParte: 'Iniciando Conversas' }), resolvedPublisherId: '79', modalidade: 'Demonstração' },
+        { ...mkHist({ name: 'Ágatha do Nascimento', date: '2026-08-10', weekId: '2026-08-10', tipoParte: 'Iniciando Conversas' }), resolvedPublisherId: '79', modalidade: 'Demonstração' },
+        { ...mkHist({ name: 'Elisa Oliveira ', date: '2026-06-15', weekId: '2026-06-15', tipoParte: 'Iniciando Conversas' }), resolvedPublisherId: '843', modalidade: 'Demonstração' },
+    ];
+
+    const ranked = getRankedCandidates([renomeado, poucoUsado], 'Parte de Estudante', hist, undefined, new Date('2027-01-25T12:00:00'));
+    assert.equal(ranked[0].publisher.id, '843', 'Desempate 4/5 por ID reconhece histórico renomeado e promove quem está há mais tempo sem parte');
 });

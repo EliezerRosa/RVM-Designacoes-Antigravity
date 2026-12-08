@@ -203,6 +203,7 @@ export async function reassignParts(
     let partsGenerated = 0;
 
     for (const partId of partIds) {
+        const originalPart = workbookParts.find(part => part.id === partId);
         const currentPart = workingParts.find(part => part.id === partId);
         if (!currentPart) {
             warnings.push(`Parte ${partId} não encontrada para reatribuição.`);
@@ -228,7 +229,7 @@ export async function reassignParts(
                 workingParts,
                 publishers,
                 history,
-                currentPart, // Passa a parte original para exclusão
+                originalPart || currentPart, // Passa a parte original (pré-limpeza) para exclusão
                 mechanicalAssignments,
             );
 

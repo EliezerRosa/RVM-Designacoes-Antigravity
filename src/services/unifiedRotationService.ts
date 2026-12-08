@@ -12,6 +12,7 @@ import { isBlocked } from './cooldownService';
 import { toLocalISODate } from '../utils/dateUtils';
 import { isCleanablePart, isAutoAssignedToChairman, getModalidadeFromTipo } from '../constants/mappings';
 import { isManuallyAssignable } from '../constants/s140Template';
+import { collectPublisherKnownNames, normalizePublisherLookupKey } from '../contracts/canonicalPublisherContract';
 
 // ===== CONFIGURAÇÃO DE PESOS (DINÂMICA) =====
 // Fonte canônica do shape: `EngineConfig` em `types.ts`.
@@ -162,13 +163,9 @@ export function calculateSectionDebt(
     const refDateStr = referenceDate.toISOString().split('T')[0];
 
     // 1. Histórico do candidato na mesma seção, estritamente anterior a referenceDate
+    const knownNames = collectPublisherKnownNames(publisher);
     const candidateSectionHistory = history
-        .filter(h => {
-            const matches = h.resolvedPublisherId
-                ? h.resolvedPublisherId === publisher.id
-                : (h.resolvedPublisherName === publisher.name || h.rawPublisherName === publisher.name);
-            return matches && (h.date || '') < refDateStr && isStatPart(h.tipoParte || h.funcao);
-        })
+        .filter(h => matchesHistoryPublisher(h, publisher.id, publisher.name, knownNames) && (h.date || '') < refDateStr && isStatPart(h.tipoParte || h.funcao))
         .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
 
     // 2. Encontrar a última ocorrência da parte-alvo nesta seção
@@ -210,12 +207,41 @@ export function calculateSectionDebt(
 }
 
 /**
- * Normaliza tipoParte para comparação: remove artigos/preposições comuns (do, da, na, no...)
- * que causam divergência entre o workbook atual ("Dirigente EBC") e registros históricos
- * legados ("Dirigente do EBC", "Discurso na Tesouros", "Parte na Vida Cristã" etc.).
+ * Identidade canônica ID-first para casar um HistoryRecord com um publicador.
+ * - Quando o registro tem `resolvedPublisherId` e o `publisherId` foi fornecido, casa ESTRITAMENTE por ID
+ *   (imune a renomeações, aliases ou espaços sobrando no nome gravado).
+ * - Quando falta ID (registros históricos legados ou fixtures de teste sem ID), recorre ao nome normalizado + aliases.
  */
-function normPartType(s: string): string {
-    return s.toLowerCase()
+export function matchesHistoryPublisher(
+    h: HistoryRecord,
+    publisherId?: string,
+    publisherName?: string,
+    knownNames?: ReadonlySet<string>
+): boolean {
+    if (h.resolvedPublisherId && publisherId) {
+        return String(h.resolvedPublisherId) === String(publisherId);
+    }
+    const candidates = [h.resolvedPublisherName, h.rawPublisherName]
+        .map(v => normalizePublisherLookupKey(v || ''))
+        .filter(Boolean);
+    if (candidates.length === 0) return false;
+    if (knownNames && knownNames.size > 0) {
+        return candidates.some(c => knownNames.has(c));
+    }
+    const targetNorm = normalizePublisherLookupKey(publisherName || '');
+    return !!targetNorm && candidates.includes(targetNorm);
+}
+
+/**
+ * Normaliza tipoParte para comparação: remove acentos e artigos/preposições comuns (do, da, na, no...)
+ * que causam divergência entre o workbook atual ("Dirigente EBC", "Parte Vida Cristã", "Discurso Tesouros")
+ * e registros/enums canônicos ("Dirigente do EBC", "Parte na Vida Cristã", "Discurso na Tesouros" etc.).
+ */
+export function normPartType(s: string): string {
+    return String(s || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
         .replace(/\b(do|da|de|na|no|dos|das)\b/g, '')
         .replace(/\s+/g, ' ')
         .trim();
@@ -264,12 +290,10 @@ export function countStudentTalksInYear(
 ): number {
     const targetYear = referenceDate.getFullYear();
     const refMs = referenceDate.getTime();
+    const knownNames = collectPublisherKnownNames(publisher);
     return history.filter(h => {
         if (!h.date) return false;
-        const isThisPublisher = h.resolvedPublisherId
-            ? h.resolvedPublisherId === publisher.id
-            : (h.resolvedPublisherName === publisher.name || h.rawPublisherName === publisher.name);
-        if (!isThisPublisher) return false;
+        if (!matchesHistoryPublisher(h, publisher.id, publisher.name, knownNames)) return false;
         const d = new Date(h.date.includes('T') ? h.date : h.date + 'T12:00:00');
         if (d.getFullYear() !== targetYear) return false;
         if (d.getTime() >= refMs) return false;
@@ -280,22 +304,24 @@ export function countStudentTalksInYear(
 /**
  * Retorna o papel mais recente do publicador em parte FSM dentro da janela.
  * `null` se não tem nada na janela.
+ * Identidade ID-first: quando `publisherId` é informado, casa estritamente por `resolvedPublisherId`
+ * (recorrendo a nome normalizado/aliases apenas em registros legados sem ID).
  */
 export function getMostRecentFSMRole(
     publisherName: string,
     history: HistoryRecord[],
     referenceDate: Date,
-    windowWeeks: number
+    windowWeeks: number,
+    publisherId?: string,
+    knownNames?: ReadonlySet<string>
 ): 'Titular' | 'Ajudante' | null {
-    if (!publisherName || windowWeeks <= 0) return null;
+    if ((!publisherName && !publisherId) || windowWeeks <= 0) return null;
     const cutoff = new Date(referenceDate);
     cutoff.setDate(cutoff.getDate() - windowWeeks * 7);
-    const lowerName = publisherName.trim().toLowerCase();
 
     let best: HistoryRecord | null = null;
     for (const h of history) {
-        const nm = (h.resolvedPublisherName || '').trim().toLowerCase();
-        if (nm !== lowerName) continue;
+        if (!matchesHistoryPublisher(h, publisherId, publisherName, knownNames)) continue;
         if (!isFSMHistoryRecord(h)) continue;
         const hDate = new Date(h.date + 'T12:00:00');
         if (hDate >= referenceDate) continue;     // só passado
@@ -307,38 +333,54 @@ export function getMostRecentFSMRole(
 
 /**
  * Verifica se o candidato já foi Ajudante deste titular dentro da janela.
- * Olha pares titular+ajudante via (weekId, seq).
+ * Identidade ID-first para candidato e titular, e pareamento resiliente entre
+ * linha de Titular e Ajudante (`seq` igual, `seq - 1` consecutivo ou mesmo nº de parte).
  */
 export function wasRecentlyPairedWith(
     candidateName: string,
     titularName: string,
     history: HistoryRecord[],
     referenceDate: Date,
-    windowWeeks: number
+    windowWeeks: number,
+    candidateId?: string,
+    titularId?: string,
+    candidateKnownNames?: ReadonlySet<string>,
+    titularKnownNames?: ReadonlySet<string>
 ): boolean {
-    if (!candidateName || !titularName || windowWeeks <= 0) return false;
+    if ((!candidateName && !candidateId) || (!titularName && !titularId) || windowWeeks <= 0) return false;
     const cutoff = new Date(referenceDate);
     cutoff.setDate(cutoff.getDate() - windowWeeks * 7);
-    const candLower = candidateName.trim().toLowerCase();
-    const titLower = titularName.trim().toLowerCase();
 
     // 1) Coletar registros do candidato como Ajudante na janela
     const candidateAjudantes = history.filter(h => {
         if (h.funcao !== 'Ajudante') return false;
-        if ((h.resolvedPublisherName || '').trim().toLowerCase() !== candLower) return false;
+        if (!matchesHistoryPublisher(h, candidateId, candidateName, candidateKnownNames)) return false;
         const d = new Date(h.date + 'T12:00:00');
         return d < referenceDate && d >= cutoff;
     });
     if (candidateAjudantes.length === 0) return false;
 
-    // 2) Para cada um, procurar o titular correspondente (mesmo weekId+seq)
+    // 2) Para cada um, procurar o titular correspondente na mesma semana:
+    //    (a) mesmo seq, (b) seq imediatamente anterior (padrão real do workbook: Titular seq N, Ajudante seq N+1),
+    //    ou (c) mesmo número inicial da parte (ex.: "4. Iniciando conversas").
     for (const aj of candidateAjudantes) {
+        const ajPartNum = (aj.tituloParte || aj.tipoParte || '').match(/^(\d+)/)?.[1];
         const tit = history.find(h2 =>
             h2.weekId === aj.weekId &&
-            h2.seq === aj.seq &&
-            h2.funcao === 'Titular'
-        );
-        if (tit && (tit.resolvedPublisherName || '').trim().toLowerCase() === titLower) {
+            h2.funcao === 'Titular' &&
+            h2.seq === aj.seq
+        ) || history.find(h2 =>
+            h2.weekId === aj.weekId &&
+            h2.funcao === 'Titular' &&
+            aj.seq !== undefined &&
+            h2.seq === aj.seq - 1
+        ) || (ajPartNum ? history.find(h2 =>
+            h2.weekId === aj.weekId &&
+            h2.funcao === 'Titular' &&
+            (h2.tituloParte || h2.tipoParte || '').match(/^(\d+)/)?.[1] === ajPartNum
+        ) : undefined);
+
+        if (tit && matchesHistoryPublisher(tit, titularId, titularName, titularKnownNames)) {
             return true;
         }
     }
@@ -389,11 +431,9 @@ export function calculateScore(
     // correspondem a publicador registrado.
     // Oração Final é isenta de carga/frescor ao avaliar OUTRAS partes (decisão Eliezer),
     // mas conta ao avaliar a própria Oração Final — senão a rotação dela perde o frescor.
+    const knownNames = collectPublisherKnownNames(publisher);
     const isMine = (h: HistoryRecord) => {
-        const matches = h.resolvedPublisherId
-            ? h.resolvedPublisherId === publisher.id
-            : (h.resolvedPublisherName === publisher.name || h.rawPublisherName === publisher.name);
-        if (!matches) return false;
+        if (!matchesHistoryPublisher(h, publisher.id, publisher.name, knownNames)) return false;
         if (isOracaoFinalPart(h.tipoParte || '')) return isOracaoFinalPart(partType);
         return isStatPart(h.tipoParte || h.funcao);
     };
@@ -448,9 +488,19 @@ export function calculateScore(
             if (hMod.includes('demonstra') || hMod.includes('estudante')) return true;
         }
 
+        // Consideração FSM (Discurso de Ensino na seção Ministério, ex.: "O que você diria?")
+        if (pTypeNorm === 'consideracao fsm') {
+            const hMod = h.modalidade || getModalidadeFromTipo(h.tipoParte || '', h.section);
+            const hSecNorm = normPartType(h.section || '');
+            const hTypeNormLocal = normPartType(hType);
+            return (hMod === EnumModalidade.DISCURSO_ENSINO && hSecNorm.includes('ministerio'))
+                || hTypeNormLocal.includes('consideracao')
+                || hTypeNormLocal.includes('o que voce diria');
+        }
+
         // Comparação direta (sem normalização) — cobre casos onde os nomes já coincidem
         if (hType === pType || hType.includes(pType)) return true;
-        // Comparação normalizada — cobre divergências com artigos/preposições
+        // Comparação normalizada — cobre divergências de acentos e artigos/preposições
         const hTypeNorm = normPartType(hType);
         return hTypeNorm === pTypeNorm || hTypeNorm.includes(pTypeNorm);
     };
@@ -497,11 +547,7 @@ export function calculateScore(
         let samePartClosestWeeks = Infinity;
         let highVisClosestWeeks = Infinity;
         for (const h of history) {
-            // Option A: raw só como fallback quando não há identidade resolvida.
-            const isThisPublisher = h.resolvedPublisherId
-                ? h.resolvedPublisherId === publisher.id
-                : (h.resolvedPublisherName === publisher.name || h.rawPublisherName === publisher.name);
-            if (!isThisPublisher) continue;
+            if (!matchesHistoryPublisher(h, publisher.id, publisher.name, knownNames)) continue;
             const d = h.date || '';
             if (!d || d === refDateStrForFilter) continue;
             const inHeavyWindow = d >= hwStartStr && d <= hwEndStr;
@@ -606,26 +652,56 @@ export function getRankedCandidates(
 ): RankedCandidate[] {
     const refStr = toLocalISODate(referenceDate ?? new Date());
 
-    // Pré-computa última data de QUALQUER participação histórica por nome.
-    // Mais tempo sem participação => menor lastAnyDate (string ISO) => deve vir primeiro.
-    const lastAnyDateByName = new Map<string, string>();
-    // Pré-computa contagem total de participações por nome dentro da janela MAX_LOOKBACK_WEEKS.
-    // Menor contagem => candidato participou menos => vem primeiro no desempate.
-    const totalCountByName = new Map<string, number>();
+    // Pré-computa última data e contagem de QUALQUER participação histórica com identidade ID-first:
+    // registros com `resolvedPublisherId` são indexados exclusivamente por ID (imune a renomeações/aliases/espaços);
+    // registros legados sem ID são indexados por nome normalizado como fallback seguro.
+    const lastAnyDateById = new Map<string, string>();
+    const totalCountById = new Map<string, number>();
+    const lastAnyDateByNormName = new Map<string, string>();
+    const totalCountByNormName = new Map<string, number>();
     const lookbackMs = CURRENT_SCORING_CONFIG.MAX_LOOKBACK_WEEKS * 7 * 24 * 60 * 60 * 1000;
     const refDateMs = (referenceDate ?? new Date()).getTime();
     const lookbackCutoffMs = refDateMs - lookbackMs;
     for (const h of history) {
         if (h.date >= refStr) continue; // só passado
-        const nm = h.resolvedPublisherName || h.rawPublisherName;
-        if (!nm) continue;
-        const prev = lastAnyDateByName.get(nm);
-        if (!prev || h.date > prev) lastAnyDateByName.set(nm, h.date);
-        // Contagem dentro da janela de lookback
         const hMs = new Date(h.date).getTime();
-        if (!Number.isNaN(hMs) && hMs >= lookbackCutoffMs) {
-            totalCountByName.set(nm, (totalCountByName.get(nm) ?? 0) + 1);
+        const inLookback = !Number.isNaN(hMs) && hMs >= lookbackCutoffMs;
+
+        if (h.resolvedPublisherId) {
+            const idKey = String(h.resolvedPublisherId);
+            const prev = lastAnyDateById.get(idKey);
+            if (!prev || h.date > prev) lastAnyDateById.set(idKey, h.date);
+            if (inLookback) {
+                totalCountById.set(idKey, (totalCountById.get(idKey) ?? 0) + 1);
+            }
+        } else {
+            const nmKey = normalizePublisherLookupKey(h.resolvedPublisherName || h.rawPublisherName || '');
+            if (!nmKey) continue;
+            const prev = lastAnyDateByNormName.get(nmKey);
+            if (!prev || h.date > prev) lastAnyDateByNormName.set(nmKey, h.date);
+            if (inLookback) {
+                totalCountByNormName.set(nmKey, (totalCountByNormName.get(nmKey) ?? 0) + 1);
+            }
         }
+    }
+
+    const lastAnyDateForCandidate = new Map<string, string>();
+    const totalCountForCandidate = new Map<string, number>();
+    for (const pub of candidates) {
+        const pubIdKey = String(pub.id);
+        let lastDate = lastAnyDateById.get(pubIdKey) ?? '';
+        let totalCount = totalCountById.get(pubIdKey) ?? 0;
+        if (lastAnyDateByNormName.size > 0 || totalCountByNormName.size > 0) {
+            for (const aliasKey of collectPublisherKnownNames(pub)) {
+                const legacyDate = lastAnyDateByNormName.get(aliasKey);
+                if (legacyDate && (!lastDate || legacyDate > lastDate)) {
+                    lastDate = legacyDate;
+                }
+                totalCount += totalCountByNormName.get(aliasKey) ?? 0;
+            }
+        }
+        lastAnyDateForCandidate.set(pubIdKey, lastDate);
+        totalCountForCandidate.set(pubIdKey, totalCount);
     }
 
     const ranked = candidates.map(pub => {
@@ -657,12 +733,12 @@ export function getRankedCandidates(
         const tb = b.scoreData.weeksSinceLast ?? 0;
         if (tb !== ta) return tb - ta;
         // 4) última participação em QUALQUER parte (ascending — data mais antiga primeiro = mais esquecido)
-        const da = lastAnyDateByName.get(a.publisher.name) ?? '';
-        const db = lastAnyDateByName.get(b.publisher.name) ?? '';
+        const da = lastAnyDateForCandidate.get(String(a.publisher.id)) ?? '';
+        const db = lastAnyDateForCandidate.get(String(b.publisher.id)) ?? '';
         if (da !== db) return da.localeCompare(db);
         // 5) menor número total de participações na janela (ascending)
-        const ca = totalCountByName.get(a.publisher.name) ?? 0;
-        const cb = totalCountByName.get(b.publisher.name) ?? 0;
+        const ca = totalCountForCandidate.get(String(a.publisher.id)) ?? 0;
+        const cb = totalCountForCandidate.get(String(b.publisher.id)) ?? 0;
         if (ca !== cb) return ca - cb;
         // 6) fallback alfabético (estável)
         return a.publisher.name.localeCompare(b.publisher.name);
@@ -697,14 +773,9 @@ export function generateNaturalLanguageExplanation(
     const firstName = publisher.name.split(' ')[0];
     const refDateStr = referenceDate.toISOString().split('T')[0];
 
+    const knownNames = collectPublisherKnownNames(publisher);
     const allHistory = history
-        .filter(h => {
-            // IDENTIDADE = id único (mesmo critério de isMine).
-            const matches = h.resolvedPublisherId
-                ? h.resolvedPublisherId === publisher.id
-                : (h.resolvedPublisherName === publisher.name || h.rawPublisherName === publisher.name);
-            return matches && h.date < refDateStr && isStatPart(h.tipoParte || h.funcao);
-        })
+        .filter(h => matchesHistoryPublisher(h, publisher.id, publisher.name, knownNames) && h.date < refDateStr && isStatPart(h.tipoParte || h.funcao))
         .sort((a, b) => b.date.localeCompare(a.date));
 
     const recentDates = allHistory.slice(0, 3).map(h => {
