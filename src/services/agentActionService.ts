@@ -23,6 +23,7 @@ import { workbookManagementService } from './workbookManagementService';
 import { specialEventManagementService } from './specialEventManagementService';
 import { permissionPolicyService } from './permissionPolicyService';
 import { isManuallyAssignable } from '../constants/s140Template';
+import { collectPublisherKnownNames, normalizePublisherLookupKey } from '../contracts/canonicalPublisherContract';
 import { hasMeetingOccurred, toLocalISODate } from '../utils/dateUtils';
 import { api } from './api';
 import { supabase } from '../lib/supabase';
@@ -540,10 +541,20 @@ export const agentActionService = {
                     });
                     const sorted = rankedResult.eligibleCandidates;
 
+                    const findPubByNameOrAlias = (rawName: string): Publisher | undefined => {
+                        const key = normalizePublisherLookupKey(rawName);
+                        if (!key) return undefined;
+                        return publishers.find(p => p.name === rawName || collectPublisherKnownNames(p).has(key));
+                    };
                     const assignedName = targetPart.resolvedPublisherName || '';
-                    const assignedPub = assignedName ? publishers.find(p => p.name === assignedName) : null;
-                    const focusName = publisherName || assignedName;
-                    const focusPub = focusName ? publishers.find(p => p.name === focusName) : null;
+                    const assignedPub =
+                        (targetPart.resolvedPublisherId ? publishers.find(p => String(p.id) === String(targetPart.resolvedPublisherId)) : undefined) ||
+                        (assignedName ? findPubByNameOrAlias(assignedName) : undefined) ||
+                        null;
+                    const focusName = publisherName || assignedPub?.name || assignedName;
+                    const focusPub = publisherName
+                        ? (findPubByNameOrAlias(publisherName) || null)
+                        : (assignedPub || (focusName ? findPubByNameOrAlias(focusName) : null) || null);
                     const assignedSnapshot = assignedPub ? rankedResult.allCandidates.find(candidate => candidate.publisher.id === assignedPub.id) : null;
                     const focusSnapshot = focusPub ? rankedResult.allCandidates.find(candidate => candidate.publisher.id === focusPub.id) : null;
 

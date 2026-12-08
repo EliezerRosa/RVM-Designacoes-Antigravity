@@ -1,7 +1,15 @@
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
-import type { WorkbookPart } from '../types';
+import type { Publisher, WorkbookPart } from '../types';
 import { resolveAppUrl } from '../utils/appUrl';
 import { supabase } from '../lib/supabase';
+
+function resolveS89StudentName(part: WorkbookPart, publishers?: Publisher[]): string {
+    if (part.resolvedPublisherId && publishers && publishers.length > 0) {
+        const pub = publishers.find(p => String(p.id) === String(part.resolvedPublisherId));
+        if (pub?.name) return pub.name;
+    }
+    return part.resolvedPublisherName || part.rawPublisherName || '';
+}
 
 // Configurações de layout (baseadas no generate_s89_forms.py original)
 const POSITIONS = {
@@ -74,7 +82,8 @@ export async function generateS89(
     part: WorkbookPart,
     assistantName?: string,
     meetingDayOfWeek?: number,
-    forStudent: boolean = true
+    forStudent: boolean = true,
+    publishers?: Publisher[]
 ): Promise<Uint8Array> {
     const path = resolveAppUrl('S-89_T.pdf');
 
@@ -119,8 +128,8 @@ export async function generateS89(
         });
     }
 
-    // Nome do Estudante (ou do publicador, se não-estudante)
-    const studentName = part.resolvedPublisherName || part.rawPublisherName || '';
+    // Nome do Estudante (ou do publicador, se não-estudante) — ID-first quando `publishers` é fornecido
+    const studentName = resolveS89StudentName(part, publishers);
 
     page.drawText(studentName, {
         x: POSITIONS.NAME.x,
@@ -472,7 +481,8 @@ export async function copyS89ToClipboard(
     part: WorkbookPart,
     assistantName?: string,
     meetingDayOfWeek?: number,
-    forStudent: boolean = true
+    forStudent: boolean = true,
+    publishers?: Publisher[]
 ): Promise<boolean> {
     try {
         const resolvedMeetingDayOfWeek = typeof meetingDayOfWeek === 'number'
@@ -480,7 +490,7 @@ export async function copyS89ToClipboard(
             : await getMeetingDayOfWeekFromSettings(part.weekId);
 
         // 1. Gerar o PDF real (Fiel)
-        const pdfBytes = await generateS89(part, assistantName, resolvedMeetingDayOfWeek, forStudent);
+        const pdfBytes = await generateS89(part, assistantName, resolvedMeetingDayOfWeek, forStudent, publishers);
 
         // 2. Renderizar PDF -> PNG (Fiel)
         const blob = await renderPdfToPngBlob(pdfBytes);
@@ -516,14 +526,15 @@ export async function generateS89PngBase64(
     part: WorkbookPart,
     assistantName?: string,
     meetingDayOfWeek?: number,
-    forStudent: boolean = true
+    forStudent: boolean = true,
+    publishers?: Publisher[]
 ): Promise<string | null> {
     try {
         const resolvedMeetingDayOfWeek = typeof meetingDayOfWeek === 'number'
             ? normalizeMeetingDayOfWeek(meetingDayOfWeek)
             : await getMeetingDayOfWeekFromSettings(part.weekId);
 
-        const pdfBytes = await generateS89(part, assistantName, resolvedMeetingDayOfWeek, forStudent);
+        const pdfBytes = await generateS89(part, assistantName, resolvedMeetingDayOfWeek, forStudent, publishers);
         const blob = await renderPdfToPngBlob(pdfBytes);
         if (!blob) return null;
 

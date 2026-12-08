@@ -145,7 +145,7 @@ export const api = {
     async updatePublisher(publisher: Publisher): Promise<Publisher> {
         console.log(`[API] Updating publisher: ${publisher.name}`);
 
-        // 1) Snapshot prévio para detectar mudança de availability.
+        // 1) Snapshot prévio para detectar mudança de availability, perfil e renomeação.
         const { data: prevRow } = await supabase
             .from('publishers')
             .select('data')
@@ -155,8 +155,29 @@ export const api = {
         const availChanged = availabilityChanged(prev?.availability, publisher.availability);
         const profChanged = profileChanged(prev, publisher);
 
+        const prevName = String(prev?.name || '').trim();
+        const nextName = String(publisher.name || '').trim();
+        const nameChanged = Boolean(prevName && nextName && prevName !== nextName);
+
+        // 1.5) Preserva nome anterior em `aliases` ao renomear pelo RVM (espelhando o comportamento aditivo)
+        let publisherToPersist = publisher;
+        if (nameChanged) {
+            const norm = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+            const existingAliases = Array.isArray(publisher.aliases) ? publisher.aliases.map(String).filter(Boolean) : [];
+            const alreadyInAliases = existingAliases.some(a => norm(a) === norm(prevName));
+            const suffix = String(publisher.canonicalProfile?.nameSuffix || '').trim();
+            const truncatedNoSuffix = [publisher.canonicalProfile?.firstName, publisher.canonicalProfile?.lastName].filter(Boolean).join(' ').trim();
+            const isTruncatedSuffixCollision = Boolean(suffix && truncatedNoSuffix && norm(prevName) === norm(truncatedNoSuffix));
+            if (!alreadyInAliases && !isTruncatedSuffixCollision && norm(prevName) !== norm(nextName)) {
+                publisherToPersist = {
+                    ...publisher,
+                    aliases: [...existingAliases, prevName],
+                };
+            }
+        }
+
         // 2) Upsert padrão dos demais campos.
-        const row = { id: publisher.id, data: publisher };
+        const row = { id: publisherToPersist.id, data: publisherToPersist };
         const { error } = await supabase
             .from('publishers')
             .upsert(row, { onConflict: 'id' });
@@ -165,16 +186,26 @@ export const api = {
             throw error;
         }
 
+        // 2.5) Medida 2: propagação controlada do novo nome exclusivamente em partes futuras não concluídas
+        //      (is_chairman_derived = false; derivadas do Presidente são sincronizadas pelo trigger SQL).
+        if (nameChanged) {
+            try {
+                await this.propagatePublisherNameToFutureParts(publisherToPersist.id, nextName);
+            } catch (e) {
+                console.warn('[API] propagatePublisherNameToFutureParts falhou (não bloqueante):', e);
+            }
+        }
+
         // 3) Sync cônjuge bidirecional: se spouseId mudou, atualizar o(s) cônjuge(s) no BD.
         const prevSpouseId = prev?.spouseId;
-        if (prevSpouseId !== publisher.spouseId) {
-            await syncSpouseBackLink(publisher.id, prevSpouseId, publisher.spouseId);
+        if (prevSpouseId !== publisherToPersist.spouseId) {
+            await syncSpouseBackLink(publisherToPersist.id, prevSpouseId, publisherToPersist.spouseId);
         }
 
         // 4) Se availability mudou, registra via RPC (history + meta + notif + flags).
         if (availChanged) {
             try {
-                await this.recordAvailabilityChange(publisher.id, publisher.availability);
+                await this.recordAvailabilityChange(publisherToPersist.id, publisherToPersist.availability);
             } catch (e) {
                 // Não bloqueia o save: log apenas. Usuário será alertado pelo realtime
                 // se a RPC tiver êxito posterior; aqui é último recurso.
@@ -186,14 +217,71 @@ export const api = {
         //    registra via RPC dedicada (history + notification para banner admin).
         if (profChanged) {
             try {
-                await this.recordPublisherProfileChange(publisher.id, prev, publisher);
+                await this.recordPublisherProfileChange(publisherToPersist.id, prev, publisherToPersist);
             } catch (e) {
                 console.warn('[API] recordPublisherProfileChange falhou:', e);
             }
         }
 
-        console.log(`[API] Publisher ${publisher.name} updated (avail=${availChanged}, profile=${profChanged})`);
-        return publisher;
+        console.log(`[API] Publisher ${publisherToPersist.name} updated (avail=${availChanged}, profile=${profChanged}, nameChanged=${nameChanged})`);
+        return publisherToPersist;
+    },
+
+    /**
+     * Medida 2: Propaga o nome atualizado de um publicador exclusivamente para partes
+     * futuras (ou da semana em curso) não concluídas e não derivadas do Presidente.
+     * Nunca altera histórico passado/concluído nem linhas já com o nome atual.
+     */
+    async propagatePublisherNameToFutureParts(
+        publisherId: string,
+        newName: string,
+        referenceDate: Date = new Date()
+    ): Promise<{ updated: number; partIds: string[] }> {
+        const trimmedName = String(newName || '').trim();
+        if (!publisherId || !trimmedName) return { updated: 0, partIds: [] };
+
+        const d = new Date(referenceDate);
+        const dow = d.getDay();
+        const diffToMonday = dow === 0 ? -6 : 1 - dow;
+        d.setDate(d.getDate() + diffToMonday);
+        const weekMondayIso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+        const { data: rows, error } = await supabase
+            .from('workbook_parts')
+            .select('id, status, is_chairman_derived, resolved_publisher_name')
+            .eq('resolved_publisher_id', publisherId)
+            .gte('week_id', weekMondayIso);
+
+        if (error || !rows || rows.length === 0) return { updated: 0, partIds: [] };
+
+        const targetIds = rows
+            .filter(r => {
+                const row = r as {
+                    id: string;
+                    status?: string | null;
+                    is_chairman_derived?: boolean | null;
+                    resolved_publisher_name?: string | null;
+                };
+                if (row.is_chairman_derived) return false;
+                const st = String(row.status || '').toUpperCase().trim();
+                if (st === 'CONCLUIDA' || st === 'CANCELADA' || st === 'COMPLETED' || st === 'CANCELLED') return false;
+                return String(row.resolved_publisher_name || '') !== trimmedName;
+            })
+            .map(r => String(r.id));
+
+        if (targetIds.length === 0) return { updated: 0, partIds: [] };
+
+        const { error: updErr } = await supabase
+            .from('workbook_parts')
+            .update({ resolved_publisher_name: trimmedName })
+            .in('id', targetIds);
+
+        if (updErr) {
+            console.warn('[API] Erro ao propagar nome em partes futuras:', updErr);
+            return { updated: 0, partIds: [] };
+        }
+
+        return { updated: targetIds.length, partIds: targetIds };
     },
 
     /**

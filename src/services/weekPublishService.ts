@@ -190,7 +190,16 @@ export async function buildDesignatableCards(
 /**
  * Resolve os parâmetros do cartão S-89 (espelha resolveS89CardParams do modal).
  */
-export function resolveS89CardParams(part: WorkbookPart, weekParts: WorkbookPart[]) {
+function resolveLivePublisherName(part: WorkbookPart | undefined, publishers?: Publisher[]): string | undefined {
+    if (!part) return undefined;
+    if (part.resolvedPublisherId && publishers && publishers.length > 0) {
+        const pub = publishers.find(p => String(p.id) === String(part.resolvedPublisherId));
+        if (pub?.name) return pub.name;
+    }
+    return part.resolvedPublisherName || part.rawPublisherName || undefined;
+}
+
+export function resolveS89CardParams(part: WorkbookPart, weekParts: WorkbookPart[], publishers?: Publisher[]) {
     const isAjudante = part.funcao === 'Ajudante';
     const currentPartNumber = extractPartNumber(part.tituloParte || part.tipoParte);
     let partForPdf: WorkbookPart = part;
@@ -202,15 +211,21 @@ export function resolveS89CardParams(part: WorkbookPart, weekParts: WorkbookPart
             return pNum === currentPartNumber && p.funcao === 'Titular' && p.id !== part.id;
         });
         if (titular) {
-            partForPdf = titular;
-            assistantName = part.resolvedPublisherName || part.rawPublisherName;
+            const titularLiveName = resolveLivePublisherName(titular, publishers);
+            partForPdf = titularLiveName ? { ...titular, resolvedPublisherName: titularLiveName } : titular;
+            assistantName = resolveLivePublisherName(part, publishers);
+        } else {
+            const selfLiveName = resolveLivePublisherName(part, publishers);
+            partForPdf = selfLiveName ? { ...part, resolvedPublisherName: selfLiveName } : part;
         }
     } else {
+        const selfLiveName = resolveLivePublisherName(part, publishers);
+        partForPdf = selfLiveName ? { ...part, resolvedPublisherName: selfLiveName } : part;
         const assistant = weekParts.find(p => {
             const pNum = extractPartNumber(p.tituloParte || p.tipoParte);
             return pNum === currentPartNumber && p.funcao === 'Ajudante' && p.id !== part.id;
         });
-        assistantName = assistant?.resolvedPublisherName || assistant?.rawPublisherName;
+        assistantName = resolveLivePublisherName(assistant, publishers);
     }
 
     const pType = (part.tipoParte || '').toLowerCase();
@@ -417,7 +432,7 @@ export async function publishWeek(
                 continue;
             }
 
-            const { partForPdf, assistantName, isStudent } = resolveS89CardParams(card, weekParts);
+            const { partForPdf, assistantName, isStudent } = resolveS89CardParams(card, weekParts, publishers);
 
             const { content, availabilityUrl } = await communicationService.prepareS89Message(
                 card as any, publishers, weekParts, { isSubstitution: false, meetingDayOfWeek, isZApiFlow: true }
@@ -428,7 +443,7 @@ export async function publishWeek(
                 continue;
             }
 
-            const imageBase64 = await generateS89PngBase64(partForPdf, assistantName, meetingDayOfWeek, isStudent);
+            const imageBase64 = await generateS89PngBase64(partForPdf, assistantName, meetingDayOfWeek, isStudent, publishers);
             if (!imageBase64) {
                 result.s89Failed++;
                 result.errors.push(`${publisherName}: falha ao gerar imagem do cartão.`);

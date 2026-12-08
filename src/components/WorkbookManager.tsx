@@ -600,6 +600,12 @@ export function WorkbookManager({ publishers, isActive, initialPartId, focusPart
     // Filtragem Local
     // ========================================================================
 
+    const publishersById = useMemo(() => {
+        const map = new Map<string, Publisher>();
+        for (const pub of publishers) map.set(String(pub.id), pub);
+        return map;
+    }, [publishers]);
+
     const filteredParts = useMemo(() => {
         if (focusPartId) {
             return parts.filter(p => p.id === focusPartId);
@@ -619,13 +625,17 @@ export function WorkbookManager({ publishers, isActive, initialPartId, focusPart
             if (filterFuncao !== 'all' && p.funcao !== filterFuncao) return false;
             if (searchText) {
                 const search = searchText.toLowerCase();
-                // Inclui weekId e date no texto pesquisável
-                const searchable = `${p.weekId} ${p.date} ${p.weekDisplay} ${p.tituloParte} ${p.descricaoParte} ${p.rawPublisherName} ${p.resolvedPublisherName || ''}`.toLowerCase();
+                const livePub = p.resolvedPublisherId ? publishersById.get(String(p.resolvedPublisherId)) : undefined;
+                const liveNames = livePub
+                    ? `${livePub.name} ${(livePub.aliases || []).join(' ')} ${livePub.canonicalProfile?.preferredName || ''}`
+                    : '';
+                // Inclui weekId, date e nome vivo/aliases do publicador (ID-first) no texto pesquisável
+                const searchable = `${p.weekId} ${p.date} ${p.weekDisplay} ${p.tituloParte} ${p.descricaoParte} ${p.rawPublisherName} ${p.resolvedPublisherName || ''} ${liveNames}`.toLowerCase();
                 if (!searchable.includes(search)) return false;
             }
             return true;
         });
-    }, [parts, filterWeek, filterSection, filterTipo, filterStatus, filterFuncao, searchText, showHiddenParts, focusPartId]);
+    }, [parts, publishersById, filterWeek, filterSection, filterTipo, filterStatus, filterFuncao, searchText, showHiddenParts, focusPartId]);
 
     // Fila Contextual de Conflitos de Disponibilidade na Semana (Fase 1)
     const weekConflictParts = useMemo(() => {

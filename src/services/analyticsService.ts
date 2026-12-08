@@ -1,4 +1,31 @@
 import type { HistoryRecord, Publisher, WorkbookPart } from '../types';
+import { collectPublisherKnownNames, normalizePublisherLookupKey } from '../contracts/canonicalPublisherContract';
+
+function buildAnalyticsIdentityLookup(publishers: Publisher[]) {
+    const byId = new Map<string, Publisher>();
+    const byNormAlias = new Map<string, Publisher>();
+    for (const p of publishers) {
+        byId.set(String(p.id), p);
+        for (const key of collectPublisherKnownNames(p)) {
+            if (!byNormAlias.has(key)) byNormAlias.set(key, p);
+        }
+    }
+    const resolvePublisher = (r: { resolvedPublisherId?: string; resolvedPublisherName?: string; rawPublisherName?: string }): Publisher | undefined => {
+        if (r.resolvedPublisherId) {
+            const hit = byId.get(String(r.resolvedPublisherId));
+            if (hit) return hit;
+        }
+        const candidates = [r.resolvedPublisherName, r.rawPublisherName]
+            .map(v => normalizePublisherLookupKey(v || ''))
+            .filter(Boolean);
+        for (const key of candidates) {
+            const hit = byNormAlias.get(key);
+            if (hit) return hit;
+        }
+        return undefined;
+    };
+    return { byId, resolvePublisher };
+}
 
 export interface AnalyticsSummary {
     totalAssignments: number;
@@ -18,10 +45,11 @@ export function generateSessionReport(
     publishers: Publisher[],
     history: HistoryRecord[]
 ): AnalyticsSummary {
+    const identity = buildAnalyticsIdentityLookup(publishers);
 
     // 1. Unificar Histórico + Designações Atuais (filtrando status ativos)
     const activeCurrent = currentParts.filter(p =>
-        p.resolvedPublisherName &&
+        (p.resolvedPublisherId || p.resolvedPublisherName) &&
         !['PENDENTE', 'CANCELADA', 'REJEITADA'].includes(p.status)
     );
 
@@ -41,7 +69,8 @@ export function generateSessionReport(
         duracao: p.duracao || 0,
         horaInicio: p.horaInicio || '',
         horaFim: p.horaFim || '',
-        resolvedPublisherName: p.resolvedPublisherName!,
+        resolvedPublisherId: p.resolvedPublisherId,
+        resolvedPublisherName: p.resolvedPublisherName || '',
         rawPublisherName: p.rawPublisherName || '',
         status: 'VALIDATED',
         importSource: 'Manual',
@@ -51,19 +80,22 @@ export function generateSessionReport(
 
     const allRecords = [...history, ...currentAsHistory];
 
-    // 2. Map de Contagem Total por Publicador
-    const countMap = new Map<string, number>();
-    // Inicializar com 0 para todos os publicadores ativos
+    // 2. Map de Contagem Total por Publicador (ID-first, imune a renomeações e espaços)
+    const countById = new Map<string, number>();
+    const activeById = new Map<string, Publisher>();
     publishers.forEach(p => {
         if (p.isServing && !p.isNotQualified) {
-            countMap.set(p.name, 0);
+            const idKey = String(p.id);
+            countById.set(idKey, 0);
+            activeById.set(idKey, p);
         }
     });
 
     allRecords.forEach(r => {
-        const name = r.resolvedPublisherName || r.rawPublisherName || '';
-        if (name && countMap.has(name)) {
-            countMap.set(name, countMap.get(name)! + 1);
+        const pub = identity.resolvePublisher(r);
+        if (pub && countById.has(String(pub.id))) {
+            const idKey = String(pub.id);
+            countById.set(idKey, (countById.get(idKey) || 0) + 1);
         }
     });
 
@@ -89,8 +121,8 @@ export function generateSessionReport(
     const distributionByType = Object.entries(typeCount).map(([name, value]) => ({ name, value }));
 
     // 4. Ranking Geral (Top / Low)
-    const sortedPublishers = Array.from(countMap.entries())
-        .map(([name, count]) => ({ name, count }))
+    const sortedPublishers = Array.from(countById.entries())
+        .map(([id, count]) => ({ name: activeById.get(id)?.name || id, count }))
         .sort((a, b) => b.count - a.count);
 
     const topDesignated = sortedPublishers.slice(0, 10);
@@ -117,7 +149,14 @@ export function generateSessionReport(
  * Gera dados para o Bump Chart (Evolução do Ranking)
  * Considera as últimas 12 semanas presentes nos dados.
  */
-function generateBumpChartData(records: HistoryRecord[], _publishers: Publisher[]) {
+function generateBumpChartData(records: HistoryRecord[], publishers: Publisher[]) {
+    const identity = buildAnalyticsIdentityLookup(publishers);
+    const resolveDisplayName = (r: HistoryRecord): string => {
+        const pub = identity.resolvePublisher(r);
+        if (pub?.name) return pub.name;
+        return (r.resolvedPublisherName || r.rawPublisherName || '').trim();
+    };
+
     // Ordenar registros por data
     const sortedRecords = [...records].sort((a, b) => a.date.localeCompare(b.date));
 
@@ -136,7 +175,7 @@ function generateBumpChartData(records: HistoryRecord[], _publishers: Publisher[
     // Quem são os Top 5 HOJE?
     const totalCounts = new Map<string, number>();
     sortedRecords.forEach(r => {
-        const name = r.resolvedPublisherName || '';
+        const name = resolveDisplayName(r);
         if (name) {
             totalCounts.set(name, (totalCounts.get(name) || 0) + 1);
         }
@@ -154,7 +193,7 @@ function generateBumpChartData(records: HistoryRecord[], _publishers: Publisher[
         // Contar
         const countsUntilNow = new Map<string, number>();
         recordsUntilWeek.forEach(r => {
-            const name = r.resolvedPublisherName || '';
+            const name = resolveDisplayName(r);
             if (name) {
                 countsUntilNow.set(name, (countsUntilNow.get(name) || 0) + 1);
             }

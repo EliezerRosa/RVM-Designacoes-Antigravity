@@ -719,7 +719,10 @@ export async function getFuturePublishedAssignments(
         });
 
         if (partnerPart) {
-            partnerName = partnerPart.resolved_publisher_name || partnerPart.raw_publisher_name || undefined;
+            const partnerPub = partnerPart.resolved_publisher_id
+                ? allPublishers.find(pub => String(pub.id) === String(partnerPart.resolved_publisher_id))
+                : undefined;
+            partnerName = partnerPub?.name || partnerPart.resolved_publisher_name || partnerPart.raw_publisher_name || undefined;
         }
 
         assignments.push({

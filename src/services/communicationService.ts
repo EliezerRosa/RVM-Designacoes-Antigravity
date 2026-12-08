@@ -71,12 +71,20 @@ async function resolveMeetingDayOfWeek(weekId?: string, providedValue?: number):
  * Fallback: resolvedPublisherName → rawPublisherName.
  */
 function resolvePartPublisherName(part: WorkbookPart, publishers: Publisher[]): string {
-    if (part.resolvedPublisherName) return part.resolvedPublisherName;
     if (part.resolvedPublisherId) {
-        const pub = publishers.find(p => p.id === part.resolvedPublisherId);
-        if (pub) return pub.name;
+        const pub = publishers.find(p => String(p.id) === String(part.resolvedPublisherId));
+        if (pub?.name) return pub.name;
     }
+    if (part.resolvedPublisherName) return part.resolvedPublisherName;
     return part.rawPublisherName || '';
+}
+
+function findSrvmPublisher(publishers: Publisher[]): Publisher | undefined {
+    return (
+        publishers.find(p => (p.canonicalProfile?.roles || []).includes('rvm_overseer')) ||
+        publishers.find(p => p.funcao === 'Superintendente da Reunião Vida e Ministério') ||
+        publishers.find(p => p.name === 'Edmardo Queiroz' || p.name.includes('Edmardo'))
+    );
 }
 
 function uniqueNonEmptyLines(values: Array<string | undefined>): string[] {
@@ -481,9 +489,8 @@ export const communicationService = {
 
         const publisherName = resolvePartPublisherName(part, publishers);
 
-        // 2. Encontrar o Ancião Edmardo Queiroz (Superintendente RVM)
-        // Buscamos especificamente por Edmardo para evitar pegar outros parentes (Ex: Marilene, Larissa)
-        const srvm = publishers.find(p => p.name === 'Edmardo Queiroz' || p.name.includes('Edmardo'));
+        // 2. Encontrar o Superintendente da Reunião Vida e Ministério (papel canônico primeiro)
+        const srvm = findSrvmPublisher(publishers);
         const srvmPhone = srvm?.phone || '';
         const srvmName = srvm?.name || 'Edmardo Queiroz';
 
@@ -589,7 +596,9 @@ export const communicationService = {
      */
     async prepareS89Message(part: WorkbookPart, publishers: Publisher[], allWeekParts: WorkbookPart[] = [], options: { isSubstitution?: boolean, meetingDayOfWeek?: number, isZApiFlow?: boolean, includeConfirmationLink?: boolean } = {}): Promise<{ content: string, phone?: string, availabilityUrl?: string, confirmationUrl?: string }> {
         const publisherName = resolvePartPublisherName(part, publishers).trim();
-        const pub = publishers.find(p => p.name.trim() === publisherName);
+        const pub =
+            (part.resolvedPublisherId ? publishers.find(p => String(p.id) === String(part.resolvedPublisherId)) : undefined) ||
+            publishers.find(p => p.name.trim() === publisherName);
         const recipientGender = pub?.gender || 'brother';
         const publisherId = part.resolvedPublisherId || pub?.id;
         const meetingDayOfWeek = await resolveMeetingDayOfWeek(part.weekId, options.meetingDayOfWeek);
@@ -690,12 +699,14 @@ export const communicationService = {
 
         const partnerName = partner ? resolvePartPublisherName(partner, publishers) || undefined : undefined;
         let partnerPhone: string | undefined;
-        if (partnerName) {
-            const partnerPub = publishers.find(p => p.name.trim() === partnerName.trim());
+        if (partner) {
+            const partnerPub =
+                (partner.resolvedPublisherId ? publishers.find(p => String(p.id) === String(partner.resolvedPublisherId)) : undefined) ||
+                (partnerName ? publishers.find(p => p.name.trim() === partnerName.trim()) : undefined);
             partnerPhone = partnerPub?.phone;
         }
 
-        const srvm = publishers.find(p => p.name === 'Edmardo Queiroz' || p.name.includes('Edmardo'));
+        const srvm = findSrvmPublisher(publishers);
         const srvmName = srvm?.name || 'Edmardo Queiroz';
         const srvmPhone = srvm?.phone || '';
 
@@ -714,8 +725,11 @@ export const communicationService = {
             confirmationUrl = (await this.createConfirmationPortalLink(part.id, publisherId)) || undefined;
         }
 
+        const partWithLiveName: WorkbookPart = publisherName
+            ? { ...part, resolvedPublisherName: publisherName }
+            : part;
         let content = generateWhatsAppMessage(
-            part,
+            partWithLiveName,
             recipientGender,
             partnerName,
             partnerPhone,
@@ -866,7 +880,9 @@ export const communicationService = {
      */
     async prepareS89ReconfirmationMessage(part: WorkbookPart, publishers: Publisher[]): Promise<{ content: string, phone?: string }> {
         const publisherName = resolvePartPublisherName(part, publishers).trim();
-        const pub = publishers.find(p => p.name.trim() === publisherName);
+        const pub =
+            (part.resolvedPublisherId ? publishers.find(p => String(p.id) === String(part.resolvedPublisherId)) : undefined) ||
+            publishers.find(p => p.name.trim() === publisherName);
         const realPartId = getRealPartId(part.id);
         const publisherId = part.resolvedPublisherId || pub?.id;
 
