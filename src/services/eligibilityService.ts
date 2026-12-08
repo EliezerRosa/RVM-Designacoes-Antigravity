@@ -25,7 +25,7 @@ type TipoParte = typeof EnumTipoParte[keyof typeof EnumTipoParte];
 type Funcao = typeof EnumFuncao[keyof typeof EnumFuncao];
 
 // Bump obrigatório a cada mudança de regra em eligibility/ranked/unifiedRotation/generation — vai para o audit_log de cada geração.
-export const ELIGIBILITY_RULES_VERSION = '2026-12-07.01'; // .01: mesma-semana e Presidente por id+aliases (anti-duplicidade pós-renomeação), relaxamento escalonado por absorção (Oração Final e apoio mecânico) com baixo peso garantido para mecânicas
+export const ELIGIBILITY_RULES_VERSION = '2026-12-07.02'; // .02: checagem granular por canonicalProfile.extendedPrivileges (midweek.gems, life_talk, treasures_talk, ministry_discussion, bible_reading, student_*) com fallback legado e Decisão A2
 
 export interface EligibilityContext {
     date?: string;           // Data da reunião (para verificar disponibilidade)
@@ -240,7 +240,7 @@ export function buildEligibilityContext(
 
     return {
         date: part.date,
-        partTitle: part.tituloParte,
+        partTitle: part.tituloParte || part.tipoParte,
         partDescription: part.descricaoParte,
         partDetails: part.detalhesParte,
         isOracaoInicial,
@@ -457,8 +457,14 @@ export function checkEligibility(
         return { eligible: false, reason: 'Publicador marcado como "Só Ajudante"' };
     }
 
-    // Regra: Verificar privilégios por seção
-    if (context.secao && publisher.privilegesBySection) {
+    // Regra: Privilégios granulares (canonicalProfile.extendedPrivileges) são a fonte de verdade quando presentes;
+    // cadastros antigos sem canonicalProfile mantêm o fallback pelos flags de seção legados.
+    if (Array.isArray(publisher.canonicalProfile?.extendedPrivileges)) {
+        const canonicalCheck = checkCanonicalPrivilege(publisher, modalidade, funcao, context);
+        if (!canonicalCheck.eligible) {
+            return canonicalCheck;
+        }
+    } else if (context.secao && publisher.privilegesBySection) {
         const secao = context.secao;
         if (secao === EnumSecao.TESOUROS && !publisher.privilegesBySection.canParticipateInTreasures) {
             return { eligible: false, reason: 'Publicador não pode participar em Tesouros' };
@@ -849,6 +855,125 @@ export function isPastWeekDate(dateStr: string): boolean {
     }
 
     return partDate < monday;
+}
+
+function checkCanonicalPrivilege(
+    publisher: Publisher,
+    modalidade: Modalidade,
+    funcao: Funcao,
+    context: EligibilityContext
+): EligibilityResult {
+    const extList = publisher.canonicalProfile?.extendedPrivileges;
+    if (!Array.isArray(extList)) return { eligible: true };
+
+    const ext = new Set<string>(extList);
+    const isElder = isElderCondition(publisher.condition);
+    const elderStudentBypass = isElder && Boolean(publisher.privileges?.elderCanDoStudentParts);
+    const titleNorm = normalizeText([context.partTitle, context.partDescription].filter(Boolean).join(' '));
+
+    if (funcao === EnumFuncao.AJUDANTE) {
+        if (ext.has('midweek.student_helper') || elderStudentBypass) {
+            return { eligible: true };
+        }
+        return { eligible: false, reason: 'Sem privilégio de Ajudante no Ministério' };
+    }
+
+    switch (modalidade) {
+        case EnumModalidade.PRESIDENCIA:
+            return ext.has('midweek.chairman') || ext.has('midweek.chairman_aux')
+                ? { eligible: true }
+                : { eligible: false, reason: 'Não tem privilégio de presidir' };
+
+        case EnumModalidade.ORACAO:
+            if (context.isOracaoInicial && !ext.has('midweek.chairman') && !ext.has('midweek.chairman_aux')) {
+                return { eligible: false, reason: 'Oração inicial requer privilégio de presidir' };
+            }
+            return ext.has('midweek.prayer') || ext.has('midweek.open_prayer') || ext.has('midweek.close_prayer')
+                ? { eligible: true }
+                : { eligible: false, reason: 'Não tem privilégio de orar' };
+
+        case EnumModalidade.DISCURSO_ENSINO: {
+            if (context.secao === EnumSecao.VIDA_CRISTA) {
+                return ext.has('midweek.life_talk')
+                    ? { eligible: true }
+                    : { eligible: false, reason: 'Sem privilégio para Nossa Vida Cristã' };
+            }
+            if (context.secao === EnumSecao.TESOUROS) {
+                if (titleNorm.includes('joia')) {
+                    return ext.has('midweek.gems')
+                        ? { eligible: true }
+                        : { eligible: false, reason: 'Sem privilégio para Joias Espirituais' };
+                }
+                return ext.has('midweek.treasures_talk')
+                    ? { eligible: true }
+                    : { eligible: false, reason: 'Sem privilégio para Discurso Tesouros' };
+            }
+            if (context.secao === EnumSecao.MINISTERIO) {
+                return ext.has('midweek.ministry_discussion')
+                    ? { eligible: true }
+                    : { eligible: false, reason: 'Sem privilégio para Consideração no Ministério' };
+            }
+            return ext.has('midweek.treasures_talk') ||
+                ext.has('midweek.gems') ||
+                ext.has('midweek.life_talk') ||
+                ext.has('midweek.ministry_discussion') ||
+                ext.has('midweek.local_needs')
+                ? { eligible: true }
+                : { eligible: false, reason: 'Não tem privilégio de dar discursos' };
+        }
+
+        case EnumModalidade.NECESSIDADES_LOCAIS:
+            return ext.has('midweek.local_needs') || ext.has('midweek.life_talk')
+                ? { eligible: true }
+                : { eligible: false, reason: 'Sem privilégio para Necessidades Locais' };
+
+        case EnumModalidade.DIRIGENTE_EBC:
+            return ext.has('midweek.cbs_conductor')
+                ? { eligible: true }
+                : { eligible: false, reason: 'Não tem privilégio de dirigir EBC' };
+
+        case EnumModalidade.LEITOR_EBC:
+            return ext.has('midweek.cbs_reader')
+                ? { eligible: true }
+                : { eligible: false, reason: 'Não tem privilégio de ler EBC' };
+
+        case EnumModalidade.LEITURA_ESTUDANTE:
+            return ext.has('midweek.bible_reading')
+                ? { eligible: true }
+                : { eligible: false, reason: 'Sem privilégio de Leitura da Bíblia' };
+
+        case EnumModalidade.DEMONSTRACAO: {
+            if (elderStudentBypass) return { eligible: true };
+            if (titleNorm.includes('iniciando')) {
+                return ext.has('midweek.student_init_call')
+                    ? { eligible: true }
+                    : { eligible: false, reason: 'Sem privilégio para Iniciando Conversas' };
+            }
+            if (titleNorm.includes('cultivando') || titleNorm.includes('revisita')) {
+                return ext.has('midweek.student_return_visit')
+                    ? { eligible: true }
+                    : { eligible: false, reason: 'Sem privilégio para Cultivando o Interesse' };
+            }
+            if (titleNorm.includes('fazendo') || titleNorm.includes('estudo')) {
+                return ext.has('midweek.student_bible_study')
+                    ? { eligible: true }
+                    : { eligible: false, reason: 'Sem privilégio para Fazendo Discípulos' };
+            }
+            return ext.has('midweek.student_init_call') ||
+                ext.has('midweek.student_return_visit') ||
+                ext.has('midweek.student_bible_study')
+                ? { eligible: true }
+                : { eligible: false, reason: 'Sem privilégio de Demonstração no Ministério' };
+        }
+
+        case EnumModalidade.DISCURSO_ESTUDANTE:
+            return ext.has('midweek.student_talk') || elderStudentBypass
+                ? { eligible: true }
+                : { eligible: false, reason: 'Não tem privilégio de dar discurso de estudante' };
+
+        default:
+            return { eligible: true };
+    }
 }
 
 /**

@@ -1,9 +1,124 @@
 import { useState, useEffect, useCallback } from 'react'
-import type { Funcao, Publisher, PublisherPrivileges, PublisherPrivilegesBySection } from '../types'
-import { getWeekMondayId, canDisplayPresidePrivilege, canDisplayElderStudentPartsPrivilege, confirmPresidePrivilegeChange } from '../services/eligibilityService'
+import type { Condition, Funcao, Gender, Publisher, PublisherPrivileges, PublisherPrivilegesBySection } from '../types'
+import { getWeekMondayId, canDisplayElderStudentPartsPrivilege, confirmPresidePrivilegeChange } from '../services/eligibilityService'
+import {
+    CANONICAL_PRIVILEGE_CATALOG,
+    isPrivilegeAllowedForPublisher,
+    normalizeCanonicalProfile,
+    projectLegacyPrivilegesFromCanonical,
+    type CanonicalPrivilegeDomain,
+    type CanonicalPrivilegeKey,
+} from '../contracts/canonicalPublisherContract'
 import { curatorKnowledgeBaseService, type CuratorProfile } from '../services/curatorKnowledgeBaseService'
 import { congregationRoleService, type CongregationRole } from '../services/congregationRoleService'
 import { RoleManagerModal } from './admin/RoleManagerModal'
+
+type PrivilegeDomainTab = 'midweek' | 'weekend' | 'support' | 'field_cleaning'
+
+const PRIVILEGE_DOMAIN_TABS: ReadonlyArray<{
+    id: PrivilegeDomainTab
+    label: string
+    domains: CanonicalPrivilegeDomain[]
+}> = [
+    { id: 'midweek', label: 'Meio de Semana (18)', domains: ['midweek'] },
+    { id: 'weekend', label: 'Fim de Semana (6)', domains: ['weekend'] },
+    { id: 'support', label: 'Apoio & A/V (9)', domains: ['support'] },
+    { id: 'field_cleaning', label: 'Campo & Limpeza (4)', domains: ['field', 'cleaning'] },
+]
+
+function inferExtendedPrivilegesFromLegacy(p: Publisher): CanonicalPrivilegeKey[] {
+    const out = new Set<CanonicalPrivilegeKey>()
+    const subject = { gender: p.gender, condition: p.condition, isBaptized: p.isBaptized }
+    const addIfAllowed = (key: CanonicalPrivilegeKey) => {
+        if (isPrivilegeAllowedForPublisher(key, subject)) out.add(key)
+    }
+    if (p.privileges?.canPreside) addIfAllowed('midweek.chairman')
+    if (p.privileges?.canConductCBS) addIfAllowed('midweek.cbs_conductor')
+    if (p.privileges?.canReadCBS) addIfAllowed('midweek.cbs_reader')
+    if (p.privileges?.canPray) {
+        addIfAllowed('midweek.prayer')
+        addIfAllowed('midweek.open_prayer')
+        addIfAllowed('midweek.close_prayer')
+    }
+    if (p.privileges?.canGiveTalks) {
+        if (p.privilegesBySection?.canParticipateInTreasures) {
+            addIfAllowed('midweek.treasures_talk')
+            addIfAllowed('midweek.gems')
+        }
+        if (p.privilegesBySection?.canParticipateInLife) {
+            addIfAllowed('midweek.life_talk')
+            addIfAllowed('midweek.local_needs')
+        }
+        if (p.privilegesBySection?.canParticipateInMinistry) {
+            addIfAllowed('midweek.ministry_discussion')
+        }
+    }
+    if (p.privileges?.canGiveStudentTalks) addIfAllowed('midweek.student_talk')
+    if (p.privilegesBySection?.canParticipateInTreasures) addIfAllowed('midweek.bible_reading')
+    if (p.privilegesBySection?.canParticipateInMinistry) {
+        addIfAllowed('midweek.student_init_call')
+        addIfAllowed('midweek.student_return_visit')
+        addIfAllowed('midweek.student_bible_study')
+        addIfAllowed('midweek.student_helper')
+    }
+    return Array.from(out).sort()
+}
+
+function syncCanonicalAndLegacyPrivileges(
+    prev: Publisher,
+    rawExtPrivs: ReadonlyArray<CanonicalPrivilegeKey>,
+    overrides?: {
+        gender?: Gender
+        condition?: Condition
+        isBaptized?: boolean
+        elderCanDoStudentParts?: boolean
+    }
+): Publisher {
+    const gender = overrides?.gender ?? prev.gender
+    const condition = overrides?.condition ?? prev.condition
+    const isBaptized = overrides?.isBaptized ?? prev.isBaptized
+    const existingElderStudent =
+        overrides?.elderCanDoStudentParts !== undefined
+            ? overrides.elderCanDoStudentParts
+            : Boolean(prev.privileges?.elderCanDoStudentParts)
+
+    const allowedExtPrivs = rawExtPrivs.filter((k) =>
+        isPrivilegeAllowedForPublisher(k, { gender, condition, isBaptized })
+    )
+    const { privileges, privilegesBySection, isHelperOnly } = projectLegacyPrivilegesFromCanonical(
+        allowedExtPrivs,
+        {
+            gender,
+            condition,
+            isBaptized,
+            preserveElderStudentParts: true,
+            existingElderCanDoStudentParts: existingElderStudent,
+        }
+    )
+    const canonicalProfile = normalizeCanonicalProfile({
+        ...(prev.canonicalProfile || {}),
+        serviceStatus: !prev.isServing
+            ? 'inactive'
+            : (prev.canonicalProfile?.serviceStatus && prev.canonicalProfile.serviceStatus !== 'unbaptized_publisher' && isBaptized
+                ? prev.canonicalProfile.serviceStatus
+                : isBaptized
+                    ? 'baptized_publisher'
+                    : 'unbaptized_publisher'),
+        extendedPrivileges: allowedExtPrivs,
+        updatedAt: new Date().toISOString(),
+    })
+
+    return {
+        ...prev,
+        gender,
+        condition,
+        isBaptized,
+        isHelperOnly,
+        privileges,
+        privilegesBySection,
+        canonicalProfile,
+    }
+}
 
 interface PublisherFormProps {
     publisher: Publisher | null
@@ -53,9 +168,9 @@ const emptyPublisher: Publisher = {
     syntheticProfiles: [],
 }
 
-// Defensivo: dados legados podem nao ter availability ou subcampos completos.
+// Defensivo: dados legados podem nao ter availability, subcampos completos ou canonicalProfile.
 function normalizePublisher(p: Publisher): Publisher {
-    return {
+    const base: Publisher = {
         ...emptyPublisher,
         ...p,
         privileges: { ...defaultPrivileges, ...p.privileges },
@@ -67,13 +182,34 @@ function normalizePublisher(p: Publisher): Publisher {
         },
         syntheticProfiles: p.syntheticProfiles ?? [],
     }
+    const hasExt = Array.isArray(p.canonicalProfile?.extendedPrivileges)
+    if (hasExt) {
+        return {
+            ...base,
+            canonicalProfile: normalizeCanonicalProfile(p.canonicalProfile!),
+        }
+    }
+    const inferred = inferExtendedPrivilegesFromLegacy(base)
+    return {
+        ...base,
+        canonicalProfile: normalizeCanonicalProfile({
+            ...(p.canonicalProfile || {}),
+            serviceStatus: !base.isServing
+                ? 'inactive'
+                : base.isBaptized
+                    ? 'baptized_publisher'
+                    : 'unbaptized_publisher',
+            extendedPrivileges: inferred,
+        }),
+    }
 }
 
 export default function PublisherForm({ publisher, publishers, onSave, onCancel }: PublisherFormProps) {
-    const [formData, setFormData] = useState<Publisher>(publisher ? normalizePublisher(publisher) : { ...emptyPublisher })
+    const [formData, setFormData] = useState<Publisher>(() => normalizePublisher(publisher || emptyPublisher))
     const [curatorProfiles, setCuratorProfiles] = useState<CuratorProfile[]>([])
     const [availableRoles, setAvailableRoles] = useState<CongregationRole[]>([])
     const [isRoleModalOpen, setIsRoleModalOpen] = useState(false)
+    const [privDomainTab, setPrivDomainTab] = useState<PrivilegeDomainTab>('midweek')
     const [newExceptionDate, setNewExceptionDate] = useState('')
     const [newAvailableDate, setNewAvailableDate] = useState('')
     const [newAlias, setNewAlias] = useState('')
@@ -102,69 +238,52 @@ export default function PublisherForm({ publisher, publishers, onSave, onCancel 
         const { name, value, type } = e.target
         const checked = type === 'checkbox' ? (e.target as HTMLInputElement).checked : undefined
 
-        // Lógica específica para mudança de Gênero
-        if (name === 'gender' && value === 'sister') {
-            setFormData(prev => ({
-                ...prev,
-                gender: 'sister',
-                // Desativar seções restritas a irmãos
-                privilegesBySection: {
-                    canParticipateInTreasures: false,
-                    canParticipateInMinistry: true, // Ativar Ministério (Demonstrações)
-                    canParticipateInLife: false,
-                },
-                // Desativar privilégios restritos a irmãos
-                privileges: {
-                    ...prev.privileges,
-                    canGiveTalks: false,
-                    canPray: false,
-                    canPreside: false,
-                    canConductCBS: false,
-                    canReadCBS: false,
-                    // Manter canGiveStudentTalks como estava (ou false? Geralmente irmãs não fazem discurso de estudante, fazem demonstração. O privilege chama-se "Dar Discurso de Estudante". Se for irmã, é melhor false? O user não pediu explicitamente, mas coerência sugere false).
-                    // Mas Demonstração é "Parte de Estudante".
-                    // O privilégio 'canGiveStudentTalks' controla "Discurso de Estudante" (nº 3 ou 4 da escola). Irmãs fazem nº 2 (Demonstração).
-                    // Vamos manter o que estava ou setar false para evitar confusão.
-                    // O código original diz: "Rule 16: Discurso de Estudante: Só irmãos".
-                    canGiveStudentTalks: false,
-                }
-            }))
+        if (name === 'gender') {
+            const nextGender = value as Gender
+            setFormData(prev => {
+                const currentExt = prev.canonicalProfile?.extendedPrivileges ?? inferExtendedPrivilegesFromLegacy(prev)
+                return syncCanonicalAndLegacyPrivileges(prev, currentExt, {
+                    gender: nextGender,
+                    elderCanDoStudentParts: nextGender === 'brother' ? Boolean(prev.privileges?.elderCanDoStudentParts) : false,
+                })
+            })
             return
         }
 
-        // Lógica específica para mudança de Condição (Ancião / SM / Publicador)
         if (name === 'condition') {
-            const nextCondition = value;
-            const canPreside = canDisplayPresidePrivilege(nextCondition) ? formData.privileges.canPreside : false;
-            const elderCanDoStudentParts = canDisplayElderStudentPartsPrivilege(nextCondition) ? Boolean(formData.privileges.elderCanDoStudentParts) : false;
-            setFormData(prev => ({
-                ...prev,
-                condition: nextCondition as any,
-                privileges: {
-                    ...prev.privileges,
-                    canPreside,
-                    elderCanDoStudentParts
-                }
-            }));
-            return;
+            const nextCondition = value as Condition
+            setFormData(prev => {
+                const currentExt = prev.canonicalProfile?.extendedPrivileges ?? inferExtendedPrivilegesFromLegacy(prev)
+                const elderCanDoStudentParts = canDisplayElderStudentPartsPrivilege(nextCondition)
+                    ? Boolean(prev.privileges.elderCanDoStudentParts)
+                    : false
+                return syncCanonicalAndLegacyPrivileges(prev, currentExt, {
+                    condition: nextCondition,
+                    elderCanDoStudentParts,
+                })
+            })
+            return
         }
 
-        // Lógica específica para mudança de Privilégio "Presidir" (confirmação teocrática)
-        if (name === 'privileges.canPreside') {
-            const confirmed = confirmPresidePrivilegeChange(
-                formData.name || 'este publicador',
-                Boolean(formData.privileges.canPreside),
-                formData.condition
-            );
-            if (!confirmed) return;
-            setFormData(prev => ({
-                ...prev,
-                privileges: {
-                    ...prev.privileges,
-                    canPreside: checked ?? !prev.privileges.canPreside
-                }
-            }));
-            return;
+        if (name === 'isBaptized') {
+            const nextBaptized = Boolean(checked)
+            setFormData(prev => {
+                const currentExt = prev.canonicalProfile?.extendedPrivileges ?? inferExtendedPrivilegesFromLegacy(prev)
+                return syncCanonicalAndLegacyPrivileges(prev, currentExt, {
+                    isBaptized: nextBaptized,
+                })
+            })
+            return
+        }
+
+        if (name === 'privileges.elderCanDoStudentParts') {
+            setFormData(prev => {
+                const currentExt = prev.canonicalProfile?.extendedPrivileges ?? inferExtendedPrivilegesFromLegacy(prev)
+                return syncCanonicalAndLegacyPrivileges(prev, currentExt, {
+                    elderCanDoStudentParts: Boolean(checked),
+                })
+            })
+            return
         }
 
         if (name.startsWith('privileges.')) {
@@ -193,29 +312,32 @@ export default function PublisherForm({ publisher, publishers, onSave, onCancel 
         }
     }
 
+    const handleToggleCanonicalPrivilege = (privKey: CanonicalPrivilegeKey) => {
+        if (privKey === 'midweek.chairman' || privKey === 'midweek.chairman_aux') {
+            const currentVal = (formData.canonicalProfile?.extendedPrivileges ?? []).includes(privKey)
+            const confirmed = confirmPresidePrivilegeChange(
+                formData.name || 'este publicador',
+                currentVal,
+                formData.condition
+            )
+            if (!confirmed) return
+        }
+
+        setFormData(prev => {
+            const currentExt = prev.canonicalProfile?.extendedPrivileges ?? inferExtendedPrivilegesFromLegacy(prev)
+            const hasKey = currentExt.includes(privKey)
+            const nextExt = hasKey
+                ? currentExt.filter(k => k !== privKey)
+                : [...currentExt, privKey]
+            return syncCanonicalAndLegacyPrivileges(prev, nextExt)
+        })
+    }
+
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault()
-
-        // Validation: Logic Coherence for Teaching Talks
-        if (formData.privileges.canGiveTalks) {
-            const blockedInTreasures = !formData.privilegesBySection.canParticipateInTreasures;
-            const blockedInLife = !formData.privilegesBySection.canParticipateInLife;
-
-            if (blockedInTreasures && blockedInLife) {
-                alert('⚠️ Incoerência Detectada:\n\nPara ter o privilégio "Dar Discurso de Ensino", o publicador deve poder participar em pelo menos uma das seções onde discursos ocorrem ("Tesouros" ou "Nossa Vida").\n\nPor favor, habilite a participação em uma dessas seções ou remova o privilégio de ensino.');
-                return;
-            }
-        }
-
-        // Validation: Student Talks require Ministry Section
-        if (formData.privileges.canGiveStudentTalks) {
-            if (!formData.privilegesBySection.canParticipateInMinistry) {
-                alert('⚠️ Atenção:\n\nO privilégio "Dar Discurso de Estudante" está ativo, mas a seção "Ministério" (onde ocorrem estas partes) está desativada.\n\nPor favor, ative a seção "Ministério" para este publicador ou remova o privilégio.');
-                return;
-            }
-        }
-
-        onSave(formData)
+        const currentExt = formData.canonicalProfile?.extendedPrivileges ?? inferExtendedPrivilegesFromLegacy(formData)
+        const synced = syncCanonicalAndLegacyPrivileges(formData, currentExt)
+        onSave(synced)
     }
 
     return (
@@ -909,128 +1031,107 @@ export default function PublisherForm({ publisher, publishers, onSave, onCancel 
                             )}
                         </div>
 
-                        <h4 style={{ marginBottom: 'var(--spacing-md)', marginTop: 'var(--spacing-lg)' }}>
-                            Privilégios
+                        <h4 style={{ marginBottom: '8px', marginTop: 'var(--spacing-lg)' }}>
+                            Privilégios Granulares (Padrão Canônico)
                         </h4>
+                        <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '10px' }}>
+                            Espelho direto da Matriz de Privilégios ({(formData.canonicalProfile?.extendedPrivileges || []).length} ativo(s)). Itens incompatíveis com gênero, condição ou batismo são bloqueados automaticamente.
+                        </p>
+
+                        {canDisplayElderStudentPartsPrivilege(formData.condition) && (
+                            <div className="form-group" style={{ marginBottom: '10px' }}>
+                                <label className="checkbox-item" style={{
+                                    background: 'rgba(59, 130, 246, 0.08)',
+                                    padding: '6px 10px',
+                                    borderRadius: '6px',
+                                    border: '1px dashed rgba(59, 130, 246, 0.3)'
+                                }} title="Quando ativado, o ancião entra na regra de seca de 13 semanas (Faixa 0) para partes de estudante">
+                                    <input
+                                        type="checkbox"
+                                        name="privileges.elderCanDoStudentParts"
+                                        checked={Boolean(formData.privileges?.elderCanDoStudentParts)}
+                                        onChange={handleChange}
+                                    />
+                                    Partes de Estudante <span style={{ fontSize: '0.75rem', color: '#2563eb', fontWeight: 600 }}>🎓 (Seca / Faixa 0)</span>
+                                </label>
+                            </div>
+                        )}
+
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '10px' }}>
+                            {PRIVILEGE_DOMAIN_TABS.map(tab => {
+                                const isActive = privDomainTab === tab.id
+                                return (
+                                    <button
+                                        key={tab.id}
+                                        type="button"
+                                        onClick={() => setPrivDomainTab(tab.id)}
+                                        style={{
+                                            padding: '5px 10px',
+                                            borderRadius: '6px',
+                                            border: isActive ? '1px solid var(--primary-500)' : '1px solid var(--border-color)',
+                                            background: isActive ? 'var(--primary-500)' : 'var(--bg-secondary)',
+                                            color: isActive ? '#ffffff' : 'var(--text-primary)',
+                                            fontSize: '0.8rem',
+                                            fontWeight: isActive ? 600 : 400,
+                                            cursor: 'pointer',
+                                        }}
+                                    >
+                                        {tab.label}
+                                    </button>
+                                )
+                            })}
+                        </div>
+
                         <div className="form-group">
-                            <div className="checkbox-group">
-                                <label className="checkbox-item">
-                                    <input
-                                        type="checkbox"
-                                        name="privileges.canGiveTalks"
-                                        checked={formData.privileges.canGiveTalks}
-                                        onChange={handleChange}
-                                    />
-                                    Dar Discurso de Ensino (Anciãos/SMs)
-                                </label>
-                                <label className="checkbox-item">
-                                    <input
-                                        type="checkbox"
-                                        name="privileges.canGiveStudentTalks"
-                                        checked={formData.privileges.canGiveStudentTalks}
-                                        onChange={handleChange}
-                                    />
-                                    Dar Discurso de Estudante
-                                </label>
-                                <label className="checkbox-item">
-                                    <input
-                                        type="checkbox"
-                                        name="privileges.canPray"
-                                        checked={formData.privileges.canPray}
-                                        onChange={handleChange}
-                                    />
-                                    Fazer Oração
-                                </label>
-                                {canDisplayPresidePrivilege(formData.condition) && (
-                                    <label className="checkbox-item" style={{
-                                        background: formData.condition === 'Servo Ministerial' ? 'rgba(245, 158, 11, 0.08)' : undefined,
-                                        padding: formData.condition === 'Servo Ministerial' ? '4px 8px' : undefined,
-                                        borderRadius: formData.condition === 'Servo Ministerial' ? '6px' : undefined,
-                                        border: formData.condition === 'Servo Ministerial' ? '1px dashed rgba(245, 158, 11, 0.3)' : undefined
-                                    }}>
-                                        <input
-                                            type="checkbox"
-                                            name="privileges.canPreside"
-                                            checked={formData.privileges.canPreside}
-                                            onChange={handleChange}
-                                        />
-                                        Presidir {formData.condition === 'Servo Ministerial' && <span style={{ fontSize: '0.75rem', color: '#d97706', fontWeight: 600 }}>⚠️ (SM)</span>}
-                                    </label>
-                                )}
-                                {canDisplayElderStudentPartsPrivilege(formData.condition) && (
-                                    <label className="checkbox-item" style={{
-                                        background: 'rgba(59, 130, 246, 0.08)',
-                                        padding: '4px 8px',
-                                        borderRadius: '6px',
-                                        border: '1px dashed rgba(59, 130, 246, 0.3)'
-                                    }} title="Quando ativado, o ancião entra na regra de seca de 13 semanas (Faixa 0) para partes de estudante">
-                                        <input
-                                            type="checkbox"
-                                            name="privileges.elderCanDoStudentParts"
-                                            checked={Boolean(formData.privileges?.elderCanDoStudentParts)}
-                                            onChange={handleChange}
-                                        />
-                                        Partes de Estudante <span style={{ fontSize: '0.75rem', color: '#2563eb', fontWeight: 600 }}>🎓 (Seca / Faixa 0)</span>
-                                    </label>
-                                )}
-                                <label className="checkbox-item">
-                                    <input
-                                        type="checkbox"
-                                        name="privileges.canConductCBS"
-                                        checked={formData.privileges.canConductCBS}
-                                        onChange={handleChange}
-                                    />
-                                    Dirigir EBC
-                                </label>
-                                <label className="checkbox-item">
-                                    <input
-                                        type="checkbox"
-                                        name="privileges.canReadCBS"
-                                        checked={formData.privileges.canReadCBS}
-                                        onChange={handleChange}
-                                    />
-                                    Ler EBC
-                                </label>
+                            <div className="checkbox-group" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: '6px 12px' }}>
+                                {(() => {
+                                    const activeTab = PRIVILEGE_DOMAIN_TABS.find(t => t.id === privDomainTab) || PRIVILEGE_DOMAIN_TABS[0]
+                                    const extSet = new Set(formData.canonicalProfile?.extendedPrivileges || [])
+                                    return CANONICAL_PRIVILEGE_CATALOG
+                                        .filter(item => activeTab.domains.includes(item.domain))
+                                        .map(item => {
+                                            const allowed = isPrivilegeAllowedForPublisher(item.key, {
+                                                gender: formData.gender,
+                                                condition: formData.condition,
+                                                isBaptized: formData.isBaptized,
+                                            })
+                                            const checked = allowed && extSet.has(item.key)
+                                            return (
+                                                <label
+                                                    key={item.key}
+                                                    className="checkbox-item"
+                                                    style={{ opacity: allowed ? 1 : 0.45, cursor: allowed ? 'pointer' : 'not-allowed' }}
+                                                    title={allowed ? item.key : `Inelegível estruturalmente (${item.minCondition}, ${item.sexRule === 'male' ? 'irmão' : 'qualquer'}${item.requiresBaptism ? ', batizado' : ''})`}
+                                                >
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={checked}
+                                                        disabled={!allowed}
+                                                        onChange={() => handleToggleCanonicalPrivilege(item.key)}
+                                                    />
+                                                    <span>{item.label}</span>
+                                                </label>
+                                            )
+                                        })
+                                })()}
                             </div>
                         </div>
 
-                        <h4 style={{ marginBottom: 'var(--spacing-md)', marginTop: 'var(--spacing-lg)' }}>
-                            Participação por Seção
-                        </h4>
-                        <div className="form-group">
-                            <div className="checkbox-group">
-                                <label className="checkbox-item" style={{ opacity: formData.gender === 'sister' ? 0.5 : 1 }}>
-                                    <input
-                                        type="checkbox"
-                                        name="section.canParticipateInTreasures"
-                                        checked={formData.privilegesBySection.canParticipateInTreasures}
-                                        onChange={handleChange}
-                                        disabled={formData.gender === 'sister'}
-                                        title={formData.gender === 'sister' ? "Restrito a irmãos" : ""}
-                                    />
-                                    Tesouros
-                                </label>
-                                <label className="checkbox-item">
-                                    <input
-                                        type="checkbox"
-                                        name="section.canParticipateInMinistry"
-                                        checked={formData.privilegesBySection.canParticipateInMinistry}
-                                        onChange={handleChange}
-                                    />
-                                    Ministério
-                                </label>
-                                <label className="checkbox-item" style={{ opacity: formData.gender === 'sister' ? 0.5 : 1 }}>
-                                    <input
-                                        type="checkbox"
-                                        name="section.canParticipateInLife"
-                                        checked={formData.privilegesBySection.canParticipateInLife}
-                                        onChange={handleChange}
-                                        disabled={formData.gender === 'sister'}
-                                        title={formData.gender === 'sister' ? "Restrito a irmãos" : ""}
-                                    />
-                                    Nossa Vida
-                                </label>
-                            </div>
+                        <div style={{
+                            marginBottom: '12px',
+                            padding: '8px 10px',
+                            borderRadius: '6px',
+                            background: 'var(--bg-secondary)',
+                            fontSize: '0.78rem',
+                            color: 'var(--text-muted)',
+                            display: 'flex',
+                            flexWrap: 'wrap',
+                            gap: '10px',
+                        }}>
+                            <span><strong>Projeção Seções RVM:</strong></span>
+                            <span>Tesouros: {formData.privilegesBySection.canParticipateInTreasures ? 'Sim' : 'Não'}</span>
+                            <span>· Ministério: {formData.privilegesBySection.canParticipateInMinistry ? 'Sim' : 'Não'}</span>
+                            <span>· Nossa Vida: {formData.privilegesBySection.canParticipateInLife ? 'Sim' : 'Não'}</span>
                         </div>
                     </div>
 

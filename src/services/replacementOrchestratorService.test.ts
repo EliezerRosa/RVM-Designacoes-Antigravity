@@ -4,6 +4,7 @@ import {
     replacementOrchestratorService,
     sanitizeHumanReason,
     isExcludedPublisherReassignment,
+    isLeadershipAuthorizedReassignment,
     type NotificationDeliveryReport,
 } from './replacementOrchestratorService';
 import { zapiOrchestrator } from './zapiOrchestrator';
@@ -378,6 +379,8 @@ test('ReplacementOrchestrator - higiene Z-API remove termos técnicos/código e 
     assert.doesNotMatch(sanitizeHumanReason('Parte PROPOSTA via Auto-Healing'), /PROPOSTA|Auto-Healing/);
     assert.equal(isExcludedPublisherReassignment('Publicador excluído do cadastro', null, false), true);
     assert.equal(isExcludedPublisherReassignment('Substituição autorizada por Israel Vieira após exclusão', null, false), false);
+    assert.equal(isLeadershipAuthorizedReassignment('Substituição autorizada por Marcos Rogerio Oliveira após exclusão do cadastro'), true);
+    assert.equal(isLeadershipAuthorizedReassignment('Recusado pelo portal'), false);
 
     const origGetAdminPhones = zapiOrchestrator.getAdminPhones;
     const origSendButtons = zapiOrchestrator.sendButtonActionsDirect;

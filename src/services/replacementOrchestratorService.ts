@@ -28,6 +28,14 @@ export function sanitizeHumanReason(reason?: string | null): string {
         .trim();
 }
 
+export function isLeadershipAuthorizedReassignment(reason?: string | null): boolean {
+    const raw = String(reason || '').toLowerCase();
+    return (
+        raw.includes('substituição autorizada por') ||
+        raw.includes('substituicao autorizada por')
+    );
+}
+
 /**
  * Identifica se a marcação de substituição decorreu de exclusão/remoção do publicador no cadastro
  * (regra pastoral: nunca trocar automaticamente sem decisão manual assistida de CS + SRVM + Admin).
@@ -39,7 +47,7 @@ export function isExcludedPublisherReassignment(
 ): boolean {
     const raw = String(reason || '').toLowerCase();
     // Se um líder já clicou "Sim, trocar agora", libera a substituição
-    if (raw.includes('substituição autorizada por') || raw.includes('substituicao autorizada por')) {
+    if (isLeadershipAuthorizedReassignment(raw)) {
         return false;
     }
     if (
@@ -182,7 +190,12 @@ export const replacementOrchestratorService = {
             return { success: false, reason: `Parte em status ${freshPart.status}.` };
         }
 
-        if (freshPart.status === 'DESIGNADA' && freshPart.status_changed_at && freshPart.reassignment_marked_at) {
+        if (
+            freshPart.status === 'DESIGNADA' &&
+            freshPart.status_changed_at &&
+            freshPart.reassignment_marked_at &&
+            !isLeadershipAuthorizedReassignment(freshPart.reassignment_reason)
+        ) {
             const changedMs = new Date(freshPart.status_changed_at).getTime();
             const markedMs = new Date(freshPart.reassignment_marked_at).getTime();
             if (!Number.isNaN(changedMs) && !Number.isNaN(markedMs) && changedMs > markedMs) {

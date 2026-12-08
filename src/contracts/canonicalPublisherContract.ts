@@ -46,7 +46,8 @@ export const CANONICAL_PRIVILEGE_CATALOG = [
     // Meio de Semana (RVM)
     { key: 'midweek.chairman', label: 'Presidente da RVM', domain: 'midweek', sexRule: 'male', minCondition: 'Ancião', requiresBaptism: true },
     { key: 'midweek.chairman_aux', label: 'Presidente Sala Auxiliar', domain: 'midweek', sexRule: 'male', minCondition: 'Ancião', requiresBaptism: true },
-    { key: 'midweek.treasures_talk', label: 'Discurso / Joias (Tesouros)', domain: 'midweek', sexRule: 'male', minCondition: 'Servo Ministerial', requiresBaptism: true },
+    { key: 'midweek.treasures_talk', label: 'Discurso (Tesouros)', domain: 'midweek', sexRule: 'male', minCondition: 'Servo Ministerial', requiresBaptism: true },
+    { key: 'midweek.gems', label: 'Joias Espirituais', domain: 'midweek', sexRule: 'male', minCondition: 'Servo Ministerial', requiresBaptism: true },
     { key: 'midweek.bible_reading', label: 'Leitura da Bíblia', domain: 'midweek', sexRule: 'male', minCondition: 'Publicador', requiresBaptism: false },
     { key: 'midweek.student_init_call', label: 'Iniciando Conversas', domain: 'midweek', sexRule: 'any', minCondition: 'Publicador', requiresBaptism: false },
     { key: 'midweek.student_return_visit', label: 'Cultivando o Interesse', domain: 'midweek', sexRule: 'any', minCondition: 'Publicador', requiresBaptism: false },
@@ -412,6 +413,7 @@ export function projectLegacyPrivilegesFromCanonical(
 
     const hasAnyTeaching =
         allowed.has('midweek.treasures_talk') ||
+        allowed.has('midweek.gems') ||
         allowed.has('midweek.life_talk') ||
         allowed.has('midweek.local_needs') ||
         allowed.has('midweek.ministry_discussion') ||
@@ -435,6 +437,7 @@ export function projectLegacyPrivilegesFromCanonical(
         ),
         canGiveTalks: isBrother && (
             allowed.has('midweek.treasures_talk') ||
+            allowed.has('midweek.gems') ||
             allowed.has('midweek.life_talk') ||
             allowed.has('midweek.local_needs') ||
             allowed.has('midweek.ministry_discussion')
@@ -445,7 +448,9 @@ export function projectLegacyPrivilegesFromCanonical(
 
     const privilegesBySection: PublisherPrivilegesBySection = {
         canParticipateInTreasures: isBrother && (
-            allowed.has('midweek.bible_reading') || allowed.has('midweek.treasures_talk')
+            allowed.has('midweek.bible_reading') ||
+            allowed.has('midweek.treasures_talk') ||
+            allowed.has('midweek.gems')
         ),
         canParticipateInMinistry:
             allowed.has('midweek.student_init_call') ||

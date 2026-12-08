@@ -983,13 +983,16 @@ async function processWebhookPayload(body: any) {
           // Libera fluxo abaixo para admin configurado
           if (detectedIntent === "APROVAR_TROCA_EXCLUIDO") {
             const approvalReason = `Substituição autorizada por ${pubName} após exclusão do cadastro`;
+            const nowAuthIso = new Date().toISOString();
             await supabase
               .from("workbook_parts")
               .update({
+                status: "EM_SUBSTITUICAO",
                 reassignment_reason: approvalReason,
                 needs_reassignment: true,
                 had_refusal: true,
-                status_changed_at: new Date().toISOString(),
+                reassignment_marked_at: nowAuthIso,
+                status_changed_at: nowAuthIso,
               })
               .eq("id", targetPart.id);
             actionTaken = "EXCLUDED_SWAP_APPROVED";
@@ -1017,13 +1020,16 @@ async function processWebhookPayload(body: any) {
         await dispatchTextMessage(replyPhone, outboundReply);
       } else if (detectedIntent === "APROVAR_TROCA_EXCLUIDO") {
         const approvalReason = `Substituição autorizada por ${pubName} após exclusão do cadastro`;
+        const nowAuthIso = new Date().toISOString();
         await supabase
           .from("workbook_parts")
           .update({
+            status: "EM_SUBSTITUICAO",
             reassignment_reason: approvalReason,
             needs_reassignment: true,
             had_refusal: true,
-            status_changed_at: new Date().toISOString(),
+            reassignment_marked_at: nowAuthIso,
+            status_changed_at: nowAuthIso,
           })
           .eq("id", targetPart.id);
 

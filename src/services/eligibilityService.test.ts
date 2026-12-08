@@ -298,7 +298,151 @@ test('confirmPresidePrivilegeChange: SM ativando aborta se qualquer etapa for ca
 test('ELIGIBILITY_RULES_VERSION permanece sincronizada com RULES_TEXT_VERSION (invariante de motor)', () => {
     assert.match(ELIGIBILITY_RULES_VERSION, /^\d{4}-\d{2}-\d{2}\.\d{2}$/);
     assert.equal(ELIGIBILITY_RULES_VERSION, RULES_TEXT_VERSION);
-    assert.equal(ELIGIBILITY_RULES_VERSION, '2026-12-07.01');
+    assert.equal(ELIGIBILITY_RULES_VERSION, '2026-12-07.02');
+});
+
+test('PRIVILÉGIOS GRANULARES (extendedPrivileges): bloqueia SM sem life_talk em Vida Cristã, libera em Joias/EBC e respeita Decisão A2 para Ancião', () => {
+    const smErickStyle: Publisher = {
+        ...brother,
+        id: 'sm-erick',
+        name: 'SM Joias e Leitor',
+        condition: 'Servo Ministerial',
+        privileges: {
+            canGiveTalks: true,
+            canGiveStudentTalks: true,
+            canConductCBS: false,
+            canReadCBS: true,
+            canPray: true,
+            canPreside: false,
+            elderCanDoStudentParts: false,
+        },
+        // Mesmo com flags legados antigos ligados, o perfil granular prevalece
+        privilegesBySection: {
+            canParticipateInTreasures: false,
+            canParticipateInMinistry: true,
+            canParticipateInLife: true,
+        },
+        canonicalProfile: {
+            contractVersion: '2026-12-06.01',
+            extendedPrivileges: [
+                'midweek.gems',
+                'midweek.cbs_reader',
+                'midweek.prayer',
+                'midweek.student_init_call',
+                'midweek.student_return_visit',
+                'midweek.student_bible_study',
+                'midweek.student_helper',
+                'midweek.student_talk',
+            ],
+            congregationRoles: [],
+            domainCapabilities: [],
+        },
+    };
+
+    assert.equal(
+        checkEligibility(smErickStyle, EnumModalidade.DISCURSO_ENSINO, EnumFuncao.TITULAR, {
+            secao: EnumSecao.VIDA_CRISTA,
+            partTitle: '7. Pense nas consequências',
+        }).eligible,
+        false
+    );
+    assert.equal(
+        checkEligibility(smErickStyle, EnumModalidade.DISCURSO_ENSINO, EnumFuncao.TITULAR, {
+            secao: EnumSecao.TESOUROS,
+            partTitle: '1. Discurso Tesouros',
+        }).eligible,
+        false
+    );
+    assert.equal(
+        checkEligibility(smErickStyle, EnumModalidade.DISCURSO_ENSINO, EnumFuncao.TITULAR, {
+            secao: EnumSecao.MINISTERIO,
+            partTitle: '4. Consideração',
+        }).eligible,
+        false
+    );
+    assert.equal(
+        checkEligibility(smErickStyle, EnumModalidade.LEITURA_ESTUDANTE, EnumFuncao.TITULAR, {
+            secao: EnumSecao.TESOUROS,
+            partTitle: '3. Leitura da Bíblia',
+        }).eligible,
+        false
+    );
+    assert.equal(
+        checkEligibility(smErickStyle, EnumModalidade.DISCURSO_ENSINO, EnumFuncao.TITULAR, {
+            secao: EnumSecao.TESOUROS,
+            partTitle: '2. Joias espirituais',
+        }).eligible,
+        true
+    );
+    assert.equal(
+        checkEligibility(smErickStyle, EnumModalidade.LEITOR_EBC, EnumFuncao.TITULAR, {
+            secao: EnumSecao.VIDA_CRISTA,
+            partTitle: 'Leitor do EBC',
+        }).eligible,
+        true
+    );
+    assert.equal(
+        checkEligibility(smErickStyle, EnumModalidade.DEMONSTRACAO, EnumFuncao.TITULAR, {
+            secao: EnumSecao.MINISTERIO,
+            partTitle: '4. Iniciando conversas',
+        }).eligible,
+        true
+    );
+
+    const elderWithoutStudent: Publisher = {
+        ...elder,
+        privileges: { ...elder.privileges, elderCanDoStudentParts: false },
+        canonicalProfile: {
+            contractVersion: '2026-12-06.01',
+            extendedPrivileges: [
+                'midweek.chairman',
+                'midweek.treasures_talk',
+                'midweek.gems',
+                'midweek.ministry_discussion',
+                'midweek.life_talk',
+                'midweek.local_needs',
+                'midweek.cbs_conductor',
+                'midweek.prayer',
+            ],
+            congregationRoles: [],
+            domainCapabilities: [],
+        },
+    };
+    assert.equal(
+        checkEligibility(elderWithoutStudent, EnumModalidade.DEMONSTRACAO, EnumFuncao.TITULAR, {
+            secao: EnumSecao.MINISTERIO,
+            partTitle: '4. Iniciando conversas',
+        }).eligible,
+        false
+    );
+    assert.equal(
+        checkEligibility(elderWithoutStudent, EnumModalidade.DEMONSTRACAO, EnumFuncao.AJUDANTE, {
+            secao: EnumSecao.MINISTERIO,
+            partTitle: '4. Iniciando conversas - Ajudante',
+            titularGender: 'brother',
+        }).eligible,
+        false
+    );
+
+    const elderWithStudent: Publisher = {
+        ...elderWithoutStudent,
+        privileges: { ...elderWithoutStudent.privileges, elderCanDoStudentParts: true },
+    };
+    assert.equal(
+        checkEligibility(elderWithStudent, EnumModalidade.DEMONSTRACAO, EnumFuncao.TITULAR, {
+            secao: EnumSecao.MINISTERIO,
+            partTitle: '4. Iniciando conversas',
+        }).eligible,
+        true
+    );
+    assert.equal(
+        checkEligibility(elderWithStudent, EnumModalidade.DEMONSTRACAO, EnumFuncao.AJUDANTE, {
+            secao: EnumSecao.MINISTERIO,
+            partTitle: '4. Iniciando conversas - Ajudante',
+            titularGender: 'brother',
+        }).eligible,
+        true
+    );
 });
 
 

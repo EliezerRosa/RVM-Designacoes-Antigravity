@@ -136,6 +136,17 @@ test('canonicalPublisherContract - projects canonical privileges to legacy engin
         }
     );
     assert.equal(elderMirrored.privileges.elderCanDoStudentParts, true);
+
+    // SM com Joias Espirituais (midweek.gems) + Leitor EBC sem Vida Cristã nem Consideração FSM
+    const smGemsReader = projectLegacyPrivilegesFromCanonical(
+        ['midweek.gems', 'midweek.cbs_reader', 'midweek.student_talk'],
+        { gender: 'brother', condition: 'Servo Ministerial', isBaptized: true }
+    );
+    assert.equal(smGemsReader.privileges.canGiveTalks, true);
+    assert.equal(smGemsReader.privileges.canReadCBS, true);
+    assert.equal(smGemsReader.privilegesBySection.canParticipateInTreasures, true);
+    assert.equal(smGemsReader.privilegesBySection.canParticipateInMinistry, true);
+    assert.equal(smGemsReader.isHelperOnly, false);
 });
 
 test('canonicalPublisherContract - resolves primary canonical funcao and preserves announcement board role', () => {

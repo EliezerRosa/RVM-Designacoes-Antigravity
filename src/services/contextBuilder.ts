@@ -12,7 +12,7 @@ import { toLocalISODate } from '../utils/dateUtils';
 
 // Deve ser igual a ELIGIBILITY_RULES_VERSION sempre que o texto de regras lido pelo agente for atualizado
 // (AdminDashboard audita a sincronia). Bump manual = confirmação de que o prompt reflete o motor.
-export const RULES_TEXT_VERSION = '2026-12-07.01';
+export const RULES_TEXT_VERSION = '2026-12-07.02';
 
 // ===== Tipos =====
 
@@ -861,7 +861,7 @@ SISTEMA DE ROTAÇÃO (modelo lexicográfico — versão ${ELIGIBILITY_RULES_VERS
 - MAIN = toda parte designável exceto Oração Final, cânticos e derivadas do presidente. Ajudante conta como MAIN. Necessidades Locais conta.
 - Oração Final e designações mecânicas (Áudio/Vídeo, Indicadores, Microfones, Palco) NUNCA entram como carga RVM nem distorcem cooldown/faixa de rotação.
 - GATES relaxáveis (nunca deixam parte vazia; relaxam em cascata se o pool esvaziar): apoio mecânico na mesma reunião escalonado por absorção/continuidade (Cabine Áudio/Vídeo/Zoom nível 4 > Segurança nível 3 > Indicador Auditório nível 2 > Microfones/Palco nível 1 — relaxa primeiro nível 1, depois 2, 3 e só em último caso 4, sem nunca piorar faixa nem trocar candidato descansado na RVM por alguém recente); não repetir a MESMA parte em ±${ROTATION_CONFIG.HEAVY_ROLE_RADIUS} sem; Alta Visibilidade cruzada de ancião (não colar Presidente ↔ Dirigente EBC em ±${ROTATION_CONFIG.HIGH_VISIBILITY_ELDER_RADIUS_WEEKS} sem); rotação intra-seção (Tesouros: Discurso↔Joias; Vida Cristã: Parte VC↔Dirigente EBC — aplicada sem nunca piorar a faixa nem trocar um candidato descansado por alguém colado em semana recente); alternância FSM e par recente (regras B e C abaixo).
-- GATES absolutos: elegibilidade estrutural, disponibilidade, uma parte por semana (identificada por ID + nomes conhecidos/aliases, evitando duplicidade mesmo após renomeação cadastral; exceto Oração Final), Memória de Recusa (quem recusou ou foi substituído numa semana não recebe nenhuma parte dessa semana).
+- GATES absolutos: elegibilidade estrutural, privilégios granulares (quando presentes em canonicalProfile.extendedPrivileges: midweek.life_talk, midweek.treasures_talk, midweek.gems, midweek.ministry_discussion, midweek.bible_reading, midweek.student_*, mantendo elderCanDoStudentParts para Anciãos e fallback legado), disponibilidade, uma parte por semana (identificada por ID + nomes conhecidos/aliases, evitando duplicidade mesmo após renomeação cadastral; exceto Oração Final), Memória de Recusa (quem recusou ou foi substituído numa semana não recebe nenhuma parte dessa semana).
 - HISTÓRICO: toda parte com publicador em status vivo (PROPOSTA/DESIGNADA/CONCLUIDA) conta como participação; CANCELADA e REJEITADA NÃO contam, mesmo com nome na linha.
 
 BLOQUEIOS AUTOMÁTICOS:
