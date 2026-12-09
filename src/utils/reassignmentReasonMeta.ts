@@ -16,6 +16,8 @@ export interface ReassignmentReasonMeta {
         border: string;
     };
     reasonText: string;
+    /** Publicador realmente afetado/recusante (nunca mistura com substitutedPublisherName de troca antiga). */
+    affectedPublisherName?: string;
     authorLabel?: string;
     changedAtIso?: string;
     changedAtLabel?: string;
@@ -156,19 +158,10 @@ export function resolveReassignmentMeta(
     }
 ): ReassignmentReasonMeta {
     const rawReason = String(part.reassignmentReason || part.reassignment_reason || '').trim();
-    const category = (!rawReason && part.hadRefusal) ? 'refusal' : classifyReassignmentCategory(rawReason);
-    const styleCfg = CATEGORY_STYLES[category];
-    let reasonText = rawReason || (category === 'refusal' ? 'Recusa registrada pelo publicador' : 'Parte sinalizada para revisão ou reatribuição');
-
-    const inline = extractInlineAuditFromReason(rawReason);
-    let authorLabel: string | undefined = inline.author;
-    let changedAtIso: string | undefined = inline.at;
-    let sourceRaw: string | undefined;
-
     const pubId = part.resolvedPublisherId ? String(part.resolvedPublisherId) : '';
-    const pubNameNorm = norm(options?.publisher?.name || part.resolvedPublisherName || part.rawPublisherName || part.substitutedPublisherName);
+    const pubNameNorm = norm(options?.publisher?.name || part.resolvedPublisherName || part.rawPublisherName);
 
-    const findNotif = <T extends { affected_part_ids?: string[]; part_id?: string | null; publisher_id?: string | null; publisher_name?: string | null; author_label?: string; source?: string; reason?: string | null; created_at?: string }>(
+    const findNotif = <T extends { affected_part_ids?: string[]; part_id?: string | null; publisher_id?: string | null; publisher_name?: string | null; author_label?: string; source?: string; reason?: string | null; response?: string | null; created_at?: string }>(
         list?: readonly T[],
         requirePartLink = false
     ): T | undefined => {
@@ -190,6 +183,23 @@ export function resolveReassignmentMeta(
         return undefined;
     };
 
+    const linkedConfirmation = findNotif(options?.confirmationNotifications, true);
+    const isLinkedRefusal = Boolean(linkedConfirmation && String(linkedConfirmation.response || '').toLowerCase() === 'refused');
+
+    let category = classifyReassignmentCategory(rawReason);
+    if (category === 'generic' && (part.hadRefusal || isLinkedRefusal)) {
+        category = 'refusal';
+    }
+    const styleCfg = CATEGORY_STYLES[category];
+    let reasonText = rawReason
+        || (isLinkedRefusal && linkedConfirmation?.reason ? String(linkedConfirmation.reason).trim() : '')
+        || (category === 'refusal' ? 'Recusa registrada pelo publicador' : 'Parte sinalizada para revisão ou reatribuição');
+
+    const inline = extractInlineAuditFromReason(rawReason);
+    let authorLabel: string | undefined = inline.author;
+    let changedAtIso: string | undefined = inline.at;
+    let sourceRaw: string | undefined;
+
     const markedAtIso = part.reassignmentMarkedAt || part.reassignment_marked_at || undefined;
     const isRealAuthor = (val?: string | null): boolean => {
         const s = String(val || '').trim();
@@ -197,9 +207,9 @@ export function resolveReassignmentMeta(
     };
 
     // 1. Prioriza notificação explicitamente vinculada a esta parte (affected_part_ids / part_id)
-    const linkedConfirmation = findNotif(options?.confirmationNotifications, true);
     if (linkedConfirmation && (category === 'refusal' || category === 'generic')) {
         if (!authorLabel && isRealAuthor(linkedConfirmation.author_label)) authorLabel = linkedConfirmation.author_label;
+        if (!authorLabel && isRealAuthor(linkedConfirmation.publisher_name)) authorLabel = String(linkedConfirmation.publisher_name).trim();
         if (!changedAtIso && linkedConfirmation.created_at) changedAtIso = linkedConfirmation.created_at;
         if (!sourceRaw && linkedConfirmation.source) sourceRaw = linkedConfirmation.source;
         if (!rawReason && linkedConfirmation.reason) reasonText = linkedConfirmation.reason;
@@ -256,17 +266,37 @@ export function resolveReassignmentMeta(
 
     const changedAtLabel = formatAuditTimestampPtBr(changedAtIso);
 
+    // Resolve o publicador realmente afetado/recusante (em recusa, prioriza a notificação de recusa
+    // e NUNCA usa substitutedPublisherName de troca administrativa anterior).
+    const affectedPublisherName = category === 'refusal'
+        ? (
+            (isRealAuthor(linkedConfirmation?.publisher_name) ? String(linkedConfirmation!.publisher_name).trim() : undefined) ||
+            (isRealAuthor(linkedConfirmation?.author_label) ? String(linkedConfirmation!.author_label).trim() : undefined) ||
+            options?.publisher?.name ||
+            part.resolvedPublisherName ||
+            part.rawPublisherName ||
+            authorLabel ||
+            undefined
+        )
+        : (
+            options?.publisher?.name ||
+            part.resolvedPublisherName ||
+            part.rawPublisherName ||
+            undefined
+        );
+
     let auditLine: string | undefined;
+    const auditVerb = category === 'refusal' ? 'Recusado por' : 'Alterado por';
     if (authorLabel && changedAtLabel) {
-        auditLine = `Alterado por ${authorLabel} · ${changedAtLabel}`;
+        auditLine = `${auditVerb} ${authorLabel} · ${changedAtLabel}`;
     } else if (authorLabel) {
-        auditLine = `Alterado por ${authorLabel}`;
+        auditLine = `${auditVerb} ${authorLabel}`;
     } else if (changedAtLabel) {
         auditLine = `Sinalizado em ${changedAtLabel}`;
     }
 
     const weekLabel = part.weekDisplay || (part.weekId ? formatWeekFromDate(part.weekId) : '');
-    const whoAffected = options?.publisher?.name || part.resolvedPublisherName || part.rawPublisherName || part.substitutedPublisherName || 'Não definido';
+    const whoAffected = affectedPublisherName || 'Não definido';
     const whoLine = authorLabel && norm(authorLabel) !== norm(whoAffected)
         ? `${whoAffected} (alterado por ${authorLabel})`
         : (authorLabel || whoAffected);
@@ -298,6 +328,7 @@ export function resolveReassignmentMeta(
             border: styleCfg.border,
         },
         reasonText,
+        affectedPublisherName,
         authorLabel,
         changedAtIso,
         changedAtLabel,

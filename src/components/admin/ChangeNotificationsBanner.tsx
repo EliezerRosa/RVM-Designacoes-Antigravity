@@ -134,7 +134,6 @@ export function ChangeNotificationsBanner<T extends BaseChangeNotification>({
                 return (
                     <div
                         key={n.id}
-                        title={tooltip5W}
                         style={{
                             background: style.bg,
                             borderLeft: `4px solid ${style.border}`,
@@ -235,7 +234,7 @@ function ExpandedModal<T extends BaseChangeNotification>({
                 const style = SEVERITY_STYLES[n.severity] || SEVERITY_STYLES.info;
                 const tooltip5W = buildNotification5WTooltip(n);
                 return (
-                    <div key={n.id} title={tooltip5W} style={{ background: style.bg, borderLeft: `3px solid ${style.border}`, padding: '10px', borderRadius: '6px', marginBottom: '8px' }}>
+                    <div key={n.id} style={{ background: style.bg, borderLeft: `3px solid ${style.border}`, padding: '10px', borderRadius: '6px', marginBottom: '8px' }}>
                         <Tooltip content={tooltip5W} openOnHover>
                             <div style={{ color: '#e2e8f0', fontSize: '13px', marginBottom: '4px', cursor: 'help' }}>{n.summary}</div>
                         </Tooltip>

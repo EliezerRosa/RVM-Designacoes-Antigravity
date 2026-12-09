@@ -99,8 +99,9 @@ export function ProfileChangeTooltipChip({ notifications, publisherName, tone = 
 
     const relevant = useMemo(() => {
         if (!notifications || notifications.length === 0) return [];
-        if (!publisherName) return notifications;
         const target = normalize(publisherName);
+        // Sem publicador atribuído à parte/linha, nunca exibir notificação de outro publicador
+        if (!target) return [];
         return notifications.filter(n => normalize(n.publisher_name) === target);
     }, [notifications, publisherName]);
 

@@ -425,14 +425,12 @@ const PublisherSelectInner = ({ part, publishers, value, displayName, onChange, 
                 ) : (
                     <div>
                         <div
-                            title={selectedCandidate?.refusalDetails5W?.tooltipText || reason}
-                            style={{ color: '#fca5a5', fontWeight: '500', fontSize: '0.95em', cursor: 'help' }}
+                            style={{ color: '#fca5a5', fontWeight: '500', fontSize: '0.95em' }}
                         >
                             ⚠️ {reason}
                         </div>
                         {selectedCandidate?.refusalDetails5W && (
                             <div
-                                title={selectedCandidate.refusalDetails5W.tooltipText}
                                 style={{
                                     marginTop: '8px',
                                     padding: '8px 10px',
@@ -781,19 +779,20 @@ const PublisherSelectInner = ({ part, publishers, value, displayName, onChange, 
                             flexShrink: 0,
                             border: '1px solid rgba(124, 58, 237, 0.35)'
                         }}
-                        title={`Regra textual ativa: ${textualConstraintSummary.labels.join(', ')}`}
                     >
                         REGRA
                     </span>
                 </Tooltip>
             )}
 
-            <ProfileChangeTooltipChip
-                notifications={profileChangeNotifications}
-                publisherName={profileNotificationTargetName}
-                tone="light"
-                onDismiss={onDismissProfileNotification}
-            />
+            {Boolean(profileNotificationTargetName) && (
+                <ProfileChangeTooltipChip
+                    notifications={profileChangeNotifications}
+                    publisherName={profileNotificationTargetName}
+                    tone="light"
+                    onDismiss={onDismissProfileNotification}
+                />
+            )}
 
             {/* Ícone de ajuda com tooltip dinâmico (HTML/JSX) — lazy para só renderizar quando aberto */}
             <Tooltip content={renderTooltipContent}>

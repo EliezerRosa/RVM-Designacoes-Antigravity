@@ -252,7 +252,6 @@ export function WorkbookTable({
                                             return (
                                                 <Tooltip content={reassignMeta.tooltipText} openOnHover>
                                                     <span
-                                                        title={reassignMeta.tooltipText}
                                                         style={{
                                                             background: reassignMeta.chipStyle.background,
                                                             color: reassignMeta.chipStyle.color,

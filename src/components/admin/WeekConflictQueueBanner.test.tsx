@@ -4,6 +4,7 @@ import React from 'react';
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { installDom } from '../../test/componentTestUtils';
 import { WeekConflictQueueBanner } from './WeekConflictQueueBanner';
+import { ProfileChangeTooltipChip } from './ProfileChangeTooltipChip';
 import { buildWorkbookPart } from '../../test/factories';
 import { WorkbookStatus } from '../../types';
 import { supabase } from '../../lib/supabase';
@@ -159,4 +160,89 @@ test('WeekConflictQueueBanner: dispensar chama callback onDismissConflict', asyn
     } finally {
         supabase.rpc = originalRpc;
     }
+});
+
+test('WeekConflictQueueBanner: recusa em parte esvaziada exibe quem recusou (Marcos Santos) e ⚠️ Recusada sem vazar substitutedPublisherName antigo nem duplicar title', () => {
+    installDom();
+    const part = buildWorkbookPart({
+        id: 'part-pres-refusal',
+        weekId: '2026-12-14',
+        weekDisplay: '14-20 de Dezembro',
+        tipoParte: 'Presidente',
+        funcao: 'Titular',
+        resolvedPublisherId: undefined,
+        resolvedPublisherName: '',
+        rawPublisherName: '',
+        substitutedPublisherName: 'Renato Oliveira',
+        hadRefusal: true,
+        needsReassignment: true,
+        reassignmentReason: '',
+        reassignmentMarkedAt: '2026-12-09T11:08:10Z',
+        status: WorkbookStatus.PENDENTE,
+    });
+
+    const { container, getByText, queryByText } = render(
+        <WeekConflictQueueBanner
+            weekId="2026-12-14"
+            conflictParts={[part]}
+            publishers={[]}
+            allParts={[part]}
+            confirmationChangeNotifications={[
+                {
+                    id: 312,
+                    part_id: 'part-pres-refusal',
+                    publisher_id: '12',
+                    publisher_name: 'Marcos Santos',
+                    severity: 'critical',
+                    summary: 'Marcos Santos RECUSOU "Presidente"',
+                    response: 'refused',
+                    reason: '❌ Não poderei',
+                    affected_part_ids: ['part-pres-refusal'],
+                    affected_part_count: 1,
+                    source: 'whatsapp_webhook',
+                    author_label: 'Marcos Santos',
+                    author_email: null,
+                    dismissed_at: null,
+                    dismissed_by: null,
+                    created_at: '2026-12-09T11:08:10Z',
+                },
+            ]}
+        />
+    );
+
+    assert.ok(getByText(/⚠️ Recusada/));
+    assert.ok(getByText(/^Marcos Santos$/));
+    assert.ok(getByText(/Recusado por Marcos Santos/));
+    assert.equal(queryByText(/Renato Oliveira/), null, 'Nunca deve atribuir recusa ao substitutedPublisherName de troca antiga');
+    // Não deve duplicar title nativo na linha que já tem <Tooltip openOnHover>
+    const rowWithTitle = container.querySelector('div[title*="Presidente"]');
+    assert.equal(rowWithTitle, null, 'Linha com Tooltip openOnHover não deve ter atributo title nativo duplicado');
+});
+
+test('ProfileChangeTooltipChip: nunca exibe notificação de outro publicador quando a parte está sem designado (publisherName vazio)', () => {
+    installDom();
+    const { container } = render(
+        <ProfileChangeTooltipChip
+            publisherName=""
+            notifications={[
+                {
+                    id: 99,
+                    history_id: 1,
+                    publisher_id: 'pub-vinicius',
+                    publisher_name: 'Vinicius Pessanha',
+                    severity: 'critical',
+                    summary: 'Vinicius Pessanha marcado como inativo',
+                    changed_fields: ['isServing'],
+                    affected_part_ids: ['other-part'],
+                    affected_part_count: 1,
+                    source: 'sync',
+                    author_label: 'Marcos Rogerio Oliveira',
+                    dismissed_at: null,
+                    dismissed_by: null,
+                    created_at: '2026-12-06T23:06:00Z',
+                },
+            ]}
+        />
+    );
+    assert.equal(container.firstChild, null);
 });

@@ -158,6 +158,8 @@ export function mapDbToWorkbookPart(row: Record<string, unknown>): WorkbookPart 
         isManualOverride: (row.is_manual_override as boolean) ?? false,
         isSubstitution: (row.is_substitution as boolean) ?? false,
         substitutedPublisherName: (row.substituted_publisher_name as string) || undefined,
+        hadRefusal: (row.had_refusal as boolean) ?? false,
+        statusChangedAt: (row.status_changed_at as string) || undefined,
         // Substitui o sentinel legado 'AUTO_CHAIRMAN' em resolved_publisher_id
         isChairmanDerived: (row.is_chairman_derived as boolean) ?? false,
         // Fila de conflitos de disponibilidade (Fase 1 - Detecção Contextual)

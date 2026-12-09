@@ -170,18 +170,17 @@ export const WeekConflictQueueBanner: React.FC<WeekConflictQueueBannerProps> = (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', paddingTop: '4px' }}>
                 {conflictParts.map(part => {
                     const matchedPublisher = part.resolvedPublisherId ? publishersById.get(part.resolvedPublisherId) : undefined;
-                    const pubName = matchedPublisher?.name || part.resolvedPublisherName || part.rawPublisherName || part.substitutedPublisherName || 'Publicador não definido';
                     const meta = resolveReassignmentMeta(part, {
                         publisher: matchedPublisher,
                         profileNotifications: profileChangeNotifications,
                         availabilityNotifications: availabilityChangeNotifications,
                         confirmationNotifications: confirmationChangeNotifications,
                     });
+                    const pubName = meta.affectedPublisherName || matchedPublisher?.name || part.resolvedPublisherName || part.rawPublisherName || 'Publicador não definido';
 
                     return (
                         <div
                             key={part.id}
-                            title={meta.tooltipText}
                             style={{
                                 display: 'flex',
                                 alignItems: 'center',

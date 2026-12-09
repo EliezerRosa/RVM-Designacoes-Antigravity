@@ -88,8 +88,7 @@ export function ManualReplacementModal({
             }}>
                 <div style={{ padding: '20px 24px', borderBottom: '1px solid #334155' }}>
                     <h2
-                        title={tooltip5W}
-                        style={{ margin: 0, color: '#F8FAFC', fontSize: '1.2rem', display: 'flex', alignItems: 'center', gap: '8px', cursor: 'help' }}
+                        style={{ margin: 0, color: '#F8FAFC', fontSize: '1.2rem', display: 'flex', alignItems: 'center', gap: '8px' }}
                     >
                         <span>🔄</span> Confirmação de Substituição
                     </h2>
@@ -98,7 +97,6 @@ export function ManualReplacementModal({
                 <div style={{ padding: '20px 24px', color: '#CBD5E1', fontSize: '0.92rem' }}>
                     <Tooltip content={tooltip5W} openOnHover triggerStyle={{ display: 'block', marginBottom: '14px' }}>
                         <p
-                            title={tooltip5W}
                             style={{ margin: 0, lineHeight: 1.5, cursor: 'help', borderBottom: '1px dotted rgba(148,163,184,0.45)', display: 'inline' }}
                         >
                             Você está substituindo manualmente o publicador de uma parte já preenchida.
@@ -106,7 +104,6 @@ export function ManualReplacementModal({
                     </Tooltip>
 
                     <div
-                        title={tooltip5W}
                         style={{
                             background: '#0F172A',
                             padding: '14px 16px',
