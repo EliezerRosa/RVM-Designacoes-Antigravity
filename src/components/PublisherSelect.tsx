@@ -3,6 +3,7 @@ import { type Publisher, type WorkbookPart, type HistoryRecord } from '../types'
 import { checkEligibility, buildEligibilityContext, isPastWeekDate, getTextualConstraintSummary } from '../services/eligibilityService';
 import { getBlockInfo, checkMultipleAssignments, type AssignmentWarning } from '../services/cooldownService';
 import { getMostRecentFSMRole, wasRecentlyPairedWith, getRotationConfig } from '../services/unifiedRotationService';
+import { getHistoryExcludingWeek } from '../services/historyIndexService';
 import { collectPublisherKnownNames, normalizePublisherLookupKey } from '../contracts/canonicalPublisherContract';
 import { markManualSelection } from '../services/manualSelectionTracker';
 import { EnumModalidade, EnumFuncao } from '../types';
@@ -30,6 +31,10 @@ interface PublisherSelectProps {
     profileChangeNotifications?: PublisherProfileChangeNotification[];
     /** Callback opcional para dispensar uma notificação de mudança de perfil direto no tooltip. */
     onDismissProfileNotification?: (id: number) => Promise<void> | void;
+    /** Memória de recusa da semana carregada pelo componente pai (evita fetch/re-render por linha). */
+    refusalEntries?: RefusalMemoryEntry[];
+    /** Escala de apoio mecânico carregada pelo componente pai (evita fetch/re-render por linha). */
+    avAssignments?: AvAssignment[];
     /** Ignorar janelas de bloqueio duro do motor */
     ignoreEngineRules?: boolean;
 }
@@ -44,12 +49,16 @@ import { loadAvSchedule, findAvAssignmentForPublisher, getMechanicalAbsorptionDe
 import { buildWeekHorizon, formatCompactHorizonBlocks } from '../services/weekHorizonService';
 import { WeekHorizonStrip } from './WeekHorizonStrip';
 
+const EMPTY_REFUSAL_ENTRIES: RefusalMemoryEntry[] = [];
+const EMPTY_AV_ASSIGNMENTS: AvAssignment[] = [];
+const EMPTY_WEEK_PARTS: WorkbookPart[] = [];
+
 const getModalidade = (part: WorkbookPart): string => {
     if (part.modalidade) return part.modalidade;
     return getModalidadeFromTipo(part.tipoParte, part.section);
 };
 
-const PublisherSelectInner = ({ part, publishers, value, displayName, onChange, disabled, style, weekParts, allParts, history, profileChangeNotifications = [], onDismissProfileNotification, ignoreEngineRules = false }: PublisherSelectProps) => {
+const PublisherSelectInner = ({ part, publishers, value, displayName, onChange, disabled, style, weekParts, allParts, history, profileChangeNotifications = [], onDismissProfileNotification, refusalEntries: refusalEntriesProp, avAssignments: avAssignmentsProp, ignoreEngineRules = false }: PublisherSelectProps) => {
     const onChangeRef = useRef(onChange);
     onChangeRef.current = onChange;
 
@@ -60,24 +69,33 @@ const PublisherSelectInner = ({ part, publishers, value, displayName, onChange, 
         [history, allParts, weekParts]);
 
     // Memória de Recusa da semana (M-12): recusas reais e trocas com bloqueio explícito (5 W's completos).
-    const [refusalEntriesThisWeek, setRefusalEntriesThisWeek] = useState<RefusalMemoryEntry[]>([]);
+    // Quando fornecida pelo componente pai (WorkbookTable), evita 14 fetches + 2º pass de render por troca de semana.
+    const [localRefusalEntries, setLocalRefusalEntries] = useState<RefusalMemoryEntry[]>(EMPTY_REFUSAL_ENTRIES);
     useEffect(() => {
+        if (refusalEntriesProp !== undefined) return;
         let active = true;
         loadRefusalEntriesForWeek(part.weekId)
-            .then(entries => { if (active) setRefusalEntriesThisWeek(entries); })
-            .catch(() => { if (active) setRefusalEntriesThisWeek([]); });
+            .then(entries => {
+                if (active) setLocalRefusalEntries(entries.length > 0 ? entries : EMPTY_REFUSAL_ENTRIES);
+            })
+            .catch(() => { if (active) setLocalRefusalEntries(EMPTY_REFUSAL_ENTRIES); });
         return () => { active = false; };
-    }, [part.weekId]);
+    }, [part.weekId, refusalEntriesProp]);
+    const refusalEntriesThisWeek = refusalEntriesProp ?? localRefusalEntries;
 
     // Escala canônica de apoio mecânico (Áudio/Vídeo, Indicadores e Microfones)
-    const [avAssignments, setAvAssignments] = useState<AvAssignment[]>([]);
+    const [localAvAssignments, setLocalAvAssignments] = useState<AvAssignment[]>(EMPTY_AV_ASSIGNMENTS);
     useEffect(() => {
+        if (avAssignmentsProp !== undefined) return;
         let active = true;
         loadAvSchedule()
-            .then(items => { if (active) setAvAssignments(items); })
-            .catch(() => { if (active) setAvAssignments([]); });
+            .then(items => {
+                if (active) setLocalAvAssignments(items.length > 0 ? items : EMPTY_AV_ASSIGNMENTS);
+            })
+            .catch(() => { if (active) setLocalAvAssignments(EMPTY_AV_ASSIGNMENTS); });
         return () => { active = false; };
-    }, []);
+    }, [avAssignmentsProp]);
+    const avAssignments = avAssignmentsProp ?? localAvAssignments;
 
     // CORRECTION O: Use target date for cooldown reference instead of today
     const referenceDate = useMemo(() => {
@@ -87,7 +105,7 @@ const PublisherSelectInner = ({ part, publishers, value, displayName, onChange, 
         return new Date(part.date + 'T12:00:00');
     }, [part.date]);
 
-    const weekPartsSnapshot = weekParts || [];
+    const weekPartsSnapshot = weekParts || EMPTY_WEEK_PARTS;
 
     // Memoizar a lista sorted para evitar recálculo excessivo
     const sortedOptions = useMemo(() => {
@@ -243,7 +261,7 @@ const PublisherSelectInner = ({ part, publishers, value, displayName, onChange, 
     const selectedCooldownInfo = useMemo(() => {
         if (selectedCandidate) return selectedCandidate.cooldownInfo;
         if (!foundPublisher) return null;
-        const historyForCooldown = historyRecords.filter(h => h.weekId !== part.weekId);
+        const historyForCooldown = getHistoryExcludingWeek(historyRecords, part.weekId);
         return getBlockInfo(foundPublisher.name, historyForCooldown, referenceDate, foundPublisher.id);
     }, [selectedCandidate, foundPublisher, part.weekId, historyRecords, referenceDate]);
 
@@ -264,7 +282,7 @@ const PublisherSelectInner = ({ part, publishers, value, displayName, onChange, 
         if (selectedCandidate?.sectionBlocked && (selectedCandidate.unperformedSectionParts || []).length > 0) {
             warnings.push({ kind: 'section', message: `Ainda deve ${selectedCandidate.unperformedSectionParts!.join(' e ')} nesta seção antes de repetir — Motor prefere rodar; manual: permitido.` });
         }
-        const historyExcludingWeek = historyRecords.filter(h => h.weekId !== part.weekId);
+        const historyExcludingWeek = getHistoryExcludingWeek(historyRecords, part.weekId);
         const t = part.tipoParte.toLowerCase();
         const m = (part.modalidade || '').toLowerCase();
         const partIsFSM = t.includes('ministerio') || t.includes('demonstra') || t.includes('estudante')
@@ -852,6 +870,8 @@ export const PublisherSelect = React.memo(PublisherSelectInner, (prev, next) => 
     prev.allParts === next.allParts &&
     prev.history === next.history &&
     prev.profileChangeNotifications === next.profileChangeNotifications &&
+    prev.refusalEntries === next.refusalEntries &&
+    prev.avAssignments === next.avAssignments &&
     prev.ignoreEngineRules === next.ignoreEngineRules &&
     prev.style?.border === next.style?.border
 ));

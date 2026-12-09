@@ -242,16 +242,45 @@ export function formatOperationalDisplayName(
     return joined || normalizeNamePart(fallbackName) || '';
 }
 
+const NORM_LOOKUP_CACHE = new Map<string, string>();
+const MAX_NORM_LOOKUP_CACHE = 8192;
+
+interface KnownNamesCacheEntry {
+    name: string | null | undefined;
+    aliasesRef: ReadonlyArray<string> | null | undefined;
+    aliasesLen: number;
+    profileRef: unknown;
+    firstName: string | null | undefined;
+    middleName: string | null | undefined;
+    lastName: string | null | undefined;
+    nameSuffix: string | null | undefined;
+    preferredName: string | null | undefined;
+    keys: Set<string>;
+}
+
+const KNOWN_NAMES_CACHE = new WeakMap<object, KnownNamesCacheEntry>();
+
 /**
  * Normaliza um nome para comparação canônica (sem acentos, minúsculo e espaços colapsados).
  */
 export function normalizePublisherLookupKey(raw: string | null | undefined): string {
-    return String(raw ?? '')
+    const str = String(raw ?? '');
+    if (!str) return '';
+    const cached = NORM_LOOKUP_CACHE.get(str);
+    if (cached !== undefined) return cached;
+
+    const normalized = str
         .normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '')
         .toLowerCase()
         .replace(/\s+/g, ' ')
         .trim();
+
+    if (NORM_LOOKUP_CACHE.size >= MAX_NORM_LOOKUP_CACHE) {
+        NORM_LOOKUP_CACHE.clear();
+    }
+    NORM_LOOKUP_CACHE.set(str, normalized);
+    return normalized;
 }
 
 /**
@@ -267,6 +296,24 @@ export function collectPublisherKnownNames(subject: {
         'firstName' | 'middleName' | 'lastName' | 'nameSuffix' | 'preferredName'
     > | null;
 }): Set<string> {
+    const profile = subject.canonicalProfile;
+    const aliasesLen = Array.isArray(subject.aliases) ? subject.aliases.length : -1;
+    const cached = KNOWN_NAMES_CACHE.get(subject);
+    if (
+        cached &&
+        cached.name === subject.name &&
+        cached.aliasesRef === subject.aliases &&
+        cached.aliasesLen === aliasesLen &&
+        cached.profileRef === profile &&
+        cached.firstName === profile?.firstName &&
+        cached.middleName === profile?.middleName &&
+        cached.lastName === profile?.lastName &&
+        cached.nameSuffix === profile?.nameSuffix &&
+        cached.preferredName === profile?.preferredName
+    ) {
+        return cached.keys;
+    }
+
     const keys = new Set<string>();
     const add = (value: string | null | undefined) => {
         const key = normalizePublisherLookupKey(value);
@@ -280,7 +327,6 @@ export function collectPublisherKnownNames(subject: {
         }
     }
 
-    const profile = subject.canonicalProfile;
     if (profile) {
         add(profile.preferredName);
         if (profile.firstName || profile.lastName) {
@@ -288,6 +334,19 @@ export function collectPublisherKnownNames(subject: {
             add(formatFullCivilName(profile));
         }
     }
+
+    KNOWN_NAMES_CACHE.set(subject, {
+        name: subject.name,
+        aliasesRef: subject.aliases,
+        aliasesLen,
+        profileRef: profile,
+        firstName: profile?.firstName,
+        middleName: profile?.middleName,
+        lastName: profile?.lastName,
+        nameSuffix: profile?.nameSuffix,
+        preferredName: profile?.preferredName,
+        keys,
+    });
 
     return keys;
 }

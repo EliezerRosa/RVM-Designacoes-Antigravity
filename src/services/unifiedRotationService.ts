@@ -13,6 +13,7 @@ import { toLocalISODate } from '../utils/dateUtils';
 import { isCleanablePart, isAutoAssignedToChairman, getModalidadeFromTipo } from '../constants/mappings';
 import { isManuallyAssignable } from '../constants/s140Template';
 import { collectPublisherKnownNames, normalizePublisherLookupKey } from '../contracts/canonicalPublisherContract';
+import { getGlobalHistoryStats, getIndexedHistoryForPublisher, getTitularsForWeek } from './historyIndexService';
 
 // ===== CONFIGURAÇÃO DE PESOS (DINÂMICA) =====
 // Fonte canônica do shape: `EngineConfig` em `types.ts`.
@@ -164,8 +165,9 @@ export function calculateSectionDebt(
 
     // 1. Histórico do candidato na mesma seção, estritamente anterior a referenceDate
     const knownNames = collectPublisherKnownNames(publisher);
-    const candidateSectionHistory = history
-        .filter(h => matchesHistoryPublisher(h, publisher.id, publisher.name, knownNames) && (h.date || '') < refDateStr && isStatPart(h.tipoParte || h.funcao))
+    const candidateSectionHistory = getIndexedHistoryForPublisher(history, publisher.id, publisher.name, knownNames)
+        .filter(e => e.dateStr < refDateStr && isStatPart(e.record.tipoParte || e.record.funcao))
+        .map(e => e.record)
         .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
 
     // 2. Encontrar a última ocorrência da parte-alvo nesta seção
@@ -237,14 +239,28 @@ export function matchesHistoryPublisher(
  * que causam divergência entre o workbook atual ("Dirigente EBC", "Parte Vida Cristã", "Discurso Tesouros")
  * e registros/enums canônicos ("Dirigente do EBC", "Parte na Vida Cristã", "Discurso na Tesouros" etc.).
  */
+const NORM_PART_TYPE_CACHE = new Map<string, string>();
+const MAX_NORM_PART_TYPE_CACHE = 2048;
+
 export function normPartType(s: string): string {
-    return String(s || '')
+    const raw = String(s || '');
+    if (!raw) return '';
+    const cached = NORM_PART_TYPE_CACHE.get(raw);
+    if (cached !== undefined) return cached;
+
+    const normalized = raw
         .toLowerCase()
         .normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '')
         .replace(/\b(do|da|de|na|no|dos|das)\b/g, '')
         .replace(/\s+/g, ' ')
         .trim();
+
+    if (NORM_PART_TYPE_CACHE.size >= MAX_NORM_PART_TYPE_CACHE) {
+        NORM_PART_TYPE_CACHE.clear();
+    }
+    NORM_PART_TYPE_CACHE.set(raw, normalized);
+    return normalized;
 }
 
 // ===== HELPERS — janelas FSM (alternância e par) =====
@@ -291,14 +307,15 @@ export function countStudentTalksInYear(
     const targetYear = referenceDate.getFullYear();
     const refMs = referenceDate.getTime();
     const knownNames = collectPublisherKnownNames(publisher);
-    return history.filter(h => {
-        if (!h.date) return false;
-        if (!matchesHistoryPublisher(h, publisher.id, publisher.name, knownNames)) return false;
-        const d = new Date(h.date.includes('T') ? h.date : h.date + 'T12:00:00');
-        if (d.getFullYear() !== targetYear) return false;
-        if (d.getTime() >= refMs) return false;
-        return isStudentTalkHistoryRecord(h);
-    }).length;
+    const entries = getIndexedHistoryForPublisher(history, publisher.id, publisher.name, knownNames);
+    let count = 0;
+    for (const entry of entries) {
+        if (!entry.dateStr) continue;
+        if (entry.noonYear !== targetYear) continue;
+        if (entry.noonMs >= refMs) continue;
+        if (isStudentTalkHistoryRecord(entry.record)) count++;
+    }
+    return count;
 }
 
 /**
@@ -318,15 +335,23 @@ export function getMostRecentFSMRole(
     if ((!publisherName && !publisherId) || windowWeeks <= 0) return null;
     const cutoff = new Date(referenceDate);
     cutoff.setDate(cutoff.getDate() - windowWeeks * 7);
+    const refMs = referenceDate.getTime();
+    const cutoffMs = cutoff.getTime();
 
+    const entries = getIndexedHistoryForPublisher(history, publisherId, publisherName, knownNames);
     let best: HistoryRecord | null = null;
-    for (const h of history) {
-        if (!matchesHistoryPublisher(h, publisherId, publisherName, knownNames)) continue;
+    let bestMs = -Infinity;
+    for (const entry of entries) {
+        const h = entry.record;
         if (!isFSMHistoryRecord(h)) continue;
-        const hDate = new Date(h.date + 'T12:00:00');
-        if (hDate >= referenceDate) continue;     // só passado
-        if (hDate < cutoff) continue;             // dentro da janela
-        if (!best || new Date(best.date + 'T12:00:00') < hDate) best = h;
+        const hMs = entry.noonMs;
+        if (Number.isNaN(hMs)) continue;
+        if (hMs >= refMs) continue;     // só passado
+        if (hMs < cutoffMs) continue;   // dentro da janela
+        if (!best || bestMs < hMs) {
+            best = h;
+            bestMs = hMs;
+        }
     }
     return best ? (best.funcao as 'Titular' | 'Ajudante') : null;
 }
@@ -350,35 +375,32 @@ export function wasRecentlyPairedWith(
     if ((!candidateName && !candidateId) || (!titularName && !titularId) || windowWeeks <= 0) return false;
     const cutoff = new Date(referenceDate);
     cutoff.setDate(cutoff.getDate() - windowWeeks * 7);
+    const refMs = referenceDate.getTime();
+    const cutoffMs = cutoff.getTime();
 
-    // 1) Coletar registros do candidato como Ajudante na janela
-    const candidateAjudantes = history.filter(h => {
-        if (h.funcao !== 'Ajudante') return false;
-        if (!matchesHistoryPublisher(h, candidateId, candidateName, candidateKnownNames)) return false;
-        const d = new Date(h.date + 'T12:00:00');
-        return d < referenceDate && d >= cutoff;
-    });
+    // 1) Coletar registros do candidato como Ajudante na janela (O(1) via índice)
+    const candidateEntries = getIndexedHistoryForPublisher(history, candidateId, candidateName, candidateKnownNames);
+    const candidateAjudantes: HistoryRecord[] = [];
+    for (const entry of candidateEntries) {
+        if (entry.record.funcao !== 'Ajudante') continue;
+        if (entry.noonMs < refMs && entry.noonMs >= cutoffMs) {
+            candidateAjudantes.push(entry.record);
+        }
+    }
     if (candidateAjudantes.length === 0) return false;
 
-    // 2) Para cada um, procurar o titular correspondente na mesma semana:
+    // 2) Para cada um, procurar o titular correspondente na mesma semana (O(1) via byWeekTitulars):
     //    (a) mesmo seq, (b) seq imediatamente anterior (padrão real do workbook: Titular seq N, Ajudante seq N+1),
     //    ou (c) mesmo número inicial da parte (ex.: "4. Iniciando conversas").
     for (const aj of candidateAjudantes) {
+        const weekTitulars = getTitularsForWeek(history, aj.weekId);
+        if (weekTitulars.length === 0) continue;
         const ajPartNum = (aj.tituloParte || aj.tipoParte || '').match(/^(\d+)/)?.[1];
-        const tit = history.find(h2 =>
-            h2.weekId === aj.weekId &&
-            h2.funcao === 'Titular' &&
-            h2.seq === aj.seq
-        ) || history.find(h2 =>
-            h2.weekId === aj.weekId &&
-            h2.funcao === 'Titular' &&
-            aj.seq !== undefined &&
-            h2.seq === aj.seq - 1
-        ) || (ajPartNum ? history.find(h2 =>
-            h2.weekId === aj.weekId &&
-            h2.funcao === 'Titular' &&
-            (h2.tituloParte || h2.tipoParte || '').match(/^(\d+)/)?.[1] === ajPartNum
-        ) : undefined);
+        const tit = weekTitulars.find(h2 => h2.seq === aj.seq)
+            || (aj.seq !== undefined ? weekTitulars.find(h2 => h2.seq === aj.seq - 1) : undefined)
+            || (ajPartNum ? weekTitulars.find(h2 =>
+                (h2.tituloParte || h2.tipoParte || '').match(/^(\d+)/)?.[1] === ajPartNum
+            ) : undefined);
 
         if (tit && matchesHistoryPublisher(tit, titularId, titularName, titularKnownNames)) {
             return true;
@@ -432,16 +454,12 @@ export function calculateScore(
     // Oração Final é isenta de carga/frescor ao avaliar OUTRAS partes (decisão Eliezer),
     // mas conta ao avaliar a própria Oração Final — senão a rotação dela perde o frescor.
     const knownNames = collectPublisherKnownNames(publisher);
-    const isMine = (h: HistoryRecord) => {
-        if (!matchesHistoryPublisher(h, publisher.id, publisher.name, knownNames)) return false;
-        if (isOracaoFinalPart(h.tipoParte || '')) return isOracaoFinalPart(partType);
+    const myEntries = getIndexedHistoryForPublisher(history, publisher.id, publisher.name, knownNames);
+    const targetIsOracaoFinal = isOracaoFinalPart(partType);
+    const isCountedForStats = (h: HistoryRecord) => {
+        if (isOracaoFinalPart(h.tipoParte || '')) return targetIsOracaoFinal;
         return isStatPart(h.tipoParte || h.funcao);
     };
-
-    // PASSADO ESTRITO (Time Bonus): h.date < refDate
-    const pastHistory = history
-        .filter(h => isMine(h) && (h.date || '') < refDateStrForFilter)
-        .sort((a, b) => b.date.localeCompare(a.date));
 
     // JANELA SIMÉTRICA ±12 semanas (Frequency Penalty): exclui só a própria data
     const windowStart = new Date(referenceDate);
@@ -451,12 +469,20 @@ export function calculateScore(
     const windowStartStr = windowStart.toISOString().split('T')[0];
     const windowEndStr = windowEnd.toISOString().split('T')[0];
 
-    const windowHistory = history.filter(h => {
-        if (!isMine(h)) return false;
-        const d = h.date || '';
-        if (!d || d === refDateStrForFilter) return false;
-        return d >= windowStartStr && d <= windowEndStr;
-    });
+    const pastHistory: HistoryRecord[] = [];
+    const windowHistory: HistoryRecord[] = [];
+    for (const entry of myEntries) {
+        const h = entry.record;
+        if (!isCountedForStats(h)) continue;
+        const d = entry.dateStr;
+        if (d < refDateStrForFilter) {
+            pastHistory.push(h);
+        }
+        if (d && d !== refDateStrForFilter && d >= windowStartStr && d <= windowEndStr) {
+            windowHistory.push(h);
+        }
+    }
+    pastHistory.sort((a, b) => b.date.localeCompare(a.date));
 
     // Histórico Específico: Apenas desta modalidade/tipo, SÓ PASSADO (Time Bonus)
     // Normalização via normPartType(): elimina divergências entre nomes do workbook atual
@@ -465,6 +491,7 @@ export function calculateScore(
     // "Parte na Vida Cristã") — os artigos/preposições "do", "da", "na", etc. são removidos
     // antes de comparar, garantindo match correto e Time Bonus preciso.
     const pTypeNorm = normPartType(pType);
+    const isMinistryPart = pType.includes('ministerio') || pType.includes('demonstra') || pType.includes('estudante');
     // Predicado "mesma parte" — fonte única usada tanto pelo Time Bonus (specificHistory)
     // quanto pelo gate duro de NÃO-REPETIÇÃO na janela de proximidade (samePartConflict).
     const isSamePartType = (h: HistoryRecord): boolean => {
@@ -478,7 +505,6 @@ export function calculateScore(
         // Para partes de ministério/demonstração (FSM), inclui histórico de ajudante
         // no cálculo de weeksSinceLast — quem foi ajudante recentemente não deve
         // aparecer como "nunca participou" nessa categoria de parte.
-        const isMinistryPart = pType.includes('ministerio') || pType.includes('demonstra') || pType.includes('estudante');
         if (isMinistryPart && hFuncao === 'ajudante') return true;
 
         // FSM: o tipo canônico ('Parte de Estudante') nunca casa com os nomes reais
@@ -546,14 +572,14 @@ export function calculateScore(
         let proximityCost = 0;
         let samePartClosestWeeks = Infinity;
         let highVisClosestWeeks = Infinity;
-        for (const h of history) {
-            if (!matchesHistoryPublisher(h, publisher.id, publisher.name, knownNames)) continue;
-            const d = h.date || '';
+        for (const entry of myEntries) {
+            const h = entry.record;
+            const d = entry.dateStr;
             if (!d || d === refDateStrForFilter) continue;
             const inHeavyWindow = d >= hwStartStr && d <= hwEndStr;
             const inHvWindow = targetIsHighVis && d >= hvStartStr && d <= hvEndStr;
             if (!inHeavyWindow && !inHvWindow) continue;
-            const weeksAway = Math.abs(new Date(d + 'T12:00:00').getTime() - refMs) / (7 * 24 * 60 * 60 * 1000);
+            const weeksAway = Math.abs(entry.noonMs - refMs) / (7 * 24 * 60 * 60 * 1000);
             const samePart = isSamePartType(h);
             // Gate cruzado de Alta Visibilidade (Presidente ↔ Dirigente EBC) em ±hvRadius (simétrico).
             // Só dispara para o OUTRO papel de alta visibilidade (!samePart) para não duplicar samePartConflict.
@@ -648,42 +674,21 @@ export function getRankedCandidates(
     partType: string,
     history: HistoryRecord[],
     currentPresident?: string,
-    referenceDate?: Date
+    referenceDate?: Date,
+    precomputedScores?: ReadonlyMap<string, RotationScore>
 ): RankedCandidate[] {
-    const refStr = toLocalISODate(referenceDate ?? new Date());
+    const refDate = referenceDate ?? new Date();
+    const refStr = toLocalISODate(refDate);
 
-    // Pré-computa última data e contagem de QUALQUER participação histórica com identidade ID-first:
-    // registros com `resolvedPublisherId` são indexados exclusivamente por ID (imune a renomeações/aliases/espaços);
-    // registros legados sem ID são indexados por nome normalizado como fallback seguro.
-    const lastAnyDateById = new Map<string, string>();
-    const totalCountById = new Map<string, number>();
-    const lastAnyDateByNormName = new Map<string, string>();
-    const totalCountByNormName = new Map<string, number>();
+    // Pré-computação memoizada (O(1) em chamadas subsequentes para a mesma semana/histórico)
     const lookbackMs = CURRENT_SCORING_CONFIG.MAX_LOOKBACK_WEEKS * 7 * 24 * 60 * 60 * 1000;
-    const refDateMs = (referenceDate ?? new Date()).getTime();
-    const lookbackCutoffMs = refDateMs - lookbackMs;
-    for (const h of history) {
-        if (h.date >= refStr) continue; // só passado
-        const hMs = new Date(h.date).getTime();
-        const inLookback = !Number.isNaN(hMs) && hMs >= lookbackCutoffMs;
-
-        if (h.resolvedPublisherId) {
-            const idKey = String(h.resolvedPublisherId);
-            const prev = lastAnyDateById.get(idKey);
-            if (!prev || h.date > prev) lastAnyDateById.set(idKey, h.date);
-            if (inLookback) {
-                totalCountById.set(idKey, (totalCountById.get(idKey) ?? 0) + 1);
-            }
-        } else {
-            const nmKey = normalizePublisherLookupKey(h.resolvedPublisherName || h.rawPublisherName || '');
-            if (!nmKey) continue;
-            const prev = lastAnyDateByNormName.get(nmKey);
-            if (!prev || h.date > prev) lastAnyDateByNormName.set(nmKey, h.date);
-            if (inLookback) {
-                totalCountByNormName.set(nmKey, (totalCountByNormName.get(nmKey) ?? 0) + 1);
-            }
-        }
-    }
+    const lookbackCutoffMs = refDate.getTime() - lookbackMs;
+    const {
+        lastAnyDateById,
+        totalCountById,
+        lastAnyDateByNormName,
+        totalCountByNormName,
+    } = getGlobalHistoryStats(history, refStr, lookbackCutoffMs);
 
     const lastAnyDateForCandidate = new Map<string, string>();
     const totalCountForCandidate = new Map<string, number>();
@@ -705,7 +710,8 @@ export function getRankedCandidates(
     }
 
     const ranked = candidates.map(pub => {
-        const scoreData = calculateScore(pub, partType, history, referenceDate, currentPresident);
+        const scoreData = precomputedScores?.get(pub.id)
+            ?? calculateScore(pub, partType, history, referenceDate, currentPresident);
         return { publisher: pub, scoreData };
     });
 
@@ -774,8 +780,9 @@ export function generateNaturalLanguageExplanation(
     const refDateStr = referenceDate.toISOString().split('T')[0];
 
     const knownNames = collectPublisherKnownNames(publisher);
-    const allHistory = history
-        .filter(h => matchesHistoryPublisher(h, publisher.id, publisher.name, knownNames) && h.date < refDateStr && isStatPart(h.tipoParte || h.funcao))
+    const allHistory = getIndexedHistoryForPublisher(history, publisher.id, publisher.name, knownNames)
+        .filter(e => e.dateStr < refDateStr && isStatPart(e.record.tipoParte || e.record.funcao))
+        .map(e => e.record)
         .sort((a, b) => b.date.localeCompare(a.date));
 
     const recentDates = allHistory.slice(0, 3).map(h => {

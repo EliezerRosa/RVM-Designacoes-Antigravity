@@ -68,6 +68,12 @@ export const TIPO_TO_MODALIDADE: Record<string, string> = {
     'Parte Vida Crista': EnumModalidade.DISCURSO_ENSINO,
 };
 
+const TIPO_TO_MODALIDADE_LOWER = new Map<string, string>(
+    Object.entries(TIPO_TO_MODALIDADE).map(([k, v]) => [k.toLowerCase(), v])
+);
+const MODALIDADE_LOOKUP_CACHE = new Map<string, string>();
+const MAX_MODALIDADE_CACHE = 2048;
+
 /**
  * Obtém a modalidade para um tipo de parte.
  * v8.3: Busca case-insensitive e flexível para lidar com variações da apostila.
@@ -76,22 +82,33 @@ export const TIPO_TO_MODALIDADE: Record<string, string> = {
 export function getModalidadeFromTipo(tipoParte: string, section?: string): string {
     if (!tipoParte) return EnumModalidade.DEMONSTRACAO;
 
+    const cacheKey = `${tipoParte}|${section || ''}`;
+    const cached = MODALIDADE_LOOKUP_CACHE.get(cacheKey);
+    if (cached !== undefined) return cached;
+
+    const remember = (result: string): string => {
+        if (MODALIDADE_LOOKUP_CACHE.size >= MAX_MODALIDADE_CACHE) {
+            MODALIDADE_LOOKUP_CACHE.clear();
+        }
+        MODALIDADE_LOOKUP_CACHE.set(cacheKey, result);
+        return result;
+    };
+
     const normalized = tipoParte.toLowerCase().trim();
 
-    // 1. Match exato (normalizado)
-    for (const [key, value] of Object.entries(TIPO_TO_MODALIDADE)) {
-        if (key.toLowerCase() === normalized) return value;
-    }
+    // 1. Match exato (normalizado) em O(1)
+    const exact = TIPO_TO_MODALIDADE_LOWER.get(normalized);
+    if (exact) return remember(exact);
 
     // 2. Partes NÃO designáveis (devem retornar modalidade que bloqueia)
     if (normalized.includes('cântico') || normalized.includes('cantico')) {
-        return EnumModalidade.CANTICO;
+        return remember(EnumModalidade.CANTICO);
     }
     if (normalized.includes('elogio') || normalized.includes('conselho')) {
-        return EnumModalidade.ACONSELHAMENTO;
+        return remember(EnumModalidade.ACONSELHAMENTO);
     }
     if (normalized.includes('comentário') || normalized.includes('comentarios') || normalized.includes('comentários')) {
-        return EnumModalidade.PRESIDENCIA;
+        return remember(EnumModalidade.PRESIDENCIA);
     }
 
     // 3. Procura por palavras-chave em partes de estudante (Demonstrações)
@@ -100,20 +117,20 @@ export function getModalidadeFromTipo(tipoParte: string, section?: string): stri
         normalized.includes('discípulos') ||
         normalized.includes('crenças') ||
         normalized.includes('demonstração')) {
-        return EnumModalidade.DEMONSTRACAO;
+        return remember(EnumModalidade.DEMONSTRACAO);
     }
 
     // 4. Outros casos conhecidos
-    if (normalized.includes('leitura')) return EnumModalidade.LEITURA_ESTUDANTE;
-    if (normalized.includes('discurso de estudante')) return EnumModalidade.DISCURSO_ESTUDANTE;
-    if (normalized.includes('oração') || normalized.includes('oracao')) return EnumModalidade.ORACAO;
-    if (normalized.includes('presidente')) return EnumModalidade.PRESIDENCIA;
-    if (normalized.includes('necessidades locais')) return EnumModalidade.NECESSIDADES_LOCAIS;
-    if (normalized.includes('o que você diria') || normalized.includes('o que voce diria')) return EnumModalidade.DISCURSO_ENSINO;
+    if (normalized.includes('leitura')) return remember(EnumModalidade.LEITURA_ESTUDANTE);
+    if (normalized.includes('discurso de estudante')) return remember(EnumModalidade.DISCURSO_ESTUDANTE);
+    if (normalized.includes('oração') || normalized.includes('oracao')) return remember(EnumModalidade.ORACAO);
+    if (normalized.includes('presidente')) return remember(EnumModalidade.PRESIDENCIA);
+    if (normalized.includes('necessidades locais')) return remember(EnumModalidade.NECESSIDADES_LOCAIS);
+    if (normalized.includes('o que você diria') || normalized.includes('o que voce diria')) return remember(EnumModalidade.DISCURSO_ENSINO);
 
     // FIX: Stronger check for Teaching Talks / Life and Ministry parts
     if (normalized.includes('vida cristã') || normalized.includes('vida crista') || normalized.includes('discurso de ensino')) {
-        return EnumModalidade.DISCURSO_ENSINO;
+        return remember(EnumModalidade.DISCURSO_ENSINO);
     }
 
     // 5. Fallback baseado na SEÇÃO da parte
@@ -123,12 +140,12 @@ export function getModalidadeFromTipo(tipoParte: string, section?: string): stri
         const sec = section.toLowerCase();
         if (sec.includes('vida cristã') || sec.includes('vida crista') || sec.includes('tesouros')) {
             console.warn(`[Mappings] tipoParte desconhecido: "${tipoParte}" — seção "${section}" → DISCURSO_ENSINO`);
-            return EnumModalidade.DISCURSO_ENSINO;
+            return remember(EnumModalidade.DISCURSO_ENSINO);
         }
     }
 
     console.warn(`[Mappings] tipoParte desconhecido: "${tipoParte}" seção: "${section || 'N/A'}" — fallback para DEMONSTRACAO`);
-    return EnumModalidade.DEMONSTRACAO; // Fallback para estudantes (seção Ministério ou desconhecida)
+    return remember(EnumModalidade.DEMONSTRACAO); // Fallback para estudantes (seção Ministério ou desconhecida)
 }
 
 /**

@@ -3,7 +3,7 @@
  * Extraído de WorkbookManager.tsx (Fase 5C da Auditoria)
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import type { WorkbookPart, Publisher, HistoryRecord } from '../types';
 import { PublisherSelect } from './PublisherSelect';
 import { SemanticDraggableGenerator } from './ui/SemanticDraggableGenerator';
@@ -13,7 +13,19 @@ import type { PublisherProfileChangeNotification } from '../hooks/usePublisherPr
 import type { AvailabilityChangeNotification } from '../hooks/useAvailabilityNotifications';
 import type { ConfirmationChangeNotification } from '../hooks/useConfirmationNotifications';
 import { resolveReassignmentMeta } from '../utils/reassignmentReasonMeta';
+import { loadRefusalEntriesForWeek, type RefusalMemoryEntry } from '../services/refusalMemoryService';
+import { loadAvSchedule, type AvAssignment } from '../services/avScheduleService';
 void React;
+
+const EMPTY_REFUSAL_ENTRIES: RefusalMemoryEntry[] = [];
+const EMPTY_AV_ASSIGNMENTS: AvAssignment[] = [];
+
+function refusalEntriesSignature(entries: RefusalMemoryEntry[]): string {
+    if (entries.length === 0) return '';
+    return entries
+        .map(e => `${e.kind}|${e.partId || ''}|${e.publisherName}|${e.reason || ''}|${e.createdAt || ''}`)
+        .join(';;');
+}
 
 /** Cores por seção da reunião */
 const SECTION_COLORS: Record<string, string> = {
@@ -101,6 +113,56 @@ export function WorkbookTable({
             partsToRender: weekId ? filteredParts.filter(p => p.weekId === weekId) : [],
         };
     }, [filteredParts, currentPage]);
+
+    // Hoisting: carrega escala de apoio mecânico UMA vez no mount e memória de recusa UMA vez por semana,
+    // compartilhando referências estáveis entre todas as linhas de PublisherSelect (evita 14 fetches + 2º/3º pass de render).
+    const [avAssignments, setAvAssignments] = useState<AvAssignment[]>(EMPTY_AV_ASSIGNMENTS);
+    useEffect(() => {
+        let active = true;
+        loadAvSchedule()
+            .then(items => {
+                if (!active) return;
+                setAvAssignments(prev => {
+                    if (items.length === 0) return prev.length === 0 ? prev : EMPTY_AV_ASSIGNMENTS;
+                    return items;
+                });
+            })
+            .catch(() => {
+                if (active) setAvAssignments(prev => (prev.length === 0 ? prev : EMPTY_AV_ASSIGNMENTS));
+            });
+        return () => { active = false; };
+    }, []);
+
+    const [refusalEntriesByWeek, setRefusalEntriesByWeek] = useState<Record<string, RefusalMemoryEntry[]>>({});
+    useEffect(() => {
+        if (!targetWeekId) return;
+        let active = true;
+        loadRefusalEntriesForWeek(targetWeekId)
+            .then(entries => {
+                if (!active) return;
+                const normalized = entries.length > 0 ? entries : EMPTY_REFUSAL_ENTRIES;
+                setRefusalEntriesByWeek(prev => {
+                    const existing = prev[targetWeekId] ?? EMPTY_REFUSAL_ENTRIES;
+                    if (refusalEntriesSignature(existing) === refusalEntriesSignature(normalized)) {
+                        return prev;
+                    }
+                    return { ...prev, [targetWeekId]: normalized };
+                });
+            })
+            .catch(() => {
+                if (!active) return;
+                setRefusalEntriesByWeek(prev => {
+                    const existing = prev[targetWeekId];
+                    if (!existing || existing.length === 0) return prev;
+                    return { ...prev, [targetWeekId]: EMPTY_REFUSAL_ENTRIES };
+                });
+            });
+        return () => { active = false; };
+    }, [targetWeekId, confirmationChangeNotifications]);
+
+    const weekRefusalEntries = targetWeekId
+        ? (refusalEntriesByWeek[targetWeekId] ?? EMPTY_REFUSAL_ENTRIES)
+        : EMPTY_REFUSAL_ENTRIES;
 
     const { publishersById, publishersByLowerName } = useMemo(() => {
         const byId = new Map<string, Publisher>();
@@ -238,6 +300,8 @@ export function WorkbookTable({
                                             history={historyRecords}
                                             profileChangeNotifications={profileChangeNotifications}
                                             onDismissProfileNotification={onDismissProfileNotification}
+                                            refusalEntries={weekRefusalEntries}
+                                            avAssignments={avAssignments}
                                             ignoreEngineRules={unlockedParts.has(part.id)}
                                             style={{ flex: 1, border: (part.needsReassignment || part.needs_reassignment) ? '1px solid #F59E0B' : '1px solid #E5E7EB', borderRadius: '4px', padding: '4px', fontSize: '13px' }}
                                         />

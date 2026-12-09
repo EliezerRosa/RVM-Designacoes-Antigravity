@@ -1,9 +1,10 @@
 import { EnumFuncao, EnumModalidade, EnumTipoParte, type HistoryRecord, type Publisher, type WorkbookPart } from '../types';
 import { getModalidadeFromTipo, isAutoAssignedToChairman } from '../constants/mappings';
 import { collectPublisherKnownNames, normalizePublisherLookupKey } from '../contracts/canonicalPublisherContract';
-import { getBlockInfo, isBlocked, type CooldownInfo } from './cooldownService';
+import { getBlockInfo, type CooldownInfo } from './cooldownService';
 import { buildEligibilityContext, checkEligibility, getCompatiblePartTypes, isElderOrMS, isElderCondition } from './eligibilityService';
-import { calculateScore, getMostRecentFSMRole, getRankedCandidates, getRotationConfig, matchesHistoryPublisher, normPartType, type RotationScore, wasRecentlyPairedWith, calculateSectionDebt, isFSMHistoryRecord } from './unifiedRotationService';
+import { calculateScore, getMostRecentFSMRole, getRankedCandidates, getRotationConfig, normPartType, type RotationScore, wasRecentlyPairedWith, calculateSectionDebt, isFSMHistoryRecord } from './unifiedRotationService';
+import { getHistoryExcludingWeek, getIndexedHistoryForPublisher } from './historyIndexService';
 import { findAvAssignmentForPublisher, getMechanicalAbsorptionLevel, type AvAssignment, type MechanicalAbsorptionLevel } from './avScheduleService';
 import { formatRefusal5W, type Refusal5WDetails, type RefusalMemoryEntry } from './refusalMemoryService';
 
@@ -310,19 +311,20 @@ function getEligibleSectionPartTypes(section: string, publisher: Publisher): str
     return [];
 }
 
-function isRecordOf(h: HistoryRecord, publisher: Publisher, knownNames?: ReadonlySet<string>): boolean {
-    return matchesHistoryPublisher(h, publisher.id, publisher.name, knownNames ?? collectPublisherKnownNames(publisher));
-}
-
 /** Registros do publicador dentro de ±windowWeeks da data de referência (passado e futuro; a semana-alvo já foi removida do histórico). */
 function recordsInSymmetricWindow(publisher: Publisher, history: HistoryRecord[], referenceDate: Date, windowWeeks: number): HistoryRecord[] {
     const refMs = referenceDate.getTime();
     const winMs = windowWeeks * 7 * 24 * 60 * 60 * 1000;
-    return history.filter(h => {
-        if (!isRecordOf(h, publisher) || !h.date) return false;
-        const d = new Date(h.date + 'T12:00:00').getTime();
-        return Math.abs(d - refMs) <= winMs;
-    });
+    const knownNames = collectPublisherKnownNames(publisher);
+    const entries = getIndexedHistoryForPublisher(history, publisher.id, publisher.name, knownNames);
+    const result: HistoryRecord[] = [];
+    for (const entry of entries) {
+        if (!entry.dateStr) continue;
+        if (Math.abs(entry.noonMs - refMs) <= winMs) {
+            result.push(entry.record);
+        }
+    }
+    return result;
 }
 
 /**
@@ -442,7 +444,7 @@ export function getRankedEligibleForPart(
     const eligibilityContext = buildEligibilityContext(targetPart, allWeekParts, publishers);
     eligibilityContext.ignoreTextualConstraints = !applyEngineRules;
     const referenceDate = toReferenceDate(targetPart);
-    const historyForScoring = history.filter(record => record.weekId !== targetPart.weekId);
+    const historyForScoring = getHistoryExcludingWeek(history, targetPart.weekId);
     const presidentRef = resolveCurrentPresidentRef(allWeekParts, options.currentPresident);
     const currentPresident = presidentRef.name;
     const scoringPartType = resolveScoringPartType(targetPart, modalidade);
@@ -583,14 +585,15 @@ export function getRankedEligibleForPart(
 
         const scoreData = calculateScore(publisher, scoringPartType, historyForScoring, referenceDate, currentPresident);
 
-        const blocked = isBlocked(publisher.name, historyForScoring, referenceDate, publisher.id);
+        // `calculateScore` já avaliou `isBlocked(publisher.name, historyForScoring, referenceDate, publisher.id)`
+        const blocked = scoreData.isInCooldown;
         const cooldownInfo = getBlockInfo(publisher.name, historyForScoring, referenceDate, publisher.id);
-        const lastAnyDate = historyForScoring
-            .filter(record => matchesHistoryPublisher(record, publisher.id, publisher.name, knownNames) && !!record.date)
-            .map(record => record.date)
-            .filter(Boolean)
-            .sort()
-            .pop() || '';
+        let lastAnyDate = '';
+        for (const entry of getIndexedHistoryForPublisher(historyForScoring, publisher.id, publisher.name, knownNames)) {
+            if (entry.dateStr && entry.dateStr > lastAnyDate) {
+                lastAnyDate = entry.dateStr;
+            }
+        }
 
         // Cálculo do Soft Gate Intra-Seção (sectionDebt / sectionBlocked)
         let sectionDebt = 0;
@@ -633,6 +636,13 @@ export function getRankedEligibleForPart(
         };
     });
 
+    const precomputedById = new Map<string, RankedEligibleCandidate>();
+    const precomputedScores = new Map<string, RotationScore>();
+    for (const candidate of precomputedCandidates) {
+        precomputedById.set(candidate.publisher.id, candidate);
+        precomputedScores.set(candidate.publisher.id, candidate.scoreData);
+    }
+
     // Monta o ranking lexicográfico (por priorityBucket) sobre um subconjunto elegível.
     const buildRankedMap = (gate: (candidate: RankedEligibleCandidate) => boolean): Map<string, RankedEligibleCandidate> => {
         const map = new Map<string, RankedEligibleCandidate>();
@@ -642,9 +652,16 @@ export function getRankedEligibleForPart(
             const publishersInBucket = pool
                 .filter(candidate => candidate.priorityBucket === bucket)
                 .map(candidate => candidate.publisher);
-            const rankedBucket = getRankedCandidates(publishersInBucket, scoringPartType, historyForScoring, currentPresident, referenceDate);
+            const rankedBucket = getRankedCandidates(
+                publishersInBucket,
+                scoringPartType,
+                historyForScoring,
+                currentPresident,
+                referenceDate,
+                precomputedScores
+            );
             for (const rankedCandidate of rankedBucket) {
-                const precomputed = precomputedCandidates.find(candidate => candidate.publisher.id === rankedCandidate.publisher.id);
+                const precomputed = precomputedById.get(rankedCandidate.publisher.id);
                 if (precomputed) map.set(precomputed.publisher.id, precomputed);
             }
         }

@@ -12,6 +12,7 @@
 
 import type { HistoryRecord } from '../types';
 import { toLocalISODate } from '../utils/dateUtils';
+import { getCooldownHistoryForPublisher } from './historyIndexService';
 
 // ===== Constantes de Configuração v9.0 =====
 
@@ -106,35 +107,25 @@ export function isBlocked(
     // a semana N quanto a semana N+2 se estiverem dentro do cooldown.
     // Excluímos APENAS a própria data sendo avaliada (caso a designação atual já
     // esteja no histórico). Designações futuras já gravadas DEVEM bloquear.
-    const todayStr = toLocalISODate(today);
-    const relevantHistory = history.filter(h => {
-        // IDENTIDADE = id único. Se o id foi fornecido, casa SÓ por resolvedPublisherId
-        // (ignora nome/raw → elimina crédito-fantasma e enxerga partes sem nome, ex. ajudante).
-        const isThisPublisher = publisherId
-            ? h.resolvedPublisherId === publisherId
-            : (h.resolvedPublisherName === publisherName || h.rawPublisherName === publisherName);
-        if (!isThisPublisher) return false;
-        if ((h.date || '') === todayStr) return false; // exclui só a própria data
-
-        const category = getParticipationCategory(h.tipoParte || '', h.funcao || '');
-        return category === 'MAIN';
-    });
-
-    if (relevantHistory.length === 0) {
+    const publisherHistory = getCooldownHistoryForPublisher(history, publisherName, publisherId);
+    if (publisherHistory.length === 0) {
         return false; // Nunca participou em partes MAIN, não está bloqueado
     }
 
-    // Gap mínimo absoluto entre `today` e qualquer participação MAIN (passada OU futura)
+    const todayStr = toLocalISODate(today);
     const todayMs = today.getTime();
     let minDays = Number.POSITIVE_INFINITY;
-    for (const h of relevantHistory) {
-        const t = new Date(h.date || '').getTime();
+    for (const entry of publisherHistory) {
+        if (entry.dateStr === todayStr) continue; // exclui só a própria data
+        const h = entry.record;
+        if (getParticipationCategory(h.tipoParte || '', h.funcao || '') !== 'MAIN') continue;
+        const t = entry.dateMs;
         if (isNaN(t)) continue;
         const d = Math.floor(Math.abs(todayMs - t) / (1000 * 60 * 60 * 24));
         if (d < minDays) minDays = d;
     }
 
-    if (!isFinite(minDays)) return false; // Datas inválidas
+    if (!isFinite(minDays)) return false; // Datas inválidas ou nenhuma parte MAIN
 
     const weeksSinceClosest = Math.floor(minDays / 7);
     return weeksSinceClosest < COOLDOWN_WEEKS;
@@ -149,34 +140,33 @@ export function getBlockInfo(
     // FRONTEIRA TEMPORAL SIMÉTRICA (mesma do isBlocked): considera passado E futuro,
     // excluindo apenas a própria data sendo avaliada. Ordena pela PROXIMIDADE absoluta
     // a `today` para retornar o evento MAIN mais próximo (passado ou futuro).
+    const publisherHistory = getCooldownHistoryForPublisher(history, publisherName, publisherId);
+    if (publisherHistory.length === 0) {
+        return null;
+    }
+
     const todayStr = toLocalISODate(today);
     const todayMs = today.getTime();
-    const relevantHistory = history.filter(h => {
-        // IDENTIDADE = id único (mesmo critério de isBlocked).
-        const isThisPublisher = publisherId
-            ? h.resolvedPublisherId === publisherId
-            : (h.resolvedPublisherName === publisherName || h.rawPublisherName === publisherName);
-        if (!isThisPublisher) return false;
-        if ((h.date || '') === todayStr) return false;
-
-        const category = getParticipationCategory(h.tipoParte || '', h.funcao || '');
-        return category === 'MAIN';
+    const relevantEntries = publisherHistory.filter(entry => {
+        if (entry.dateStr === todayStr) return false;
+        const h = entry.record;
+        return getParticipationCategory(h.tipoParte || '', h.funcao || '') === 'MAIN';
     }).sort((a, b) => {
-        const dA = Math.abs(todayMs - new Date(a.date || '').getTime());
-        const dB = Math.abs(todayMs - new Date(b.date || '').getTime());
+        const dA = Math.abs(todayMs - a.dateMs);
+        const dB = Math.abs(todayMs - b.dateMs);
         if (dA !== dB) return dA - dB; // mais próximo primeiro
 
         // Desempate por Prioridade (Ex: Presidente > Comentários)
-        return getPartPriority(b) - getPartPriority(a);
+        return getPartPriority(b.record) - getPartPriority(a.record);
     });
 
-    if (relevantHistory.length === 0) {
+    if (relevantEntries.length === 0) {
         return null; // Nunca participou
     }
 
-    const closestRecord = relevantHistory[0];
-    const closestDate = new Date(closestRecord.date || '');
-    const daysGap = Math.floor(Math.abs(todayMs - closestDate.getTime()) / (1000 * 60 * 60 * 24));
+    const closestEntry = relevantEntries[0];
+    const closestRecord = closestEntry.record;
+    const daysGap = Math.floor(Math.abs(todayMs - closestEntry.dateMs) / (1000 * 60 * 60 * 24));
     const weeksSinceLast = Math.floor(daysGap / 7);
 
     return {
