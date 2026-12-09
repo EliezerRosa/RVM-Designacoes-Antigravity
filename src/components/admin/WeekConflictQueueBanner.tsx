@@ -4,7 +4,9 @@ import { reassignParts } from '../../services/reassignmentService';
 import { supabase } from '../../lib/supabase';
 import type { PublisherProfileChangeNotification } from '../../hooks/usePublisherProfileNotifications';
 import type { AvailabilityChangeNotification } from '../../hooks/useAvailabilityNotifications';
+import type { ConfirmationChangeNotification } from '../../hooks/useConfirmationNotifications';
 import { resolveReassignmentMeta } from '../../utils/reassignmentReasonMeta';
+import { Tooltip } from '../Tooltip';
 
 export interface WeekConflictQueueBannerProps {
     weekId: string;
@@ -13,6 +15,7 @@ export interface WeekConflictQueueBannerProps {
     allParts: WorkbookPart[];
     profileChangeNotifications?: PublisherProfileChangeNotification[];
     availabilityChangeNotifications?: AvailabilityChangeNotification[];
+    confirmationChangeNotifications?: ConfirmationChangeNotification[];
     onPartsRefresh?: () => Promise<void> | void;
     onDismissConflict?: (partId: string) => void;
 }
@@ -24,6 +27,7 @@ export const WeekConflictQueueBanner: React.FC<WeekConflictQueueBannerProps> = (
     allParts,
     profileChangeNotifications = [],
     availabilityChangeNotifications = [],
+    confirmationChangeNotifications = [],
     onPartsRefresh,
     onDismissConflict,
 }) => {
@@ -166,16 +170,18 @@ export const WeekConflictQueueBanner: React.FC<WeekConflictQueueBannerProps> = (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', paddingTop: '4px' }}>
                 {conflictParts.map(part => {
                     const matchedPublisher = part.resolvedPublisherId ? publishersById.get(part.resolvedPublisherId) : undefined;
-                    const pubName = matchedPublisher?.name || part.resolvedPublisherName || part.rawPublisherName || 'Publicador não definido';
+                    const pubName = matchedPublisher?.name || part.resolvedPublisherName || part.rawPublisherName || part.substitutedPublisherName || 'Publicador não definido';
                     const meta = resolveReassignmentMeta(part, {
                         publisher: matchedPublisher,
                         profileNotifications: profileChangeNotifications,
                         availabilityNotifications: availabilityChangeNotifications,
+                        confirmationNotifications: confirmationChangeNotifications,
                     });
 
                     return (
                         <div
                             key={part.id}
+                            title={meta.tooltipText}
                             style={{
                                 display: 'flex',
                                 alignItems: 'center',
@@ -189,25 +195,27 @@ export const WeekConflictQueueBanner: React.FC<WeekConflictQueueBannerProps> = (
                             }}
                         >
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                                    <span
-                                        style={{
-                                            background: meta.chipStyle.background,
-                                            color: meta.chipStyle.color,
-                                            border: `1px solid ${meta.chipStyle.border}`,
-                                            borderRadius: '4px',
-                                            padding: '1px 6px',
-                                            fontSize: '11px',
-                                            fontWeight: 700,
-                                            whiteSpace: 'nowrap',
-                                        }}
-                                    >
-                                        {meta.chipLabel}
-                                    </span>
-                                    <span style={{ fontWeight: 600, color: '#1F2937' }}>{part.tipoParte} ({part.funcao}):</span>
-                                    <span style={{ color: '#DC2626', fontWeight: 600 }}>{pubName}</span>
-                                    <span style={{ color: '#6B7280', fontSize: '11px' }}>— {meta.reasonText}</span>
-                                </div>
+                                <Tooltip content={meta.tooltipText} openOnHover>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', cursor: 'help' }}>
+                                        <span
+                                            style={{
+                                                background: meta.chipStyle.background,
+                                                color: meta.chipStyle.color,
+                                                border: `1px solid ${meta.chipStyle.border}`,
+                                                borderRadius: '4px',
+                                                padding: '1px 6px',
+                                                fontSize: '11px',
+                                                fontWeight: 700,
+                                                whiteSpace: 'nowrap',
+                                            }}
+                                        >
+                                            {meta.chipLabel}
+                                        </span>
+                                        <span style={{ fontWeight: 600, color: '#1F2937' }}>{part.tipoParte} ({part.funcao}):</span>
+                                        <span style={{ color: '#DC2626', fontWeight: 600 }}>{pubName}</span>
+                                        <span style={{ color: '#6B7280', fontSize: '11px' }}>— {meta.reasonText}</span>
+                                    </div>
+                                </Tooltip>
                                 {meta.auditLine && (
                                     <div style={{ color: '#4B5563', fontSize: '11px', paddingLeft: '4px' }}>
                                         ↳ {meta.auditLine}

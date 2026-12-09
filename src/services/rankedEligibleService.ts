@@ -5,6 +5,7 @@ import { getBlockInfo, isBlocked, type CooldownInfo } from './cooldownService';
 import { buildEligibilityContext, checkEligibility, getCompatiblePartTypes, isElderOrMS, isElderCondition } from './eligibilityService';
 import { calculateScore, getMostRecentFSMRole, getRankedCandidates, getRotationConfig, matchesHistoryPublisher, normPartType, type RotationScore, wasRecentlyPairedWith, calculateSectionDebt, isFSMHistoryRecord } from './unifiedRotationService';
 import { findAvAssignmentForPublisher, getMechanicalAbsorptionLevel, type AvAssignment, type MechanicalAbsorptionLevel } from './avScheduleService';
+import { formatRefusal5W, type Refusal5WDetails, type RefusalMemoryEntry } from './refusalMemoryService';
 
 export interface RankedEligibleCandidate {
     publisher: Publisher;
@@ -39,14 +40,20 @@ export interface RankedEligibleCandidate {
     mechanicalAssignment?: AvAssignment;
     /** Nível de absorção/continuidade da função mecânica na mesma reunião (0=livre .. 4=cabine Som/Vídeo). */
     mechanicalConflictLevel: MechanicalAbsorptionLevel;
+    /** Registro estruturado de recusa/bloqueio na semana (M-12), quando aplicável. */
+    refusalEntry?: RefusalMemoryEntry;
+    /** Detalhes formatados nos 5 W's para tooltip/hover/dropdown/modais (M-12). */
+    refusalDetails5W?: Refusal5WDetails;
 }
 
 export interface RankedEligibleOptions {
     currentPresident?: string;
     excludeAssignedInSameWeek?: boolean;
     applyEngineRules?: boolean;
-    /** Nomes inelegiveis para toda a semana-alvo (ex.: refusal_logs da semana). Substituições são lidas de allWeekParts. */
+    /** Nomes inelegíveis para toda a semana-alvo (recusas reais ou bloqueios explícitos indicados na troca). */
     excludedPublisherNames?: string[];
+    /** Registros estruturados de `refusal_logs` da semana com metadados completos (5 W's). */
+    refusalEntries?: RefusalMemoryEntry[];
     /** Escala de apoio mecânico (Áudio/Vídeo/Indicadores/Microfones) para relaxamento escalonado de baixo peso. */
     mechanicalAssignments?: AvAssignment[];
 }
@@ -443,14 +450,25 @@ export function getRankedEligibleForPart(
     const inWeekMap = inWeekLookup.displayMap;
     const mechanicalAssignments = options.mechanicalAssignments || [];
     const excludeAssignedInSameWeek = options.excludeAssignedInSameWeek ?? true;
-    // M-12: quem recusou/foi substituído nesta semana não volta em nenhuma parte dela.
-    // Recusas vêm do caller (refusal_logs); substituições são lidas das próprias partes da semana.
+    // M-12 (refinada): quem RECUSOU na semana (`refusal_logs`) ou teve BLOQUEIO EXPLÍCITO
+    // indicado na troca manual não volta em nenhuma parte da semana.
+    // Trocas administrativas puras (`substitutedPublisherName` sem recusa/bloqueio explícito)
+    // NÃO bloqueiam o publicador para outras partes na semana.
     // Comparação normalizada (sem acento/caixa) contra nome operacional, aliases, nome preferencial e nome civil completo.
+    const refusalEntryByKey = new Map<string, RefusalMemoryEntry>();
+    for (const entry of (options.refusalEntries || [])) {
+        if (entry.weekId && entry.weekId !== targetPart.weekId) continue;
+        const key = normalizePublisherLookupKey(entry.publisherName);
+        if (key && !refusalEntryByKey.has(key)) {
+            refusalEntryByKey.set(key, entry);
+        }
+    }
+
     const weekExcludedNames = new Set<string>([
         ...(options.excludedPublisherNames || []),
-        ...allWeekParts
-            .filter(p => p.weekId === targetPart.weekId && p.substitutedPublisherName)
-            .map(p => String(p.substitutedPublisherName)),
+        ...(options.refusalEntries || [])
+            .filter(e => !e.weekId || e.weekId === targetPart.weekId)
+            .map(e => e.publisherName),
     ].map(n => normalizePublisherLookupKey(n)).filter(Boolean));
 
     const config = getRotationConfig();
@@ -471,16 +489,35 @@ export function getRankedEligibleForPart(
             eligibilityContext,
         );
 
+        let refusalEntry: RefusalMemoryEntry | undefined;
+        let refusalDetails5W: Refusal5WDetails | undefined;
+
         if (eligibility.eligible && weekExcludedNames.size > 0) {
             let matchedExcluded = false;
             for (const known of knownNames) {
+                if (!refusalEntry && refusalEntryByKey.has(known)) {
+                    refusalEntry = refusalEntryByKey.get(known);
+                }
                 if (weekExcludedNames.has(known)) {
                     matchedExcluded = true;
-                    break;
                 }
             }
             if (matchedExcluded) {
-                eligibility = { eligible: false, reason: 'Recusou ou foi substituído nesta semana (Memória de Recusa)' };
+                if (refusalEntry) {
+                    refusalDetails5W = formatRefusal5W(refusalEntry, { weekDisplay: targetPart.weekDisplay });
+                    eligibility = { eligible: false, reason: refusalDetails5W.eligibilityReason };
+                } else {
+                    const fallbackEntry: RefusalMemoryEntry = {
+                        kind: 'refusal',
+                        weekId: targetPart.weekId,
+                        partId: targetPart.id,
+                        tipoParte: targetPart.tipoParte,
+                        publisherName: publisher.name,
+                        reason: 'Recusa ou bloqueio na semana registrado',
+                    };
+                    refusalDetails5W = formatRefusal5W(fallbackEntry, { weekDisplay: targetPart.weekDisplay });
+                    eligibility = { eligible: false, reason: 'Recusou ou foi bloqueado nesta semana (Memória de Recusa)' };
+                }
             }
         }
 
@@ -591,6 +628,8 @@ export function getRankedEligibleForPart(
             engineGateReason,
             mechanicalAssignment,
             mechanicalConflictLevel,
+            refusalEntry,
+            refusalDetails5W,
         };
     });
 

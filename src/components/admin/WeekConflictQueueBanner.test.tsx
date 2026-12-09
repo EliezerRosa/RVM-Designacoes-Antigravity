@@ -70,6 +70,15 @@ test('WeekConflictQueueBanner: renderiza banner contextual com chip dinâmico e 
     assert.ok(getByText(/Carlos Ramos/));
     assert.ok(getByText(/Privilégio de Leitor do EBC removido no cadastro/));
     assert.ok(getByText(/Alterado por Israel Vieira/));
+
+    // Passar o mouse sobre o enunciado exibe o tooltip rico com todos os 5 W's
+    const enunciado = getByText(/Privilégio de Leitor do EBC removido no cadastro/);
+    fireEvent.mouseEnter(enunciado);
+    assert.ok(getByText(/O quê:/));
+    assert.ok(getByText(/Quem:.*Israel Vieira/));
+    assert.ok(getByText(/Quando:/));
+    assert.ok(getByText(/Por quê:/));
+    assert.ok(getByText(/Onde\/Como:/));
 });
 
 test('WeekConflictQueueBanner: ignora profileMeta legado antigo e preserva data real de reassignmentMarkedAt', () => {

@@ -1,9 +1,16 @@
 import type { WorkbookPart, Publisher } from '../types';
-import { reassignParts, type HighVisibilityRelaxationAlert } from './reassignmentService';
+import { reassignParts, consultReassignmentSuggestion, type HighVisibilityRelaxationAlert } from './reassignmentService';
 import { zapiOrchestrator } from './zapiOrchestrator';
 import { communicationService } from './communicationService';
 import { supabase } from '../lib/supabase';
-import { loadLastRefusedNameForPart } from './refusalMemoryService';
+import {
+    loadLastRefusedNameForPart,
+    loadLastRefusalEntryForPart,
+    formatRefusal5W,
+    recordManualSwapWeekBlock,
+    formatRefusalTimestampPtBr,
+    humanizeRefusalChannel,
+} from './refusalMemoryService';
 import { loadMeetingScheduleBundle, resolveMidweekMeetingInfo } from './meetingScheduleService';
 import { formatAuditTimestampPtBr } from '../utils/reassignmentReasonMeta';
 
@@ -170,6 +177,12 @@ export interface ReplacementOptions {
     notifyPartner: boolean;
     pauseOldPublisher?: boolean;
     pauseReason?: string;
+    /** Regra M-12: se true, registra bloqueio explícito na semana em refusal_logs. */
+    blockOldPublisherInWeek?: boolean;
+    /** Motivo informado na troca (alimenta os 5 W's no histórico e notificações). */
+    replacementReason?: string;
+    /** Nome/e-mail do operador que realizou a troca manual. */
+    actorName?: string;
 }
 
 export type S89Provider = (
@@ -369,7 +382,7 @@ export const replacementOrchestratorService = {
             const oldPub = findPublisherByNameOrId(publishers, [oldPublisherName, part.substitutedPublisherName], oldPublisherId);
             if (oldPub) {
                 console.log(`[ReplacementOrchestrator] Pausando publicador antigo ${oldPub.name}...`);
-                const pauseReasonToSave = options.pauseReason || 'Substituição Manual RVM (Ausência reportada)';
+                const pauseReasonToSave = options.pauseReason || options.replacementReason || 'Substituição Manual RVM (Ausência reportada)';
                 
                 const { data: dbPub } = await supabase.from('publishers').select('data').eq('id', oldPub.id).single();
                 if (dbPub && dbPub.data) {
@@ -377,6 +390,19 @@ export const replacementOrchestratorService = {
                     await supabase.from('publishers').update({ data: newData }).eq('id', oldPub.id);
                 }
             }
+        }
+
+        // Regra M-12 refinada: troca administrativa NÃO bloqueia na semana, EXCETO se indicado explicitamente (ou se pausado)
+        if ((options.blockOldPublisherInWeek || options.pauseOldPublisher) && oldPublisherName) {
+            await recordManualSwapWeekBlock({
+                weekId: part.weekId,
+                partId: part.id,
+                tipoParte: part.tipoParte,
+                oldPublisherName,
+                newPublisherName,
+                reason: options.replacementReason || options.pauseReason || undefined,
+                actorName: options.actorName,
+            });
         }
 
         const updatedPart = { ...part, resolvedPublisherId: newPublisherId, resolvedPublisherName: newPublisherName, isSubstitution: true, substitutedPublisherName: oldPublisherName };
@@ -392,6 +418,17 @@ export const replacementOrchestratorService = {
             oldPublisherId
         );
 
+        const manualWhyParts: string[] = [];
+        if (options.replacementReason?.trim()) manualWhyParts.push(options.replacementReason.trim());
+        else if (options.pauseReason?.trim()) manualWhyParts.push(options.pauseReason.trim());
+        if (options.blockOldPublisherInWeek || options.pauseOldPublisher) {
+            manualWhyParts.push('bloqueio na semana ativado (M-12)');
+        }
+        const manualTriggerReason = [
+            manualWhyParts.join(' · '),
+            options.actorName ? `por ${options.actorName}` : '',
+        ].filter(Boolean).join(' ') || undefined;
+
         // Alertar liderança sobre o resultado real da substituição manual
         await this.alertLeadershipAboutReplacement(
             updatedPart,
@@ -399,7 +436,8 @@ export const replacementOrchestratorService = {
             newPublisherName,
             publishers,
             true,
-            deliveryReport
+            deliveryReport,
+            manualTriggerReason
         );
 
         // Gancho Aditivo S-140: se o ajuste for na semana em curso, aciona o Modo 2
@@ -670,11 +708,72 @@ export const replacementOrchestratorService = {
         const dateLabel = await resolveHumanMeetingDateLabel(part.weekId, part.date);
         const partLabel = part.tituloParte || part.tipoParte || 'Designação';
 
-        // Notificar Admin e liderança RVM (linguagem 100% humana, sem jargão técnico)
+        // Carrega o contexto completo (5 W's) da recusa/sinalização que originou a necessidade de troca
+        const lastRefusal = await loadLastRefusalEntryForPart(partId).catch(() => null);
+        const refusal5W = lastRefusal
+            ? formatRefusal5W(lastRefusal, { weekDisplay: part.weekDisplay })
+            : null;
+
+        const whoExited =
+            refusal5W?.who ||
+            part.resolvedPublisherName ||
+            part.rawPublisherName ||
+            part.substitutedPublisherName ||
+            'Publicador não identificado';
+        const whenOccurred =
+            refusal5W?.when ||
+            formatAuditTimestampPtBr(part.reassignmentMarkedAt || part.reassignment_marked_at || part.statusChangedAt) ||
+            formatRefusalTimestampPtBr(new Date().toISOString());
+        const whyOccurred =
+            refusal5W?.why ||
+            sanitizeHumanReason(part.reassignmentReason || part.reassignment_reason) ||
+            'Motivo não informado';
+        const whereHow =
+            refusal5W?.whereHow ||
+            (part.hadRefusal
+                ? humanizeRefusalChannel(undefined, part.reassignmentReason || part.reassignment_reason)
+                : 'Sinalização automática do painel');
+
+        // Resumo objetivo do porquê o motor não encontrou substituto elegível
+        let motorSummaryLine = '';
+        try {
+            const diag = await consultReassignmentSuggestion(part, parts, publishers, [], part);
+            const allCands = diag.allCandidates || [];
+            let countRefused = 0;
+            let countInWeek = 0;
+            let countUnavailable = 0;
+            let countPaused = 0;
+            for (const c of allCands) {
+                if (c.eligible) continue;
+                const r = String(c.reason || '').toLowerCase();
+                if (r.includes('memória de recusa') || r.includes('recusou')) countRefused++;
+                else if (r.includes('já tem designação')) countInWeek++;
+                else if (r.includes('indisponível') || r.includes('indisponivel')) countUnavailable++;
+                else if (r.includes('pausado')) countPaused++;
+            }
+            const summaryParts = [
+                countRefused > 0 ? `${countRefused} recusaram/bloqueados na semana` : '',
+                countInWeek > 0 ? `${countInWeek} já designado(s) na semana` : '',
+                countUnavailable > 0 ? `${countUnavailable} indisponível(is) na data` : '',
+                countPaused > 0 ? `${countPaused} pausado(s)` : '',
+            ].filter(Boolean);
+            if (summaryParts.length > 0) {
+                motorSummaryLine = `\n• *Impedimentos no quadro*: ${summaryParts.join(', ')}`;
+            }
+        } catch {
+            // Não bloqueante: o alerta humano segue mesmo se o diagnóstico falhar
+        }
+
+        // Notificar Admin (linguagem 100% humana com os 5 W's completos)
         const adminPhones = await zapiOrchestrator.getAdminPhones();
         const fallbackMsg =
             `⚠️ *Substituição Manual Necessária*\n\n` +
-            `A parte *${partLabel}* da reunião de *${dateLabel}* precisa de um substituto, mas não foi encontrado um candidato disponível dentro das regras normais de rotação.\n\n` +
+            `• *O quê*: ${partLabel} — ${dateLabel}\n` +
+            `• *Quem saiu*: ${whoExited}\n` +
+            `• *Quando*: ${whenOccurred}\n` +
+            `• *Por quê*: ${whyOccurred}\n` +
+            `• *Onde/Como*: ${whereHow}${motorSummaryLine}\n\n` +
+            `O motor automático não encontrou candidato livre dentro das regras normais de rotação.\n` +
             `Por favor, acesse o painel de designações para escolher um substituto manualmente.`;
 
         for (const phone of adminPhones) {
@@ -767,7 +866,10 @@ export const replacementOrchestratorService = {
             }
             
             const cleanReason = sanitizeHumanReason(triggerReason);
-            const reasonLine = cleanReason ? `\nMotivo: ${cleanReason}` : '';
+            const whenLabel = formatRefusalTimestampPtBr(new Date().toISOString());
+            const originLabel = isManual ? 'Troca manual no Painel' : 'Substituição automática (motor RVM)';
+            const reasonLine = cleanReason ? `\n• Motivo: ${cleanReason}` : '';
+            const contextBlock = `\n• Quando: ${whenLabel}\n• Onde/Como: ${originLabel}${reasonLine}`;
             let hvBlock = '';
             if (highVisibilityAlert) {
                 const hvLines: string[] = [
@@ -785,7 +887,7 @@ export const replacementOrchestratorService = {
             }
 
             const dateLabel = await resolveHumanMeetingDateLabel(part.weekId, part.date);
-            const successMsg = `${header}\n\nA parte *${part.tituloParte || part.tipoParte}* (${dateLabel}) foi ${adv} transferida de *${oldPublisherName}* para *${newPublisherName}*.${reasonLine}${hvBlock}\n\n${notificationSummary}`;
+            const successMsg = `${header}\n\nA parte *${part.tituloParte || part.tipoParte}* (${dateLabel}) foi ${adv} transferida de *${oldPublisherName}* para *${newPublisherName}*.${contextBlock}${hvBlock}\n\n${notificationSummary}`;
             
             for (const phone of targetPhones) {
                 const sendRes = await zapiOrchestrator.sendTextDirect(phone, successMsg);

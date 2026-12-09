@@ -33,12 +33,13 @@ import { PartEditModal } from './PartEditModal';
 import { BulkResetModal } from './BulkResetModal';
 import { GenerationModal, type GenerationConfig, type GenerationResult } from './GenerationModal';
 import { MyAssignmentsModal } from './MyAssignmentsModal';
-import { ManualReplacementModal } from './admin/ManualReplacementModal';
+import { ManualReplacementModal, type ManualReplacementConfirmOptions } from './admin/ManualReplacementModal';
 import { WeekConflictQueueBanner } from './admin/WeekConflictQueueBanner';
 import { CSClearanceModal } from './admin/CSClearanceModal';
 import { useAuth } from '../context/AuthContext';
 import { usePublisherProfileNotifications } from '../hooks/usePublisherProfileNotifications';
 import { useAvailabilityNotifications } from '../hooks/useAvailabilityNotifications';
+import { useConfirmationNotifications } from '../hooks/useConfirmationNotifications';
 import { zapiOrchestrator } from '../services/zapiOrchestrator';
 import { generateS89PngBase64 } from '../services/s89Generator';
 import { communicationService } from '../services/communicationService';
@@ -102,6 +103,7 @@ export function WorkbookManager({ publishers, isActive, initialPartId, focusPart
         dismiss: dismissProfileNotification,
     } = usePublisherProfileNotifications();
     const { notifications: availabilityChangeNotifications } = useAvailabilityNotifications();
+    const { notifications: confirmationChangeNotifications } = useConfirmationNotifications();
     // Na tabela da Apostila, só mostra o chip "Perfil Alterado" quando a mudança realmente impacta designações
     const impactfulProfileNotifications = useMemo(
         () => profileChangeNotifications.filter(n => (n.affected_part_count || 0) > 0 || n.severity === 'critical'),
@@ -794,10 +796,12 @@ export function WorkbookManager({ publishers, isActive, initialPartId, focusPart
         }
     };
 
-    const handleConfirmReplacement = async (options: { notifyOld: boolean; notifyNew: boolean; notifyPartner: boolean; pauseOldPublisher?: boolean; pauseReason?: string }) => {
+    const handleConfirmReplacement = async (options: ManualReplacementConfirmOptions) => {
         if (!replacementModalData) return;
         const { partId, newId, newName, oldName, part } = replacementModalData;
         setReplacementModalData(null); // Fechar modal
+
+        const actorName = profile?.full_name || profile?.email || undefined;
 
         try {
             // 1. Otimismo na UI
@@ -826,7 +830,7 @@ export function WorkbookManager({ publishers, isActive, initialPartId, focusPart
                 part,
                 publishers,
                 parts,
-                options,
+                { ...options, actorName },
                 s89LocalProvider
             );
 
@@ -1130,6 +1134,7 @@ export function WorkbookManager({ publishers, isActive, initialPartId, focusPart
                             allParts={parts}
                             profileChangeNotifications={profileChangeNotifications}
                             availabilityChangeNotifications={availabilityChangeNotifications}
+                            confirmationChangeNotifications={confirmationChangeNotifications}
                             onPartsRefresh={() => loadPartsWithFilters()}
                             onDismissConflict={handleDismissConflict}
                         />
@@ -1146,6 +1151,7 @@ export function WorkbookManager({ publishers, isActive, initialPartId, focusPart
                             canGenerateRules={canGenerateRules}
                             profileChangeNotifications={impactfulProfileNotifications}
                             availabilityChangeNotifications={availabilityChangeNotifications}
+                            confirmationChangeNotifications={confirmationChangeNotifications}
                             onDismissProfileNotification={dismissProfileNotification}
                         />
 
@@ -1156,6 +1162,7 @@ export function WorkbookManager({ publishers, isActive, initialPartId, focusPart
                                 part={replacementModalData.part}
                                 oldPublisherName={replacementModalData.oldName}
                                 newPublisherName={replacementModalData.newName}
+                                actorName={profile?.full_name || profile?.email || undefined}
                                 onConfirm={handleConfirmReplacement}
                                 onCancel={() => setReplacementModalData(null)}
                             />

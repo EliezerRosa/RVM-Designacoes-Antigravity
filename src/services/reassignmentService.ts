@@ -1,7 +1,7 @@
 import { supabase } from '../lib/supabase';
 import { isAutoAssignedToChairman } from '../constants/mappings';
 import { loadCompletedParticipations } from './historyAdapter';
-import { loadRefusedNamesForWeek } from './refusalMemoryService';
+import { loadRefusalEntriesForWeek, type RefusalMemoryEntry } from './refusalMemoryService';
 import { loadAvSchedule, type AvAssignment } from './avScheduleService';
 import { getRankedEligibleForPart, type GateRelaxationInfo, type RankedEligibleCandidate } from './rankedEligibleService';
 import { getRotationConfig, isHighVisibilityElderPart } from './unifiedRotationService';
@@ -33,6 +33,8 @@ export interface ReassignmentSuggestion {
     selectedPublisher: Publisher | null;
     selectedCandidate?: RankedEligibleCandidate | null;
     rankedCandidates: RankedEligibleCandidate[];
+    allCandidates?: RankedEligibleCandidate[];
+    refusalEntries?: RefusalMemoryEntry[];
     gateRelaxation?: GateRelaxationInfo;
 }
 
@@ -118,15 +120,15 @@ export async function consultReassignmentSuggestion(
 ): Promise<ReassignmentSuggestion> {
     const weekParts = workbookParts.filter(part => part.weekId === targetPart.weekId);
     
-    // Memória de Recusa da semana (refusal_logs)
-    const excludedPublisherNames = [...await loadRefusedNamesForWeek(targetPart.weekId)];
+    // Memória de Recusa da semana (refusal_logs: recusas reais + bloqueios explícitos de troca)
+    const refusalEntries = await loadRefusalEntriesForWeek(targetPart.weekId);
+    const excludedPublisherNames = [...new Set(refusalEntries.map(e => e.publisherName).filter(Boolean))];
     const resolvedMechanical = mechanicalAssignments ?? await loadAvSchedule().catch(() => []);
 
-    // EVITA PING-PONG CYCLIC BUG: Exclui expressamente o publicador original/substituído
+    // EVITA PING-PONG CYCLIC BUG: exclui o publicador que está saindo AGORA desta parte
+    // (não bloqueia publicador de troca administrativa anterior gravado em substitutedPublisherName,
+    // a menos que conste em refusal_logs com recusa ou bloqueio explícito).
     const pToExclude = originalPartForExclusion || targetPart;
-    if (pToExclude.substitutedPublisherName && !excludedPublisherNames.includes(pToExclude.substitutedPublisherName)) {
-        excludedPublisherNames.push(pToExclude.substitutedPublisherName);
-    }
     if (pToExclude.resolvedPublisherName && !excludedPublisherNames.includes(pToExclude.resolvedPublisherName)) {
         excludedPublisherNames.push(pToExclude.resolvedPublisherName);
     }
@@ -143,6 +145,7 @@ export async function consultReassignmentSuggestion(
             applyEngineRules: true,
             excludeAssignedInSameWeek: true,
             excludedPublisherNames,
+            refusalEntries,
             mechanicalAssignments: resolvedMechanical,
         },
     );
@@ -152,6 +155,8 @@ export async function consultReassignmentSuggestion(
         selectedPublisher: rankedResult.eligibleCandidates[0]?.publisher || null,
         selectedCandidate: rankedResult.eligibleCandidates[0] || null,
         rankedCandidates: rankedResult.eligibleCandidates,
+        allCandidates: rankedResult.allCandidates,
+        refusalEntries,
         gateRelaxation: rankedResult.gateRelaxation,
     };
 }

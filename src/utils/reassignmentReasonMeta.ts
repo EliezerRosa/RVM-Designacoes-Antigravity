@@ -1,6 +1,9 @@
 import type { Publisher, WorkbookPart } from '../types';
 import type { PublisherProfileChangeNotification } from '../hooks/usePublisherProfileNotifications';
 import type { AvailabilityChangeNotification } from '../hooks/useAvailabilityNotifications';
+import type { ConfirmationChangeNotification } from '../hooks/useConfirmationNotifications';
+import { humanizeRefusalChannel } from '../services/refusalMemoryService';
+import { formatWeekFromDate } from './dateUtils';
 
 export type ReassignmentCategory = 'privilege' | 'removed' | 'refusal' | 'availability' | 'generic';
 
@@ -149,26 +152,31 @@ export function resolveReassignmentMeta(
         publisher?: Publisher;
         profileNotifications?: readonly PublisherProfileChangeNotification[];
         availabilityNotifications?: readonly AvailabilityChangeNotification[];
+        confirmationNotifications?: readonly ConfirmationChangeNotification[];
     }
 ): ReassignmentReasonMeta {
     const rawReason = String(part.reassignmentReason || part.reassignment_reason || '').trim();
-    const category = classifyReassignmentCategory(rawReason);
+    const category = (!rawReason && part.hadRefusal) ? 'refusal' : classifyReassignmentCategory(rawReason);
     const styleCfg = CATEGORY_STYLES[category];
-    const reasonText = rawReason || 'Parte sinalizada para revisão ou reatribuição';
+    let reasonText = rawReason || (category === 'refusal' ? 'Recusa registrada pelo publicador' : 'Parte sinalizada para revisão ou reatribuição');
 
     const inline = extractInlineAuditFromReason(rawReason);
     let authorLabel: string | undefined = inline.author;
     let changedAtIso: string | undefined = inline.at;
+    let sourceRaw: string | undefined;
 
     const pubId = part.resolvedPublisherId ? String(part.resolvedPublisherId) : '';
-    const pubNameNorm = norm(options?.publisher?.name || part.resolvedPublisherName || part.rawPublisherName);
+    const pubNameNorm = norm(options?.publisher?.name || part.resolvedPublisherName || part.rawPublisherName || part.substitutedPublisherName);
 
-    const findNotif = <T extends { affected_part_ids?: string[]; publisher_id?: string; publisher_name?: string | null; author_label?: string; created_at?: string }>(
+    const findNotif = <T extends { affected_part_ids?: string[]; part_id?: string | null; publisher_id?: string | null; publisher_name?: string | null; author_label?: string; source?: string; reason?: string | null; created_at?: string }>(
         list?: readonly T[],
         requirePartLink = false
     ): T | undefined => {
         if (!list || list.length === 0) return undefined;
-        const byPart = list.find(n => Array.isArray(n.affected_part_ids) && n.affected_part_ids.includes(part.id));
+        const byPart = list.find(n =>
+            (Array.isArray(n.affected_part_ids) && n.affected_part_ids.includes(part.id)) ||
+            (n.part_id && n.part_id === part.id)
+        );
         if (byPart) return byPart;
         if (requirePartLink) return undefined;
         if (pubId) {
@@ -188,27 +196,37 @@ export function resolveReassignmentMeta(
         return Boolean(s && s.toLowerCase() !== 'legado');
     };
 
-    // 1. Prioriza notificação explicitamente vinculada a esta parte (affected_part_ids)
-    if (!authorLabel || !changedAtIso) {
+    // 1. Prioriza notificação explicitamente vinculada a esta parte (affected_part_ids / part_id)
+    const linkedConfirmation = findNotif(options?.confirmationNotifications, true);
+    if (linkedConfirmation && (category === 'refusal' || category === 'generic')) {
+        if (!authorLabel && isRealAuthor(linkedConfirmation.author_label)) authorLabel = linkedConfirmation.author_label;
+        if (!changedAtIso && linkedConfirmation.created_at) changedAtIso = linkedConfirmation.created_at;
+        if (!sourceRaw && linkedConfirmation.source) sourceRaw = linkedConfirmation.source;
+        if (!rawReason && linkedConfirmation.reason) reasonText = linkedConfirmation.reason;
+    }
+
+    if (!authorLabel || !changedAtIso || !sourceRaw) {
         const linkedNotif = category === 'availability'
             ? findNotif(options?.availabilityNotifications, true)
             : findNotif(options?.profileNotifications, true);
         if (linkedNotif) {
             if (!authorLabel && isRealAuthor(linkedNotif.author_label)) authorLabel = linkedNotif.author_label;
             if (!changedAtIso && linkedNotif.created_at) changedAtIso = linkedNotif.created_at;
+            if (!sourceRaw && linkedNotif.source) sourceRaw = linkedNotif.source;
         }
     }
 
     // 2. Fallback para notificação do publicador (somente com autor real e sem sobrescrever data se mais antiga que a marcação)
-    if (!authorLabel) {
+    if (!authorLabel || !sourceRaw) {
         const pubNotif = category === 'availability'
             ? findNotif(options?.availabilityNotifications, false)
-            : (findNotif(options?.profileNotifications, false) || (category === 'generic' ? findNotif(options?.availabilityNotifications, false) : undefined));
-        if (pubNotif && isRealAuthor(pubNotif.author_label)) {
-            authorLabel = pubNotif.author_label;
-            if (!changedAtIso && pubNotif.created_at) {
-                changedAtIso = pubNotif.created_at;
-            }
+            : category === 'refusal'
+                ? findNotif(options?.confirmationNotifications, false)
+                : (findNotif(options?.profileNotifications, false) || (category === 'generic' ? findNotif(options?.availabilityNotifications, false) : undefined));
+        if (pubNotif) {
+            if (!authorLabel && isRealAuthor(pubNotif.author_label)) authorLabel = pubNotif.author_label;
+            if (!changedAtIso && pubNotif.created_at) changedAtIso = pubNotif.created_at;
+            if (!sourceRaw && pubNotif.source) sourceRaw = pubNotif.source;
         }
     }
 
@@ -247,10 +265,29 @@ export function resolveReassignmentMeta(
         auditLine = `Sinalizado em ${changedAtLabel}`;
     }
 
-    const tooltipParts = [reasonText];
-    if (auditLine) {
-        tooltipParts.push(auditLine);
-    }
+    const weekLabel = part.weekDisplay || (part.weekId ? formatWeekFromDate(part.weekId) : '');
+    const whoAffected = options?.publisher?.name || part.resolvedPublisherName || part.rawPublisherName || part.substitutedPublisherName || 'Não definido';
+    const whoLine = authorLabel && norm(authorLabel) !== norm(whoAffected)
+        ? `${whoAffected} (alterado por ${authorLabel})`
+        : (authorLabel || whoAffected);
+    const whereHow = sourceRaw
+        ? (sourceRaw === 'sync' ? 'Sincronização de cadastro' : humanizeRefusalChannel(sourceRaw, reasonText))
+        : (category === 'refusal'
+            ? humanizeRefusalChannel(undefined, reasonText)
+            : category === 'privilege' || category === 'removed'
+                ? 'Alteração de cadastro / privilégios'
+                : category === 'availability'
+                    ? 'Registro de indisponibilidade'
+                    : 'Sinalização no Painel RVM');
+
+    const tooltipLines = [
+        `${styleCfg.chipLabel} — ${part.tipoParte} (${part.funcao})`,
+        `• O quê: ${part.tituloParte || part.tipoParte}${weekLabel ? ` (${weekLabel})` : ''}`,
+        `• Quem: ${whoLine}`,
+        `• Quando: ${changedAtLabel || 'data não registrada'}`,
+        `• Por quê: ${reasonText}`,
+        `• Onde/Como: ${whereHow}`,
+    ];
 
     return {
         category,
@@ -265,6 +302,6 @@ export function resolveReassignmentMeta(
         changedAtIso,
         changedAtLabel,
         auditLine,
-        tooltipText: tooltipParts.join('\n'),
+        tooltipText: tooltipLines.join('\n'),
     };
 }

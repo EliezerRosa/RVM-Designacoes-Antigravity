@@ -16,11 +16,14 @@ interface TooltipProps {
     triggerStyle?: CSSProperties;
     /** Classe adicional para o trigger */
     triggerClassName?: string;
+    /** Quando true, abre o box rico ao passar o mouse (além de click toggle em touch/desktop). */
+    openOnHover?: boolean;
 }
 
-export function Tooltip({ content, children, triggerStyle, triggerClassName }: TooltipProps) {
+export function Tooltip({ content, children, triggerStyle, triggerClassName, openOnHover = false }: TooltipProps) {
     const instanceId = useId();
     const [isVisible, setIsVisible] = useState(false);
+    const [pinnedByClick, setPinnedByClick] = useState(false);
     const [position, setPosition] = useState({ top: 0, left: 0 });
     const triggerRef = useRef<HTMLSpanElement>(null);
     const tooltipRef = useRef<HTMLSpanElement>(null);
@@ -85,7 +88,8 @@ export function Tooltip({ content, children, triggerStyle, triggerClassName }: T
     const handleClick = useCallback((e: React.MouseEvent) => {
         e.stopPropagation(); // Evitar propagação do click
         setIsVisible(prev => {
-            const newVisible = !prev;
+            const newVisible = openOnHover ? (pinnedByClick ? false : true) : !prev;
+            setPinnedByClick(newVisible);
             if (newVisible) {
                 window.dispatchEvent(new CustomEvent(TOOLTIP_OPEN_EVENT, { detail: instanceId }));
                 // Calcular posição ao abrir
@@ -93,7 +97,19 @@ export function Tooltip({ content, children, triggerStyle, triggerClassName }: T
             }
             return newVisible;
         });
-    }, [calculatePosition, instanceId]);
+    }, [calculatePosition, instanceId, openOnHover, pinnedByClick]);
+
+    const handleMouseEnter = useCallback(() => {
+        if (!openOnHover) return;
+        window.dispatchEvent(new CustomEvent(TOOLTIP_OPEN_EVENT, { detail: instanceId }));
+        setIsVisible(true);
+        requestAnimationFrame(calculatePosition);
+    }, [calculatePosition, instanceId, openOnHover]);
+
+    const handleMouseLeave = useCallback(() => {
+        if (!openOnHover || pinnedByClick) return;
+        setIsVisible(false);
+    }, [openOnHover, pinnedByClick]);
 
     // Fechar ao clicar fora ou quando outro Tooltip abrir
     useEffect(() => {
@@ -102,6 +118,7 @@ export function Tooltip({ content, children, triggerStyle, triggerClassName }: T
         const handleClickOutside = (e: MouseEvent) => {
             if (triggerRef.current && !triggerRef.current.contains(e.target as Node)) {
                 setIsVisible(false);
+                setPinnedByClick(false);
             }
         };
 
@@ -109,12 +126,14 @@ export function Tooltip({ content, children, triggerStyle, triggerClassName }: T
             const custom = e as CustomEvent<string>;
             if (custom.detail !== instanceId) {
                 setIsVisible(false);
+                setPinnedByClick(false);
             }
         };
 
         // Fechar ao scrollar
         const handleScroll = () => {
             setIsVisible(false);
+            setPinnedByClick(false);
         };
 
         document.addEventListener('click', handleClickOutside);
@@ -142,6 +161,8 @@ export function Tooltip({ content, children, triggerStyle, triggerClassName }: T
             className={triggerClassName}
             style={{ ...triggerStyle, position: 'relative', display: 'inline-flex', cursor: 'pointer' }}
             onClick={handleClick}
+            onMouseEnter={handleMouseEnter}
+            onMouseLeave={handleMouseLeave}
         >
             {children}
             {isVisible && (

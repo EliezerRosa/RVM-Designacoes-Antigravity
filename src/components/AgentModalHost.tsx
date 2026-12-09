@@ -30,7 +30,7 @@ import { WorkbookImportModal } from './WorkbookImportModal';
 import { FloatingPanelShell } from './ui/FloatingPanelShell';
 import { getTodayWeekIdLocal } from '../utils/dateUtils';
 import { ProfileLinksPanel } from './admin/ProfileLinksPanel';
-import { ManualReplacementModal } from './admin/ManualReplacementModal';
+import { ManualReplacementModal, type ManualReplacementConfirmOptions } from './admin/ManualReplacementModal';
 
 export type AgentModalType = 'publishers' | 'workbook' | 'events' | 'local_needs' | 'territories' | 'workbook_import' | 'profile_links' | 'manual_replacement' | null;
 
@@ -313,10 +313,23 @@ export default function AgentModalHost({ modal, onClose, publishers, weekParts, 
                 if (!modalParams) return null;
                 const { partId, newId, newName, oldName, part } = modalParams;
 
-                const handleConfirmReplacement = async (options: { notifyOld: boolean; notifyNew: boolean; notifyPartner: boolean }) => {
+                const handleConfirmReplacement = async (options: ManualReplacementConfirmOptions) => {
                     try {
                         // 1. Executar no banco
                         await unifiedActionService.executeDesignation(partId, newName, 'MANUAL');
+
+                        // 1b. Regra M-12: só grava bloqueio na semana se o operador marcou explicitamente na troca
+                        if ((options.blockOldPublisherInWeek || options.pauseOldPublisher) && oldName) {
+                            const { recordManualSwapWeekBlock } = await import('../services/refusalMemoryService');
+                            await recordManualSwapWeekBlock({
+                                weekId: part.weekId,
+                                partId,
+                                tipoParte: part.tipoParte,
+                                oldPublisherName: oldName,
+                                newPublisherName: newName,
+                                reason: options.replacementReason || options.pauseReason || undefined,
+                            });
+                        }
 
                         // 2. Acionar Z-API Notifications
                         if (options.notifyOld || options.notifyNew || options.notifyPartner) {
@@ -371,7 +384,7 @@ export default function AgentModalHost({ modal, onClose, publishers, weekParts, 
                     }
                 };
 
-                // Requer import de ManualReplacementModal: import { ManualReplacementModal } from './admin/ManualReplacementModal';
+                // Requer import de ManualReplacementModal: import { ManualReplacementModal, type ManualReplacementConfirmOptions } from './admin/ManualReplacementModal';
                 return (
                     <ManualReplacementModal
                         isOpen={true}

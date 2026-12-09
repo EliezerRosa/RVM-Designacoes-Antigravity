@@ -37,7 +37,7 @@ interface PublisherSelectProps {
 // Importar mapeamento centralizado (substitui definição local)
 import { getModalidadeFromTipo } from '../constants/mappings';
 import { partsToHistoryRecords } from '../services/historyAdapter';
-import { loadRefusedNamesForWeek } from '../services/refusalMemoryService';
+import { loadRefusalEntriesForWeek, type RefusalMemoryEntry } from '../services/refusalMemoryService';
 import { splitDropdownCandidates } from './publisherSelectHelper';
 import { formatWeekFromDate, toLocalISODate } from '../utils/dateUtils';
 import { loadAvSchedule, findAvAssignmentForPublisher, getMechanicalAbsorptionDescription, getMechanicalAbsorptionLevel, type AvAssignment } from '../services/avScheduleService';
@@ -59,13 +59,13 @@ const PublisherSelectInner = ({ part, publishers, value, displayName, onChange, 
         history || partsToHistoryRecords(allParts || weekParts || []),
         [history, allParts, weekParts]);
 
-    // Memória de Recusa da semana (M-12): quem recusou não aparece como elegível em nenhuma parte dela.
-    const [refusedThisWeek, setRefusedThisWeek] = useState<string[]>([]);
+    // Memória de Recusa da semana (M-12): recusas reais e trocas com bloqueio explícito (5 W's completos).
+    const [refusalEntriesThisWeek, setRefusalEntriesThisWeek] = useState<RefusalMemoryEntry[]>([]);
     useEffect(() => {
         let active = true;
-        loadRefusedNamesForWeek(part.weekId)
-            .then(names => { if (active) setRefusedThisWeek(names); })
-            .catch(() => { if (active) setRefusedThisWeek([]); });
+        loadRefusalEntriesForWeek(part.weekId)
+            .then(entries => { if (active) setRefusalEntriesThisWeek(entries); })
+            .catch(() => { if (active) setRefusalEntriesThisWeek([]); });
         return () => { active = false; };
     }, [part.weekId]);
 
@@ -94,10 +94,10 @@ const PublisherSelectInner = ({ part, publishers, value, displayName, onChange, 
         return getRankedEligibleForPart(part, weekPartsSnapshot, publishers, historyRecords, {
             applyEngineRules: !ignoreEngineRules,
             excludeAssignedInSameWeek: true,
-            excludedPublisherNames: refusedThisWeek,
+            refusalEntries: refusalEntriesThisWeek,
             mechanicalAssignments: avAssignments,
         }).allCandidates;
-    }, [part, publishers, weekPartsSnapshot, historyRecords, ignoreEngineRules, refusedThisWeek, avAssignments]);
+    }, [part, publishers, weekPartsSnapshot, historyRecords, ignoreEngineRules, refusalEntriesThisWeek, avAssignments]);
 
     const { visibleOptions, refusedOverrideOptions, selectedIneligibleOption } = useMemo(
         () => splitDropdownCandidates(sortedOptions, part, weekPartsSnapshot, value),
@@ -423,7 +423,38 @@ const PublisherSelectInner = ({ part, publishers, value, displayName, onChange, 
                 {isEligible ? (
                     <div style={{ fontSize: '0.9em', color: '#e5e7eb' }}>➡️ {explanation}</div>
                 ) : (
-                    <div style={{ color: '#fca5a5', fontWeight: '500', fontSize: '0.95em' }}>⚠️ {reason}</div>
+                    <div>
+                        <div
+                            title={selectedCandidate?.refusalDetails5W?.tooltipText || reason}
+                            style={{ color: '#fca5a5', fontWeight: '500', fontSize: '0.95em', cursor: 'help' }}
+                        >
+                            ⚠️ {reason}
+                        </div>
+                        {selectedCandidate?.refusalDetails5W && (
+                            <div
+                                title={selectedCandidate.refusalDetails5W.tooltipText}
+                                style={{
+                                    marginTop: '8px',
+                                    padding: '8px 10px',
+                                    borderRadius: '6px',
+                                    background: 'rgba(239, 68, 68, 0.14)',
+                                    border: '1px solid rgba(248, 113, 113, 0.35)',
+                                    fontSize: '0.82em',
+                                    color: '#fecaca',
+                                    lineHeight: 1.45,
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    gap: '3px',
+                                }}
+                            >
+                                <div><strong style={{ color: '#fca5a5' }}>O quê:</strong> {selectedCandidate.refusalDetails5W.what}</div>
+                                <div><strong style={{ color: '#fca5a5' }}>Quem:</strong> {selectedCandidate.refusalDetails5W.who}</div>
+                                <div><strong style={{ color: '#fca5a5' }}>Quando:</strong> {selectedCandidate.refusalDetails5W.when}</div>
+                                <div><strong style={{ color: '#fca5a5' }}>Por quê:</strong> {selectedCandidate.refusalDetails5W.why}</div>
+                                <div><strong style={{ color: '#fca5a5' }}>Onde/Como:</strong> {selectedCandidate.refusalDetails5W.whereHow}</div>
+                            </div>
+                        )}
+                    </div>
                 )}
 
                 {/* Aviso de Cooldown */}
@@ -622,10 +653,23 @@ const PublisherSelectInner = ({ part, publishers, value, displayName, onChange, 
         return blocks;
     }, [visibleOptions, part, historyRecords, avAssignments, weekPartsSnapshot]);
 
+    const selectHoverTitle = useMemo(() => {
+        if (!foundPublisher) return undefined;
+        const selectedCand = sortedOptions.find(o => o.publisher.id === foundPublisher.id);
+        if (selectedCand?.refusalDetails5W) {
+            return selectedCand.refusalDetails5W.tooltipText;
+        }
+        if (eligibilityInfo && !eligibilityInfo.eligible && eligibilityInfo.reason) {
+            return `⚠️ ${foundPublisher.name}: ${eligibilityInfo.reason}`;
+        }
+        return undefined;
+    }, [foundPublisher, sortedOptions, eligibilityInfo]);
+
     return (
         <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
             <select
                 value={selectValue}
+                title={selectHoverTitle}
                 onChange={(e) => {
                     const id = e.target.value;
                     if (!id || id === '__unmatched__') {
@@ -703,15 +747,15 @@ const PublisherSelectInner = ({ part, publishers, value, displayName, onChange, 
                     );
                 })}
                 {refusedOverrideOptions.length > 0 && (
-                    <optgroup label="⚠️ Recusou / trocado nesta semana (forçar redesignação)">
-                        {refusedOverrideOptions.map(({ publisher: p, reason }) => (
+                    <optgroup label="⚠️ Recusou / bloqueado na troca nesta semana (forçar redesignação)">
+                        {refusedOverrideOptions.map(({ publisher: p, reason, refusalDetails5W }) => (
                             <option
                                 key={`refused-${p.id}`}
                                 value={p.id}
                                 style={{ color: '#b91c1c', fontStyle: 'italic' }}
-                                title={`⚠️ ${reason || 'Recusou ou foi substituído nesta semana'}. O motor continua pulando este publicador; selecione apenas para forçar a redesignação manualmente.`}
+                                title={`${refusalDetails5W ? refusalDetails5W.tooltipText : `⚠️ ${reason || 'Recusou ou foi bloqueado nesta semana'}`}\n\n(O motor continua pulando este publicador; selecione apenas para forçar a redesignação manualmente.)`}
                             >
-                                ⚠️ {p.name} (recusou/trocado — forçar)
+                                ⚠️ {p.name} ({refusalDetails5W?.dropdownTag || 'recusou/bloqueado — forçar'})
                             </option>
                         ))}
                     </optgroup>

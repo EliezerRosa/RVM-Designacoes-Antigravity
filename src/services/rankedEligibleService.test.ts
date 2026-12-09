@@ -353,16 +353,57 @@ test('PRESIDÊNCIA: derivadas do presidente (Comentários/Oração Inicial) não
     assert.equal(result.eligibleCandidates[0]?.publisher.id, mockElder.id);
 });
 
-test('M-12 MEMÓRIA DE RECUSA: quem foi substituído em qualquer parte da semana fica inelegível nas demais partes da semana', () => {
+test('M-12 MEMÓRIA DE RECUSA: troca administrativa pura (sem recusa/bloqueio explícito) NÃO bloqueia na semana; bloqueio explícito na troca BLOQUEIA com 5 W\'s', () => {
     const elderB: Publisher = { ...mockElder, id: 'pub-elder-b', name: 'Ancião B' };
-    const joias: WorkbookPart = { ...targetTreasuresPart, id: 'part-joias', tipoParte: 'Joias Espirituais', seq: 2, resolvedPublisherId: elderB.id, resolvedPublisherName: elderB.name, isSubstitution: true, substitutedPublisherName: mockElder.name };
+    const joias: WorkbookPart = {
+        ...targetTreasuresPart,
+        id: 'part-joias',
+        tipoParte: 'Joias Espirituais',
+        seq: 2,
+        resolvedPublisherId: elderB.id,
+        resolvedPublisherName: elderB.name,
+        isSubstitution: true,
+        substitutedPublisherName: mockElder.name,
+    };
 
-    const result = getRankedEligibleForPart(targetTreasuresPart, [targetTreasuresPart, joias], [mockElder, elderB], []);
-    const a = result.allCandidates.find(c => c.publisher.id === mockElder.id);
+    // 1) Troca administrativa sem refusalEntries: mockElder continua elegível para outra parte na semana
+    const adminSwapRes = getRankedEligibleForPart(targetTreasuresPart, [targetTreasuresPart, joias], [mockElder, elderB], []);
+    const aOpen = adminSwapRes.allCandidates.find(c => c.publisher.id === mockElder.id);
+    assert.equal(aOpen?.eligible, true, 'Troca administrativa sem indicação de bloqueio NÃO deve bloquear na semana');
+    assert.deepEqual(adminSwapRes.eligibleCandidates.map(c => c.publisher.id), [mockElder.id]);
 
-    assert.equal(a?.eligible, false);
-    assert.match(a?.reason || '', /Memória de Recusa/);
-    assert.equal(result.eligibleCandidates.length, 0, 'B já tem parte na semana e A foi substituído → ninguém');
+    // 2) Troca manual com indicação explícita de bloqueio na semana (via refusalEntries): BLOQUEIA com 5 W's completos
+    const blockedSwapRes = getRankedEligibleForPart(
+        targetTreasuresPart,
+        [targetTreasuresPart, joias],
+        [mockElder, elderB],
+        [],
+        {
+            refusalEntries: [{
+                kind: 'blocked_swap',
+                weekId: targetTreasuresPart.weekId,
+                partId: joias.id,
+                tipoParte: 'Joias Espirituais',
+                publisherName: mockElder.name,
+                reason: 'Viagem a trabalho | Bloqueio na semana indicado na troca por Eliezer (assumida por Ancião B)',
+                createdAt: '2026-08-10T11:30:00.000Z',
+                source: 'manual_replacement',
+                actorName: 'Eliezer',
+                replacedByName: elderB.name,
+            }],
+        }
+    );
+    const aBlocked = blockedSwapRes.allCandidates.find(c => c.publisher.id === mockElder.id);
+    assert.equal(aBlocked?.eligible, false);
+    assert.match(aBlocked?.reason || '', /Memória de Recusa/);
+    assert.match(aBlocked?.reason || '', /Bloqueado na troca/);
+    assert.ok(aBlocked?.refusalDetails5W, 'Deve expor metadados 5 W\'s');
+    assert.match(aBlocked?.refusalDetails5W?.tooltipText || '', /O quê:.*Joias Espirituais/);
+    assert.match(aBlocked?.refusalDetails5W?.tooltipText || '', /Quem:.*Ancião Teste.*Eliezer/);
+    assert.match(aBlocked?.refusalDetails5W?.tooltipText || '', /Quando:/);
+    assert.match(aBlocked?.refusalDetails5W?.tooltipText || '', /Por quê:.*Viagem a trabalho/);
+    assert.match(aBlocked?.refusalDetails5W?.tooltipText || '', /Onde\/Como:.*Troca manual/);
+    assert.equal(blockedSwapRes.eligibleCandidates.length, 0, 'B já tem parte na semana e A teve bloqueio explícito na troca → ninguém');
 });
 
 test('M-12 MEMÓRIA DE RECUSA: excludedPublisherNames (refusal_logs) torna o recusante inelegível na semana', () => {

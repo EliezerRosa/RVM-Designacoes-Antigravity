@@ -1,5 +1,37 @@
 import { useState } from 'react';
 import type { BaseChangeNotification } from '../../hooks/useChangeNotifications';
+import { Tooltip } from '../Tooltip';
+import { humanizeRefusalChannel } from '../../services/refusalMemoryService';
+
+function buildNotification5WTooltip(n: BaseChangeNotification): string {
+    const ext = n as BaseChangeNotification & {
+        publisher_name?: string | null;
+        reason?: string | null;
+        response?: string | null;
+        changed_fields?: string[] | null;
+    };
+    const who = ext.publisher_name && ext.author_label && ext.publisher_name.toLowerCase() !== ext.author_label.toLowerCase()
+        ? `${ext.publisher_name} (registrado por ${ext.author_label})`
+        : (ext.author_label || ext.publisher_name || 'Não informado');
+    const when = formatDate(n.created_at);
+    const why = ext.reason
+        || (Array.isArray(ext.changed_fields) && ext.changed_fields.length > 0 ? ext.changed_fields.join(', ') : '')
+        || n.summary;
+    const whereHow = n.source === 'sync'
+        ? 'Sincronização de cadastro'
+        : humanizeRefusalChannel(n.source, ext.reason || n.summary);
+    const impact = n.affected_part_count > 0
+        ? `\n• Impacto: ${n.affected_part_count} designação(ões) aguardando revisão/reatribuição`
+        : '';
+
+    return [
+        `• O quê: ${n.summary}`,
+        `• Quem: ${who}`,
+        `• Quando: ${when}`,
+        `• Por quê: ${why}`,
+        `• Onde/Como: ${whereHow}${impact}`,
+    ].join('\n');
+}
 
 const SEVERITY_STYLES: Record<string, { bg: string; border: string; icon: string }> = {
     critical: { bg: 'rgba(239, 68, 68, 0.12)', border: '#ef4444', icon: '🚨' },
@@ -98,9 +130,11 @@ export function ChangeNotificationsBanner<T extends BaseChangeNotification>({
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '12px' }}>
             {notifications.map(n => {
                 const style = SEVERITY_STYLES[n.severity] || SEVERITY_STYLES.info;
+                const tooltip5W = buildNotification5WTooltip(n);
                 return (
                     <div
                         key={n.id}
+                        title={tooltip5W}
                         style={{
                             background: style.bg,
                             borderLeft: `4px solid ${style.border}`,
@@ -113,12 +147,14 @@ export function ChangeNotificationsBanner<T extends BaseChangeNotification>({
                     >
                         <span style={{ fontSize: tone === 'light' ? '16px' : '20px' }}>{style.icon}</span>
                         <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ fontWeight: 600, color: tone === 'light' ? '#111827' : '#e2e8f0', marginBottom: '4px' }}>
-                                {n.summary}
-                            </div>
+                            <Tooltip content={tooltip5W} openOnHover>
+                                <div style={{ fontWeight: 600, color: tone === 'light' ? '#111827' : '#e2e8f0', marginBottom: '4px', cursor: 'help' }}>
+                                    {n.summary}
+                                </div>
+                            </Tooltip>
                             <div style={{ fontSize: '12px', color: tone === 'light' ? '#475569' : '#94a3b8' }}>
                                 Origem: <strong>{n.author_label}</strong> · {formatDate(n.created_at)}
-                                {n.affected_part_count > 0 && ` · ${n.affected_part_count} designação(ões) marcada(s) como needs_reassignment`}
+                                {n.affected_part_count > 0 && ` · ${n.affected_part_count} designação(ões) aguardando revisão/reatribuição`}
                             </div>
                         </div>
                         <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
@@ -197,9 +233,12 @@ function ExpandedModal<T extends BaseChangeNotification>({
             {notifications.length === 0 && <div style={{ color: '#94a3b8', fontSize: '13px' }}>Nenhuma pendente.</div>}
             {notifications.map(n => {
                 const style = SEVERITY_STYLES[n.severity] || SEVERITY_STYLES.info;
+                const tooltip5W = buildNotification5WTooltip(n);
                 return (
-                    <div key={n.id} style={{ background: style.bg, borderLeft: `3px solid ${style.border}`, padding: '10px', borderRadius: '6px', marginBottom: '8px' }}>
-                        <div style={{ color: '#e2e8f0', fontSize: '13px', marginBottom: '4px' }}>{n.summary}</div>
+                    <div key={n.id} title={tooltip5W} style={{ background: style.bg, borderLeft: `3px solid ${style.border}`, padding: '10px', borderRadius: '6px', marginBottom: '8px' }}>
+                        <Tooltip content={tooltip5W} openOnHover>
+                            <div style={{ color: '#e2e8f0', fontSize: '13px', marginBottom: '4px', cursor: 'help' }}>{n.summary}</div>
+                        </Tooltip>
                         <div style={{ color: '#94a3b8', fontSize: '11px' }}>{n.author_label} · {formatDate(n.created_at)}</div>
                         <div style={{ display: 'flex', gap: '6px', marginTop: '8px' }}>
                             {onReassign && n.affected_part_count > 0 && (

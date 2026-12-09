@@ -11,6 +11,7 @@ import { getStatusConfig } from '../constants/status';
 import { Tooltip } from './Tooltip';
 import type { PublisherProfileChangeNotification } from '../hooks/usePublisherProfileNotifications';
 import type { AvailabilityChangeNotification } from '../hooks/useAvailabilityNotifications';
+import type { ConfirmationChangeNotification } from '../hooks/useConfirmationNotifications';
 import { resolveReassignmentMeta } from '../utils/reassignmentReasonMeta';
 void React;
 
@@ -58,6 +59,7 @@ interface WorkbookTableProps {
     canGenerateRules?: boolean;
     profileChangeNotifications?: PublisherProfileChangeNotification[];
     availabilityChangeNotifications?: AvailabilityChangeNotification[];
+    confirmationChangeNotifications?: ConfirmationChangeNotification[];
     onDismissProfileNotification?: (id: number) => Promise<void> | void;
 }
 
@@ -72,6 +74,7 @@ export function WorkbookTable({
     canGenerateRules = false,
     profileChangeNotifications = [],
     availabilityChangeNotifications = [],
+    confirmationChangeNotifications = [],
     onDismissProfileNotification,
 }: WorkbookTableProps) {
     // Paginação por semana
@@ -244,10 +247,12 @@ export function WorkbookTable({
                                                 publisher: matchedPub,
                                                 profileNotifications: profileChangeNotifications,
                                                 availabilityNotifications: availabilityChangeNotifications,
+                                                confirmationNotifications: confirmationChangeNotifications,
                                             });
                                             return (
-                                                <Tooltip content={reassignMeta.tooltipText}>
+                                                <Tooltip content={reassignMeta.tooltipText} openOnHover>
                                                     <span
+                                                        title={reassignMeta.tooltipText}
                                                         style={{
                                                             background: reassignMeta.chipStyle.background,
                                                             color: reassignMeta.chipStyle.color,

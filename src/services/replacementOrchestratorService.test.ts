@@ -482,3 +482,50 @@ test('ReplacementOrchestrator - higiene Z-API remove termos técnicos/código e 
         zapiOrchestrator.logDispatch = origLogDispatch;
     }
 });
+
+test('ReplacementOrchestrator - executeHumanFallbackAlert envia todos os 5 W\'s ao Admin', async () => {
+    const origGetAdminPhones = zapiOrchestrator.getAdminPhones;
+    const origSendText = zapiOrchestrator.sendTextDirect;
+    const origLogDispatch = zapiOrchestrator.logDispatch;
+    const sent: Array<{ phone: string; text: string }> = [];
+
+    zapiOrchestrator.getAdminPhones = async () => ['27999990000'];
+    zapiOrchestrator.sendTextDirect = async (phone: string, text: string) => {
+        sent.push({ phone, text });
+        return { success: true, messageId: 'fb-5w' };
+    };
+    zapiOrchestrator.logDispatch = async () => {};
+
+    try {
+        const part = makePart({
+            id: 'part-fallback-5w',
+            weekId: '2026-12-14',
+            weekDisplay: '14-20 de Dezembro',
+            date: '2026-12-14',
+            tipoParte: 'Presidente',
+            tituloParte: 'Presidente',
+            funcao: 'Titular',
+            resolvedPublisherId: undefined,
+            resolvedPublisherName: '',
+            rawPublisherName: '',
+            substitutedPublisherName: 'Marcos Santos',
+            hadRefusal: true,
+            reassignmentReason: '❌ Não poderei',
+            reassignmentMarkedAt: '2026-12-09T11:08:10Z',
+        });
+
+        await replacementOrchestratorService.executeHumanFallbackAlert('part-fallback-5w', [part], []);
+
+        assert.equal(sent.length, 1);
+        assert.match(sent[0].text, /Substituição Manual Necessária/);
+        assert.match(sent[0].text, /\*O quê\*:/);
+        assert.match(sent[0].text, /\*Quem saiu\*:\s*Marcos Santos/);
+        assert.match(sent[0].text, /\*Quando\*:/);
+        assert.match(sent[0].text, /\*Por quê\*:/);
+        assert.match(sent[0].text, /\*Onde\/Como\*:/);
+    } finally {
+        zapiOrchestrator.getAdminPhones = origGetAdminPhones;
+        zapiOrchestrator.sendTextDirect = origSendText;
+        zapiOrchestrator.logDispatch = origLogDispatch;
+    }
+});
