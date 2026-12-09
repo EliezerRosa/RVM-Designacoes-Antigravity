@@ -298,7 +298,7 @@ test('confirmPresidePrivilegeChange: SM ativando aborta se qualquer etapa for ca
 test('ELIGIBILITY_RULES_VERSION permanece sincronizada com RULES_TEXT_VERSION (invariante de motor)', () => {
     assert.match(ELIGIBILITY_RULES_VERSION, /^\d{4}-\d{2}-\d{2}\.\d{2}$/);
     assert.equal(ELIGIBILITY_RULES_VERSION, RULES_TEXT_VERSION);
-    assert.equal(ELIGIBILITY_RULES_VERSION, '2026-12-07.02');
+    assert.equal(ELIGIBILITY_RULES_VERSION, '2026-12-09.01');
 });
 
 test('PRIVILÉGIOS GRANULARES (extendedPrivileges): bloqueia SM sem life_talk em Vida Cristã, libera em Joias/EBC e respeita Decisão A2 para Ancião', () => {
@@ -440,6 +440,93 @@ test('PRIVILÉGIOS GRANULARES (extendedPrivileges): bloqueia SM sem life_talk em
             secao: EnumSecao.MINISTERIO,
             partTitle: '4. Iniciando conversas - Ajudante',
             titularGender: 'brother',
+        }).eligible,
+        true
+    );
+});
+
+test('PRIVILÉGIO MESTRE ORAÇÃO (midweek.prayer): inibe e aprova qualquer tipo de oração (inicial ou final)', () => {
+    // Sem midweek.prayer: bloqueado tanto em Oração Inicial quanto Oração Final, mesmo com open_prayer/close_prayer/chairman residuais
+    const elderWithoutMasterPrayer: Publisher = {
+        ...elder,
+        id: 'e-no-prayer',
+        name: 'Ancião Sem Oração Mestre',
+        canonicalProfile: {
+            contractVersion: '2026-12-06.01',
+            extendedPrivileges: ['midweek.chairman', 'midweek.open_prayer', 'midweek.close_prayer'],
+            congregationRoles: [],
+            domainCapabilities: [],
+        },
+    };
+    const resInitBlocked = checkEligibility(elderWithoutMasterPrayer, EnumModalidade.ORACAO, EnumFuncao.TITULAR, {
+        secao: EnumSecao.INICIO,
+        partTitle: 'Oração Inicial',
+        isOracaoInicial: true,
+    });
+    assert.equal(resInitBlocked.eligible, false);
+    assert.match(resInitBlocked.reason || '', /Não tem privilégio de orar/);
+
+    const resFinalBlocked = checkEligibility(elderWithoutMasterPrayer, EnumModalidade.ORACAO, EnumFuncao.TITULAR, {
+        secao: EnumSecao.FINAL,
+        partTitle: 'Oração Final',
+        isOracaoFinal: true,
+    });
+    assert.equal(resFinalBlocked.eligible, false);
+    assert.match(resFinalBlocked.reason || '', /Não tem privilégio de orar/);
+
+    // Com midweek.prayer (mesmo sem open_prayer/close_prayer): aprova Oração Final para irmão batizado e Oração Inicial para quem preside
+    const brotherMasterPrayerOnly: Publisher = {
+        ...brother,
+        id: 'b-master-prayer',
+        name: 'Irmão Com Oração Mestre',
+        canonicalProfile: {
+            contractVersion: '2026-12-06.01',
+            extendedPrivileges: ['midweek.prayer'],
+            congregationRoles: [],
+            domainCapabilities: [],
+        },
+    };
+    assert.equal(
+        checkEligibility(brotherMasterPrayerOnly, EnumModalidade.ORACAO, EnumFuncao.TITULAR, {
+            secao: EnumSecao.FINAL,
+            partTitle: 'Oração Final',
+            isOracaoFinal: true,
+        }).eligible,
+        true
+    );
+    assert.equal(
+        checkEligibility(brotherMasterPrayerOnly, EnumModalidade.ORACAO, EnumFuncao.TITULAR, {
+            secao: EnumSecao.INICIO,
+            partTitle: 'Oração Inicial',
+            isOracaoInicial: true,
+        }).eligible,
+        false
+    );
+
+    const elderMasterPrayerOnly: Publisher = {
+        ...elder,
+        id: 'e-master-prayer',
+        name: 'Ancião Com Oração Mestre',
+        canonicalProfile: {
+            contractVersion: '2026-12-06.01',
+            extendedPrivileges: ['midweek.chairman', 'midweek.prayer'],
+            congregationRoles: [],
+            domainCapabilities: [],
+        },
+    };
+    assert.equal(
+        checkEligibility(elderMasterPrayerOnly, EnumModalidade.ORACAO, EnumFuncao.TITULAR, {
+            secao: EnumSecao.INICIO,
+            partTitle: 'Oração Inicial',
+            isOracaoInicial: true,
+        }).eligible,
+        true
+    );
+    assert.equal(
+        checkEligibility(elderMasterPrayerOnly, EnumModalidade.ORACAO, EnumFuncao.TITULAR, {
+            secao: EnumSecao.FINAL,
+            partTitle: 'Oração Final',
+            isOracaoFinal: true,
         }).eligible,
         true
     );

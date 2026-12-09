@@ -25,7 +25,7 @@ type TipoParte = typeof EnumTipoParte[keyof typeof EnumTipoParte];
 type Funcao = typeof EnumFuncao[keyof typeof EnumFuncao];
 
 // Bump obrigatório a cada mudança de regra em eligibility/ranked/unifiedRotation/generation — vai para o audit_log de cada geração.
-export const ELIGIBILITY_RULES_VERSION = '2026-12-07.02'; // .02: checagem granular por canonicalProfile.extendedPrivileges (midweek.gems, life_talk, treasures_talk, ministry_discussion, bible_reading, student_*) com fallback legado e Decisão A2
+export const ELIGIBILITY_RULES_VERSION = '2026-12-09.01'; // .01: midweek.prayer ("Oração") como status mestre inibidor/aprovador para Oração Inicial/Final + M-12 refinada (trocas administrativas não bloqueiam salvo indicação explícita)
 
 export interface EligibilityContext {
     date?: string;           // Data da reunião (para verificar disponibilidade)
@@ -885,12 +885,16 @@ function checkCanonicalPrivilege(
                 : { eligible: false, reason: 'Não tem privilégio de presidir' };
 
         case EnumModalidade.ORACAO:
+            // Regra canônica (2026-12-09): o privilégio "Oração" (`midweek.prayer`) é o status mestre
+            // inibidor/aprovador para qualquer tipo de oração (inicial ou final). Sem `midweek.prayer`,
+            // bloqueia mesmo se houver chaves residuais `open_prayer`/`close_prayer`.
+            if (!ext.has('midweek.prayer')) {
+                return { eligible: false, reason: 'Não tem privilégio de orar' };
+            }
             if (context.isOracaoInicial && !ext.has('midweek.chairman') && !ext.has('midweek.chairman_aux')) {
                 return { eligible: false, reason: 'Oração inicial requer privilégio de presidir' };
             }
-            return ext.has('midweek.prayer') || ext.has('midweek.open_prayer') || ext.has('midweek.close_prayer')
-                ? { eligible: true }
-                : { eligible: false, reason: 'Não tem privilégio de orar' };
+            return { eligible: true };
 
         case EnumModalidade.DISCURSO_ENSINO: {
             if (context.secao === EnumSecao.VIDA_CRISTA) {

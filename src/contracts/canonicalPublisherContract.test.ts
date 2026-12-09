@@ -147,6 +147,19 @@ test('canonicalPublisherContract - projects canonical privileges to legacy engin
     assert.equal(smGemsReader.privilegesBySection.canParticipateInTreasures, true);
     assert.equal(smGemsReader.privilegesBySection.canParticipateInMinistry, true);
     assert.equal(smGemsReader.isHelperOnly, false);
+
+    // Privilégio mestre "Oração" (midweek.prayer) é único inibidor/aprovador de canPray
+    const residualOnlyPrayer = projectLegacyPrivilegesFromCanonical(
+        ['midweek.open_prayer', 'midweek.close_prayer'],
+        { gender: 'brother', condition: 'Publicador', isBaptized: true }
+    );
+    assert.equal(residualOnlyPrayer.privileges.canPray, false);
+
+    const masterPrayerOnly = projectLegacyPrivilegesFromCanonical(
+        ['midweek.prayer'],
+        { gender: 'brother', condition: 'Publicador', isBaptized: true }
+    );
+    assert.equal(masterPrayerOnly.privileges.canPray, true);
 });
 
 test('canonicalPublisherContract - resolves primary canonical funcao and preserves announcement board role', () => {

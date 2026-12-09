@@ -489,11 +489,9 @@ export function projectLegacyPrivilegesFromCanonical(
         canPreside: isElder && (allowed.has('midweek.chairman') || allowed.has('midweek.chairman_aux')),
         canConductCBS: isElder && allowed.has('midweek.cbs_conductor'),
         canReadCBS: isBrother && allowed.has('midweek.cbs_reader'),
-        canPray: isBrother && subject.isBaptized && (
-            allowed.has('midweek.prayer') ||
-            allowed.has('midweek.open_prayer') ||
-            allowed.has('midweek.close_prayer')
-        ),
+        // Privilégio mestre "Oração" (`midweek.prayer`) é o único inibidor/aprovador de `canPray`
+        // para qualquer tipo de oração (inicial ou final).
+        canPray: isBrother && subject.isBaptized && allowed.has('midweek.prayer'),
         canGiveTalks: isBrother && (
             allowed.has('midweek.treasures_talk') ||
             allowed.has('midweek.gems') ||
