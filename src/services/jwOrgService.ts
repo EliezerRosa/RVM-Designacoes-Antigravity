@@ -469,12 +469,14 @@ export function parseWorkbookHtml(html: string, weekDate: Date): JwFetchResult {
         let finalTipo = tipo;
         let finalNeedsHelper = needsHelper;
         if (tipo === 'Explicando Suas Crenças') {
+            const descTrim = (descricao || '').trim().toLowerCase();
+            const descStartsDemo = descTrim.startsWith('demonstração') || descTrim.startsWith('demonstracao');
             const allText = `${descricao} ${detalhes}`.toLowerCase();
-            const descSaysDiscurso = allText.includes('discurso');
+            const descSaysDiscurso = !descStartsDemo && allText.includes('discurso');
             if (descSaysDiscurso) {
                 finalTipo = 'Discurso de Estudante';
                 finalNeedsHelper = false;
-                console.log(`[jwOrgService] Reclassificação: "${title}" → Discurso de Estudante (descrição contém "discurso")`);
+                console.log(`[jwOrgService] Reclassificação: "${title}" → Discurso de Estudante (descrição indica discurso, S-38 §11)`);
             }
         }
         const modalidade = TIPO_TO_MODALIDADE[finalTipo] || 'Demonstração';

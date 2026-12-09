@@ -44,8 +44,8 @@ export interface CanonicalPrivilegeDefinition {
 
 export const CANONICAL_PRIVILEGE_CATALOG = [
     // Meio de Semana (RVM)
-    { key: 'midweek.chairman', label: 'Presidente da RVM', domain: 'midweek', sexRule: 'male', minCondition: 'Ancião', requiresBaptism: true },
-    { key: 'midweek.chairman_aux', label: 'Presidente Sala Auxiliar', domain: 'midweek', sexRule: 'male', minCondition: 'Ancião', requiresBaptism: true },
+    { key: 'midweek.chairman', label: 'Presidente da RVM', domain: 'midweek', sexRule: 'male', minCondition: 'Servo Ministerial', requiresBaptism: true },
+    { key: 'midweek.chairman_aux', label: 'Dirigente de Sala Adicional (Sala B)', domain: 'midweek', sexRule: 'male', minCondition: 'Servo Ministerial', requiresBaptism: true },
     { key: 'midweek.treasures_talk', label: 'Discurso (Tesouros)', domain: 'midweek', sexRule: 'male', minCondition: 'Servo Ministerial', requiresBaptism: true },
     { key: 'midweek.gems', label: 'Joias Espirituais', domain: 'midweek', sexRule: 'male', minCondition: 'Servo Ministerial', requiresBaptism: true },
     { key: 'midweek.bible_reading', label: 'Leitura da Bíblia', domain: 'midweek', sexRule: 'male', minCondition: 'Publicador', requiresBaptism: false },
@@ -54,7 +54,7 @@ export const CANONICAL_PRIVILEGE_CATALOG = [
     { key: 'midweek.student_bible_study', label: 'Fazendo Discípulos / Estudo', domain: 'midweek', sexRule: 'any', minCondition: 'Publicador', requiresBaptism: false },
     { key: 'midweek.student_talk', label: 'Discurso de Estudante', domain: 'midweek', sexRule: 'male', minCondition: 'Publicador', requiresBaptism: false },
     { key: 'midweek.student_helper', label: 'Ajudante (Demonstrações)', domain: 'midweek', sexRule: 'any', minCondition: 'Publicador', requiresBaptism: false },
-    { key: 'midweek.ministry_discussion', label: 'Consideração FSM', domain: 'midweek', sexRule: 'male', minCondition: 'Servo Ministerial', requiresBaptism: true },
+    { key: 'midweek.ministry_discussion', label: 'Consideração no Ministério (O que você diria? / Como ter mais alegria)', domain: 'midweek', sexRule: 'male', minCondition: 'Servo Ministerial', requiresBaptism: true },
     { key: 'midweek.life_talk', label: 'Nossa Vida Cristã', domain: 'midweek', sexRule: 'male', minCondition: 'Servo Ministerial', requiresBaptism: true },
     { key: 'midweek.local_needs', label: 'Necessidades Locais', domain: 'midweek', sexRule: 'male', minCondition: 'Ancião', requiresBaptism: true },
     { key: 'midweek.cbs_conductor', label: 'Dirigente do EBC', domain: 'midweek', sexRule: 'male', minCondition: 'Ancião', requiresBaptism: true },
@@ -73,8 +73,8 @@ export const CANONICAL_PRIVILEGE_CATALOG = [
 
     // Apoio & Áudio/Vídeo
     { key: 'support.attendant', label: 'Indicador', domain: 'support', sexRule: 'male', minCondition: 'Publicador', requiresBaptism: true },
-    { key: 'support.security_attendant', label: 'Indicador de Segurança', domain: 'support', sexRule: 'male', minCondition: 'Publicador', requiresBaptism: true },
-    { key: 'support.microphones', label: 'Microfones', domain: 'support', sexRule: 'male', minCondition: 'Publicador', requiresBaptism: false },
+    { key: 'support.security_attendant', label: 'Indicador de Entrada (Segurança)', domain: 'support', sexRule: 'male', minCondition: 'Publicador', requiresBaptism: true },
+    { key: 'support.microphones', label: 'Microfone Volante', domain: 'support', sexRule: 'male', minCondition: 'Publicador', requiresBaptism: false },
     { key: 'support.audio_console', label: 'Operador de Áudio', domain: 'support', sexRule: 'male', minCondition: 'Publicador', requiresBaptism: false },
     { key: 'support.video', label: 'Operador de Vídeo', domain: 'support', sexRule: 'male', minCondition: 'Publicador', requiresBaptism: false },
     { key: 'support.stage', label: 'Palco', domain: 'support', sexRule: 'male', minCondition: 'Publicador', requiresBaptism: false },
@@ -84,12 +84,24 @@ export const CANONICAL_PRIVILEGE_CATALOG = [
 
     // Serviço de Campo & Limpeza
     { key: 'field.conduct_meeting', label: 'Dirigente de Saída de Campo', domain: 'field', sexRule: 'male', minCondition: 'Publicador', requiresBaptism: true },
-    { key: 'field.group_assistant', label: 'Ajudante de Grupo de Campo', domain: 'field', sexRule: 'male', minCondition: 'Publicador', requiresBaptism: true },
+    { key: 'field.group_assistant', label: 'Ajudante de Grupo de Campo (Grupos de Campo)', domain: 'field', sexRule: 'male', minCondition: 'Publicador', requiresBaptism: true },
     { key: 'field.public_witnessing', label: 'Testemunho Público', domain: 'field', sexRule: 'any', minCondition: 'Publicador', requiresBaptism: true },
     { key: 'cleaning.general', label: 'Limpeza do Salão', domain: 'cleaning', sexRule: 'any', minCondition: 'Publicador', requiresBaptism: false },
 ] as const;
 
 export type CanonicalPrivilegeKey = typeof CANONICAL_PRIVILEGE_CATALOG[number]['key'];
+
+/**
+ * Chaves derivadas ou sem controle editável independente na matriz canônica de privilégios:
+ * preservadas no tipo por retrocompatibilidade, mas ocultadas no formulário de cadastro de Publicadores
+ * para espelhar fielmente os controles editáveis e a chave mestra "Oração" (`midweek.prayer`).
+ */
+export const HIDDEN_FORM_PRIVILEGE_KEYS: ReadonlySet<CanonicalPrivilegeKey> = new Set<CanonicalPrivilegeKey>([
+    'midweek.open_prayer',
+    'midweek.close_prayer',
+    'midweek.local_needs',
+    'support.stream',
+]);
 
 export const CANONICAL_CONGREGATION_ROLES = [
     { key: 'cca', label: 'Coordenador do Corpo de Anciãos', canonicalFuncao: 'Coordenador do Corpo de Anciãos' as Funcao },
@@ -462,6 +474,7 @@ export function projectLegacyPrivilegesFromCanonical(
     );
     const isBrother = subject.gender === 'brother';
     const isElder = subject.condition === 'Ancião' || subject.condition === 'Anciao';
+    const isElderOrMS = isElder || subject.condition === 'Servo Ministerial';
 
     const hasAnyStudentTitular =
         allowed.has('midweek.student_init_call') ||
@@ -469,6 +482,8 @@ export function projectLegacyPrivilegesFromCanonical(
         allowed.has('midweek.student_bible_study') ||
         allowed.has('midweek.student_talk') ||
         allowed.has('midweek.bible_reading');
+
+    const hasAnyStudentPart = hasAnyStudentTitular || allowed.has('midweek.student_helper');
 
     const hasAnyTeaching =
         allowed.has('midweek.treasures_talk') ||
@@ -482,11 +497,12 @@ export function projectLegacyPrivilegesFromCanonical(
     const elderCanDoStudentParts = isElder
         ? subject.preserveElderStudentParts
             ? Boolean(subject.existingElderCanDoStudentParts)
-            : hasAnyStudentTitular
+            : hasAnyStudentPart
         : false;
 
     const privileges: PublisherPrivileges = {
-        canPreside: isElder && (allowed.has('midweek.chairman') || allowed.has('midweek.chairman_aux')),
+        // S-38-T §25 e §27: Anciãos ou SM qualificados formalmente habilitados
+        canPreside: isElderOrMS && (allowed.has('midweek.chairman') || allowed.has('midweek.chairman_aux')),
         canConductCBS: isElder && allowed.has('midweek.cbs_conductor'),
         canReadCBS: isBrother && allowed.has('midweek.cbs_reader'),
         // Privilégio mestre "Oração" (`midweek.prayer`) é o único inibidor/aprovador de `canPray`

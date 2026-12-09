@@ -12,7 +12,7 @@ import { toLocalISODate } from '../utils/dateUtils';
 
 // Deve ser igual a ELIGIBILITY_RULES_VERSION sempre que o texto de regras lido pelo agente for atualizado
 // (AdminDashboard audita a sincronia). Bump manual = confirmação de que o prompt reflete o motor.
-export const RULES_TEXT_VERSION = '2026-12-09.01';
+export const RULES_TEXT_VERSION = '2026-12-09.02';
 
 // ===== Tipos =====
 
@@ -830,14 +830,14 @@ REGRAS DE ELEGIBILIDADE DO SISTEMA:
    - Somente irmãos (gender = brother)
    - Qualquer publicador qualificado
 
-5. DEMONSTRAÇÃO:
+5. DEMONSTRAÇÃO (S-38-T 8/26 §7, §8, §10 e §11):
    - PRIORIDADE ABSOLUTA: Designe IRMÃS sempre que possível.
    - Irmãos só devem ser designados se nenhuma irmã estiver disponível.
-   - AJUDANTE: DEVE ser OBRIGATORIAMENTE do mesmo sexo que o titular.
-   - Irmã + Irmã = OK
-   - Irmão + Irmão = OK
-   - Irmão + Irmã = PROIBIDO (Incompatibilidade de gênero)
-   - Irmã + Irmão = PROIBIDO (Incompatibilidade de gênero)
+   - AJUDANTE:
+     · Iniciando conversas (§7) e Explicando suas crenças em formato demonstração (§11): mesmo sexo OU membro da família (cônjuge / pai-filho).
+     · Cultivando o interesse (§8) e Fazendo discípulos (§10): ESTRITAMENTE do mesmo sexo (sem exceção para parente de sexo oposto).
+   - "O que você diria?" (§9): Consideração de ensino na seção Ministério — Ancião ou Servo Ministerial qualificado com privilégio de Consideração no Ministério.
+   - "Explicando suas crenças" (§11): quando for DISCURSO, exclusivo de estudante do sexo masculino com privilégio de Discurso de Estudante.
 
 6. DISCURSO DE ESTUDANTE:
    - Somente irmãos
@@ -856,13 +856,13 @@ SISTEMA DE ROTAÇÃO (modelo lexicográfico — versão ${ELIGIBILITY_RULES_VERS
 - Passo 1 — FAIXA (bucket; menor vem primeiro, vence qualquer outro critério):
   · Presidente: faixa = nº de presidências nas últimas ${ROTATION_CONFIG.PRESIDENCY_CYCLE_WINDOW_WEEKS} semanas (fila cíclica: ninguém preside pela k+1ª vez enquanto houver elegível disponível com k).
   · Dirigente EBC: faixa = nº de conduções do EBC nas últimas ${ROTATION_CONFIG.CBS_CONDUCTOR_CYCLE_WINDOW_WEEKS} semanas (fila cíclica: ninguém dirige pela k+1ª vez enquanto houver elegível disponível com k).
-  · Partes de estudante (leitura, demonstração, discurso de estudante): ancião/SM sem nenhuma parte de estudante (titular ou ajudante) em ±${ROTATION_CONFIG.STUDENT_PART_GUARANTEE_WEEKS} semanas → faixa 0 (antes das irmãs), no máximo ${ROTATION_CONFIG.STUDENT_GUARANTEE_MAX_PER_WEEK} por semana (no caso de ancião, requer privilégio elderCanDoStudentParts ativo). Fora disso: demonstração irmãs 1 › irmãos 2 › SM 3 › anciãos 4; leitura/discurso publicador 1 › SM 2 › ancião 3. Em Discurso de Estudante, aplica-se o Bônus de Ineditismo Anual (candidatos com 0 discursos no ano civil vêm primeiro).
+  · Partes de estudante (leitura, demonstração, discurso de estudante): ancião/SM sem nenhuma parte de estudante (titular ou ajudante) em ±${ROTATION_CONFIG.STUDENT_PART_GUARANTEE_WEEKS} semanas → faixa 0 (antes das irmãs), no máximo ${ROTATION_CONFIG.STUDENT_GUARANTEE_MAX_PER_WEEK} por semana (no caso de ancião, requer privilégio granular de estudante ativo conforme S-38 §6). Fora disso: demonstração irmãs 1 › irmãos 2 › SM 3 › anciãos 4; leitura/discurso publicador 1 › SM 2 › ancião 3. Em Discurso de Estudante, aplica-se o Bônus de Ineditismo Anual (candidatos com 0 discursos no ano civil vêm primeiro).
   · Leitor EBC: publicador 1 › SM 2 › ancião 3. Oração Final: escalonamento graduado por absorção/continuidade — sem outra parte 1 › estudante/ajudante/leitura 2 › parte de ensino/Vida Cristã 3 › Dirigente EBC 4 › Presidente (último recurso emergencial) 5; isenta de conflito com apoio mecânico.
 - Passo 2 — dentro da faixa, ordem ESTRITA: (1) menor proximidade de qualquer parte MAIN em ±${ROTATION_CONFIG.HEAVY_ROLE_RADIUS} semanas (passado e futuro, graduada pela distância); (2) menor carga em ±12 semanas (partes passadas E já marcadas); (3) mais semanas desde a última vez NESTA parte; (4) há mais tempo sem qualquer parte; (5) menos participações no ano; (6) menor conflito mecânico de baixo peso (ex.: Microfone/Palco só desempata quando a carga RVM empata); (7) nome.
 - MAIN = toda parte designável exceto Oração Final, cânticos e derivadas do presidente. Ajudante conta como MAIN. Necessidades Locais conta.
 - Oração Final e designações mecânicas (Áudio/Vídeo, Indicadores, Microfones, Palco) NUNCA entram como carga RVM nem distorcem cooldown/faixa de rotação.
 - GATES relaxáveis (nunca deixam parte vazia; relaxam em cascata se o pool esvaziar): apoio mecânico na mesma reunião escalonado por absorção/continuidade (Cabine Áudio/Vídeo/Zoom nível 4 > Segurança nível 3 > Indicador Auditório nível 2 > Microfones/Palco nível 1 — relaxa primeiro nível 1, depois 2, 3 e só em último caso 4, sem nunca piorar faixa nem trocar candidato descansado na RVM por alguém recente); não repetir a MESMA parte em ±${ROTATION_CONFIG.HEAVY_ROLE_RADIUS} sem; Alta Visibilidade cruzada de ancião (não colar Presidente ↔ Dirigente EBC em ±${ROTATION_CONFIG.HIGH_VISIBILITY_ELDER_RADIUS_WEEKS} sem); rotação intra-seção (Tesouros: Discurso↔Joias; Vida Cristã: Parte VC↔Dirigente EBC — aplicada sem nunca piorar a faixa nem trocar um candidato descansado por alguém colado em semana recente); alternância FSM e par recente (regras B e C abaixo).
-- GATES absolutos: elegibilidade estrutural, privilégios granulares (quando presentes em canonicalProfile.extendedPrivileges: midweek.prayer como chave mestra inibidora/aprovadora de qualquer oração inicial/final, midweek.life_talk, midweek.treasures_talk, midweek.gems, midweek.ministry_discussion, midweek.bible_reading, midweek.student_*, mantendo elderCanDoStudentParts para Anciãos e fallback legado), disponibilidade, uma parte por semana (identificada por ID + nomes conhecidos/aliases, evitando duplicidade mesmo após renomeação cadastral; exceto Oração Final), Memória de Recusa (M-12: quem recusou ou teve bloqueio explícito indicado na troca numa semana não recebe nenhuma parte dessa semana; trocas administrativas sem bloqueio explícito não bloqueiam).
+- GATES absolutos: elegibilidade estrutural (S-38-T 8/26), privilégios granulares (quando presentes em canonicalProfile.extendedPrivileges: midweek.prayer como chave mestra inibidora/aprovadora de qualquer oração inicial/final, midweek.life_talk, midweek.treasures_talk, midweek.gems, midweek.ministry_discussion p/ Consideração e "O que você diria?", midweek.bible_reading, midweek.student_* inclusive para Anciãos conforme S-38 §6, com fallback legado apenas sem perfil granular), disponibilidade, uma parte por semana (identificada por ID + nomes conhecidos/aliases, evitando duplicidade mesmo após renomeação cadastral; exceto Oração Final), Memória de Recusa (M-12: quem recusou ou teve bloqueio explícito indicado na troca numa semana não recebe nenhuma parte dessa semana; trocas administrativas sem bloqueio explícito não bloqueiam).
 - HISTÓRICO: toda parte com publicador em status vivo (PROPOSTA/DESIGNADA/CONCLUIDA) conta como participação; CANCELADA e REJEITADA NÃO contam, mesmo com nome na linha.
 
 BLOQUEIOS AUTOMÁTICOS:
@@ -873,11 +873,11 @@ BLOQUEIOS AUTOMÁTICOS:
 
 REGRAS DO MOTOR AUTOMÁTICO (aplicadas SÓ na geração automática; designação manual fica livre):
 
-A. BLINDAGEM BIDIRECIONAL DE GÊNERO (Titular ↔ Ajudante) COM BYPASS DE PARENTESCO (cônjuge / pai-filho):
+A. BLINDAGEM BIDIRECIONAL DE GÊNERO (Titular ↔ Ajudante) CONFORME S-38-T (8/26) §7, §8, §10 e §11:
    - A dupla de demonstração DEVE ser do mesmo sexo (irmão+irmão ou irmã+irmã), quer esteja sendo escolhido o Titular ou o Ajudante.
-   - Cônjuges podem ser par mesmo em demonstrações independente do gênero (marido e esposa).
-   - Pai/mãe e filho(a) também podem ser par independente do gênero.
-   - Motor automático e validação de elegibilidade barram estritamente pares de sexo oposto sem parentesco comprovado.
+   - Em "Iniciando conversas" (§7) e "Explicando suas crenças" demonstração (§11): cônjuges e pai/mãe+filho(a) podem formar par independente do gênero.
+   - Em "Cultivando o interesse" (§8) e "Fazendo discípulos" (§10): exigência ESTRITA de mesmo sexo (sem bypass de parente de sexo oposto, conforme km 5/97 p. 3).
+   - Motor automático e validação de elegibilidade barram estritamente pares fora dessa regra.
 
 B. ALTERNÂNCIA FSM (Titular ↔ Ajudante) — janela ${ROTATION_CONFIG.ROLE_ALTERNATION_WINDOW_WEEKS} semanas:
    - Em partes FSM (leitura, demonstração, discurso estudante), o Motor força alternância bidirecional.

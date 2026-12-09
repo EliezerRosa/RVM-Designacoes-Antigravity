@@ -69,8 +69,33 @@ test('canonicalPublisherContract - validates structural privilege rules (I-P3)',
         }),
         true
     );
+    // S-38-T §25 e §27: SM qualificado pode estruturalmente receber Presidência / Sala B (mas Publicador comum não, e EBC continua só Ancião)
     assert.equal(
         isPrivilegeAllowedForPublisher('midweek.chairman', {
+            gender: 'brother',
+            condition: 'Publicador',
+            isBaptized: true,
+        }),
+        false
+    );
+    assert.equal(
+        isPrivilegeAllowedForPublisher('midweek.chairman', {
+            gender: 'brother',
+            condition: 'Servo Ministerial',
+            isBaptized: true,
+        }),
+        true
+    );
+    assert.equal(
+        isPrivilegeAllowedForPublisher('midweek.chairman_aux', {
+            gender: 'brother',
+            condition: 'Servo Ministerial',
+            isBaptized: true,
+        }),
+        true
+    );
+    assert.equal(
+        isPrivilegeAllowedForPublisher('midweek.cbs_conductor', {
             gender: 'brother',
             condition: 'Servo Ministerial',
             isBaptized: true,

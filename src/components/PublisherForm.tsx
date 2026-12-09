@@ -1,8 +1,9 @@
 import { useState, useEffect, useCallback } from 'react'
 import type { Condition, Funcao, Gender, Publisher, PublisherPrivileges, PublisherPrivilegesBySection } from '../types'
-import { getWeekMondayId, canDisplayElderStudentPartsPrivilege, confirmPresidePrivilegeChange } from '../services/eligibilityService'
+import { getWeekMondayId, confirmPresidePrivilegeChange } from '../services/eligibilityService'
 import {
     CANONICAL_PRIVILEGE_CATALOG,
+    HIDDEN_FORM_PRIVILEGE_KEYS,
     isPrivilegeAllowedForPublisher,
     normalizeCanonicalProfile,
     projectLegacyPrivilegesFromCanonical,
@@ -15,15 +16,19 @@ import { RoleManagerModal } from './admin/RoleManagerModal'
 
 type PrivilegeDomainTab = 'midweek' | 'weekend' | 'support' | 'field_cleaning'
 
+const VISIBLE_FORM_PRIVILEGE_CATALOG = CANONICAL_PRIVILEGE_CATALOG.filter(
+    item => !HIDDEN_FORM_PRIVILEGE_KEYS.has(item.key)
+)
+
 const PRIVILEGE_DOMAIN_TABS: ReadonlyArray<{
     id: PrivilegeDomainTab
     label: string
     domains: CanonicalPrivilegeDomain[]
 }> = [
-    { id: 'midweek', label: 'Meio de Semana (18)', domains: ['midweek'] },
-    { id: 'weekend', label: 'Fim de Semana (6)', domains: ['weekend'] },
-    { id: 'support', label: 'Apoio & A/V (9)', domains: ['support'] },
-    { id: 'field_cleaning', label: 'Campo & Limpeza (4)', domains: ['field', 'cleaning'] },
+    { id: 'midweek', label: `Meio de Semana (${VISIBLE_FORM_PRIVILEGE_CATALOG.filter(i => i.domain === 'midweek').length})`, domains: ['midweek'] },
+    { id: 'weekend', label: `Fim de Semana (${VISIBLE_FORM_PRIVILEGE_CATALOG.filter(i => i.domain === 'weekend').length})`, domains: ['weekend'] },
+    { id: 'support', label: `Apoio & A/V (${VISIBLE_FORM_PRIVILEGE_CATALOG.filter(i => i.domain === 'support').length})`, domains: ['support'] },
+    { id: 'field_cleaning', label: `Campo & Limpeza (${VISIBLE_FORM_PRIVILEGE_CATALOG.filter(i => i.domain === 'field' || i.domain === 'cleaning').length})`, domains: ['field', 'cleaning'] },
 ]
 
 function inferExtendedPrivilegesFromLegacy(p: Publisher): CanonicalPrivilegeKey[] {
@@ -37,8 +42,6 @@ function inferExtendedPrivilegesFromLegacy(p: Publisher): CanonicalPrivilegeKey[
     if (p.privileges?.canReadCBS) addIfAllowed('midweek.cbs_reader')
     if (p.privileges?.canPray) {
         addIfAllowed('midweek.prayer')
-        addIfAllowed('midweek.open_prayer')
-        addIfAllowed('midweek.close_prayer')
     }
     if (p.privileges?.canGiveTalks) {
         if (p.privilegesBySection?.canParticipateInTreasures) {
@@ -47,7 +50,6 @@ function inferExtendedPrivilegesFromLegacy(p: Publisher): CanonicalPrivilegeKey[
         }
         if (p.privilegesBySection?.canParticipateInLife) {
             addIfAllowed('midweek.life_talk')
-            addIfAllowed('midweek.local_needs')
         }
         if (p.privilegesBySection?.canParticipateInMinistry) {
             addIfAllowed('midweek.ministry_discussion')
@@ -71,28 +73,26 @@ function syncCanonicalAndLegacyPrivileges(
         gender?: Gender
         condition?: Condition
         isBaptized?: boolean
-        elderCanDoStudentParts?: boolean
     }
 ): Publisher {
     const gender = overrides?.gender ?? prev.gender
     const condition = overrides?.condition ?? prev.condition
     const isBaptized = overrides?.isBaptized ?? prev.isBaptized
-    const existingElderStudent =
-        overrides?.elderCanDoStudentParts !== undefined
-            ? overrides.elderCanDoStudentParts
-            : Boolean(prev.privileges?.elderCanDoStudentParts)
 
-    const allowedExtPrivs = rawExtPrivs.filter((k) =>
+    let allowedExtPrivs = rawExtPrivs.filter((k) =>
         isPrivilegeAllowedForPublisher(k, { gender, condition, isBaptized })
     )
+    // Se a chave mestra "Oração" não estiver ativa, remove resíduos derivados de oração
+    if (!allowedExtPrivs.includes('midweek.prayer')) {
+        allowedExtPrivs = allowedExtPrivs.filter(k => k !== 'midweek.open_prayer' && k !== 'midweek.close_prayer')
+    }
     const { privileges, privilegesBySection, isHelperOnly } = projectLegacyPrivilegesFromCanonical(
         allowedExtPrivs,
         {
             gender,
             condition,
             isBaptized,
-            preserveElderStudentParts: true,
-            existingElderCanDoStudentParts: existingElderStudent,
+            preserveElderStudentParts: false,
         }
     )
     const canonicalProfile = normalizeCanonicalProfile({
@@ -244,7 +244,6 @@ export default function PublisherForm({ publisher, publishers, onSave, onCancel 
                 const currentExt = prev.canonicalProfile?.extendedPrivileges ?? inferExtendedPrivilegesFromLegacy(prev)
                 return syncCanonicalAndLegacyPrivileges(prev, currentExt, {
                     gender: nextGender,
-                    elderCanDoStudentParts: nextGender === 'brother' ? Boolean(prev.privileges?.elderCanDoStudentParts) : false,
                 })
             })
             return
@@ -254,12 +253,8 @@ export default function PublisherForm({ publisher, publishers, onSave, onCancel 
             const nextCondition = value as Condition
             setFormData(prev => {
                 const currentExt = prev.canonicalProfile?.extendedPrivileges ?? inferExtendedPrivilegesFromLegacy(prev)
-                const elderCanDoStudentParts = canDisplayElderStudentPartsPrivilege(nextCondition)
-                    ? Boolean(prev.privileges.elderCanDoStudentParts)
-                    : false
                 return syncCanonicalAndLegacyPrivileges(prev, currentExt, {
                     condition: nextCondition,
-                    elderCanDoStudentParts,
                 })
             })
             return
@@ -271,16 +266,6 @@ export default function PublisherForm({ publisher, publishers, onSave, onCancel 
                 const currentExt = prev.canonicalProfile?.extendedPrivileges ?? inferExtendedPrivilegesFromLegacy(prev)
                 return syncCanonicalAndLegacyPrivileges(prev, currentExt, {
                     isBaptized: nextBaptized,
-                })
-            })
-            return
-        }
-
-        if (name === 'privileges.elderCanDoStudentParts') {
-            setFormData(prev => {
-                const currentExt = prev.canonicalProfile?.extendedPrivileges ?? inferExtendedPrivilegesFromLegacy(prev)
-                return syncCanonicalAndLegacyPrivileges(prev, currentExt, {
-                    elderCanDoStudentParts: Boolean(checked),
                 })
             })
             return
@@ -1035,27 +1020,8 @@ export default function PublisherForm({ publisher, publishers, onSave, onCancel 
                             Privilégios Granulares (Padrão Canônico)
                         </h4>
                         <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '10px' }}>
-                            Espelho direto da Matriz de Privilégios ({(formData.canonicalProfile?.extendedPrivileges || []).length} ativo(s)). Itens incompatíveis com gênero, condição ou batismo são bloqueados automaticamente.
+                            Espelho direto da Matriz de Privilégios ({(formData.canonicalProfile?.extendedPrivileges || []).filter(k => !HIDDEN_FORM_PRIVILEGE_KEYS.has(k)).length} ativo(s)). Itens incompatíveis com gênero, condição ou batismo são bloqueados automaticamente.
                         </p>
-
-                        {canDisplayElderStudentPartsPrivilege(formData.condition) && (
-                            <div className="form-group" style={{ marginBottom: '10px' }}>
-                                <label className="checkbox-item" style={{
-                                    background: 'rgba(59, 130, 246, 0.08)',
-                                    padding: '6px 10px',
-                                    borderRadius: '6px',
-                                    border: '1px dashed rgba(59, 130, 246, 0.3)'
-                                }} title="Quando ativado, o ancião entra na regra de seca de 13 semanas (Faixa 0) para partes de estudante">
-                                    <input
-                                        type="checkbox"
-                                        name="privileges.elderCanDoStudentParts"
-                                        checked={Boolean(formData.privileges?.elderCanDoStudentParts)}
-                                        onChange={handleChange}
-                                    />
-                                    Partes de Estudante <span style={{ fontSize: '0.75rem', color: '#2563eb', fontWeight: 600 }}>🎓 (Seca / Faixa 0)</span>
-                                </label>
-                            </div>
-                        )}
 
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '10px' }}>
                             {PRIVILEGE_DOMAIN_TABS.map(tab => {
@@ -1087,7 +1053,7 @@ export default function PublisherForm({ publisher, publishers, onSave, onCancel 
                                 {(() => {
                                     const activeTab = PRIVILEGE_DOMAIN_TABS.find(t => t.id === privDomainTab) || PRIVILEGE_DOMAIN_TABS[0]
                                     const extSet = new Set(formData.canonicalProfile?.extendedPrivileges || [])
-                                    return CANONICAL_PRIVILEGE_CATALOG
+                                    return VISIBLE_FORM_PRIVILEGE_CATALOG
                                         .filter(item => activeTab.domains.includes(item.domain))
                                         .map(item => {
                                             const allowed = isPrivilegeAllowedForPublisher(item.key, {

@@ -2,7 +2,7 @@ import { EnumFuncao, EnumModalidade, EnumTipoParte, type HistoryRecord, type Pub
 import { getModalidadeFromTipo, isAutoAssignedToChairman } from '../constants/mappings';
 import { collectPublisherKnownNames, normalizePublisherLookupKey } from '../contracts/canonicalPublisherContract';
 import { getBlockInfo, type CooldownInfo } from './cooldownService';
-import { buildEligibilityContext, checkEligibility, getCompatiblePartTypes, isElderOrMS, isElderCondition } from './eligibilityService';
+import { buildEligibilityContext, checkEligibility, getCompatiblePartTypes, isElderOrMS, isElderCondition, resolveEffectiveModalidadeForS38 } from './eligibilityService';
 import { calculateScore, getMostRecentFSMRole, getRankedCandidates, getRotationConfig, normPartType, type RotationScore, wasRecentlyPairedWith, calculateSectionDebt, isFSMHistoryRecord } from './unifiedRotationService';
 import { getHistoryExcludingWeek, getIndexedHistoryForPublisher } from './historyIndexService';
 import { findAvAssignmentForPublisher, getMechanicalAbsorptionLevel, type AvAssignment, type MechanicalAbsorptionLevel } from './avScheduleService';
@@ -359,8 +359,15 @@ export function countCbsConductsInCycle(publisher: Publisher, history: HistoryRe
  */
 export function isElderOrMSInStudentDrought(publisher: Publisher, history: HistoryRecord[], referenceDate: Date, windowWeeks: number): boolean {
     if (!isElderOrMS(publisher) || windowWeeks <= 0) return false;
-    if (isElderCondition(publisher.condition) && !publisher.privileges?.elderCanDoStudentParts) {
-        return false;
+    if (isElderCondition(publisher.condition)) {
+        // S-38-T §6: anciãos com matriz granular seguem seus privilégios de estudante; sem canonicalProfile usa flag legado.
+        const ext = publisher.canonicalProfile?.extendedPrivileges;
+        const elderAllowedStudent = Array.isArray(ext)
+            ? ext.some(k => k.startsWith('midweek.student_') || k === 'midweek.bible_reading')
+            : Boolean(publisher.privileges?.elderCanDoStudentParts);
+        if (!elderAllowedStudent) {
+            return false;
+        }
     }
     return !recordsInSymmetricWindow(publisher, history, referenceDate, windowWeeks).some(isFSMHistoryRecord);
 }
@@ -438,11 +445,16 @@ export function getRankedEligibleForPart(
     history: HistoryRecord[],
     options: RankedEligibleOptions = {},
 ): RankedEligibleResult {
-    const modalidade = targetPart.modalidade || getModalidadeFromTipo(targetPart.tipoParte, targetPart.section);
+    const rawModalidade = targetPart.modalidade || getModalidadeFromTipo(targetPart.tipoParte, targetPart.section);
     const funcao = targetPart.funcao === 'Ajudante' ? EnumFuncao.AJUDANTE : EnumFuncao.TITULAR;
     const applyEngineRules = options.applyEngineRules ?? true;
     const eligibilityContext = buildEligibilityContext(targetPart, allWeekParts, publishers);
     eligibilityContext.ignoreTextualConstraints = !applyEngineRules;
+    const resolvedS38 = resolveEffectiveModalidadeForS38(rawModalidade as Parameters<typeof checkEligibility>[1], eligibilityContext);
+    const modalidade = resolvedS38.modalidade;
+    if (resolvedS38.secao && !eligibilityContext.secao) {
+        eligibilityContext.secao = resolvedS38.secao;
+    }
     const referenceDate = toReferenceDate(targetPart);
     const historyForScoring = getHistoryExcludingWeek(history, targetPart.weekId);
     const presidentRef = resolveCurrentPresidentRef(allWeekParts, options.currentPresident);

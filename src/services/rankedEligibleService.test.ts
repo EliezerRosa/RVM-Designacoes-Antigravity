@@ -958,3 +958,115 @@ test('NÍVEL 1 — Q2 (alternância) e Q3 (par recente) operam por ID e reconhec
     assert.ok(cRep?.engineGateReason, 'Ajudante renomeada com histórico recente (seq N+1) deve disparar gate Q2/Q3 por ID');
     assert.equal(res.eligibleCandidates[0]?.publisher.id, 'pub-aj-livre');
 });
+
+test('S-38-T §9: "O que você diria?" legado como Demonstração rankeia como Discurso de Ensino (midweek.ministry_discussion)', () => {
+    const anciaoEnsino: Publisher = {
+        ...mockElder,
+        id: 'pub-anciao-ensino',
+        name: 'Ancião Ensino',
+        canonicalProfile: {
+            contractVersion: '2026-12-06.01',
+            firstName: 'Ancião',
+            middleName: null,
+            lastName: 'Ensino',
+            nameSuffix: null,
+            preferredName: null,
+            extendedPrivileges: ['midweek.ministry_discussion'],
+            congregationRoles: [],
+            domainCapabilities: [],
+        },
+    };
+    const irmaDemo: Publisher = {
+        ...mockElder,
+        id: 'pub-irma-demo',
+        name: 'Irmã Demo',
+        gender: 'sister',
+        condition: 'Publicador',
+        privileges: { canGiveTalks: false, canConductCBS: false, canReadCBS: false, canPray: false, canPreside: false },
+        privilegesBySection: { canParticipateInMinistry: true, canParticipateInLife: false, canParticipateInTreasures: false },
+        canonicalProfile: {
+            contractVersion: '2026-12-06.01',
+            firstName: 'Irmã',
+            middleName: null,
+            lastName: 'Demo',
+            nameSuffix: null,
+            preferredName: null,
+            extendedPrivileges: ['midweek.student_initial_call', 'midweek.student_return_visit', 'midweek.student_bible_study'],
+            congregationRoles: [],
+            domainCapabilities: [],
+        },
+    };
+
+    const legacyOqvdPart: WorkbookPart = {
+        ...targetTreasuresPart,
+        id: 'part-oqvd-legacy',
+        weekId: '2026-12-14',
+        date: '2026-12-14',
+        seq: 15,
+        section: 'Faça Seu Melhor no Ministério',
+        tipoParte: 'Parte Ministério',
+        modalidade: 'Demonstração',
+        funcao: 'Titular',
+        tituloParte: '6. O que você diria?',
+    };
+
+    const res = getRankedEligibleForPart(legacyOqvdPart, [legacyOqvdPart], [anciaoEnsino, irmaDemo], []);
+    assert.deepEqual(res.eligibleCandidates.map(c => c.publisher.id), ['pub-anciao-ensino']);
+    const sisterCand = res.allCandidates.find(c => c.publisher.id === 'pub-irma-demo');
+    assert.equal(sisterCand?.eligible, false);
+});
+
+test('S-38-T §6: ancião em parte de estudante depende de privilégio granular (e entra na Faixa 0 em seca sem flag legado)', () => {
+    const anciaoComGranular: Publisher = {
+        ...mockElder,
+        id: 'pub-elder-gran',
+        name: 'Ancião Granular',
+        privileges: { ...mockElder.privileges, elderCanDoStudentParts: false },
+        canonicalProfile: {
+            contractVersion: '2026-12-06.01',
+            firstName: 'Ancião',
+            middleName: null,
+            lastName: 'Granular',
+            nameSuffix: null,
+            preferredName: null,
+            extendedPrivileges: ['midweek.student_talk'],
+            congregationRoles: [],
+            domainCapabilities: [],
+        },
+    };
+    const anciaoSoLegado: Publisher = {
+        ...mockElder,
+        id: 'pub-elder-legacy-only',
+        name: 'Ancião Só Legado',
+        privileges: { ...mockElder.privileges, elderCanDoStudentParts: true },
+        canonicalProfile: {
+            contractVersion: '2026-12-06.01',
+            firstName: 'Ancião',
+            middleName: null,
+            lastName: 'Só Legado',
+            nameSuffix: null,
+            preferredName: null,
+            extendedPrivileges: ['midweek.treasures_talk'],
+            congregationRoles: [],
+            domainCapabilities: [],
+        },
+    };
+    const estudanteDiscurso: WorkbookPart = {
+        ...targetTreasuresPart,
+        id: 'part-est-disc',
+        weekId: '2027-01-18',
+        date: '2027-01-18',
+        seq: 13,
+        section: 'Faça Seu Melhor no Ministério',
+        tipoParte: 'Discurso de Estudante',
+        modalidade: 'Discurso de Estudante',
+        funcao: 'Titular',
+        tituloParte: '6. Explicando suas crenças',
+        descricaoParte: 'Discurso. ijwbq artigo 195 — Tema: O que a Bíblia diz?',
+    };
+
+    const res = getRankedEligibleForPart(estudanteDiscurso, [estudanteDiscurso], [anciaoComGranular, anciaoSoLegado], []);
+    assert.deepEqual(res.eligibleCandidates.map(c => c.publisher.id), ['pub-elder-gran']);
+    const legacyCand = res.allCandidates.find(c => c.publisher.id === 'pub-elder-legacy-only');
+    assert.equal(legacyCand?.eligible, false);
+});

@@ -298,7 +298,7 @@ test('confirmPresidePrivilegeChange: SM ativando aborta se qualquer etapa for ca
 test('ELIGIBILITY_RULES_VERSION permanece sincronizada com RULES_TEXT_VERSION (invariante de motor)', () => {
     assert.match(ELIGIBILITY_RULES_VERSION, /^\d{4}-\d{2}-\d{2}\.\d{2}$/);
     assert.equal(ELIGIBILITY_RULES_VERSION, RULES_TEXT_VERSION);
-    assert.equal(ELIGIBILITY_RULES_VERSION, '2026-12-09.01');
+    assert.equal(ELIGIBILITY_RULES_VERSION, '2026-12-09.02');
 });
 
 test('PRIVILÉGIOS GRANULARES (extendedPrivileges): bloqueia SM sem life_talk em Vida Cristã, libera em Joias/EBC e respeita Decisão A2 para Ancião', () => {
@@ -424,19 +424,39 @@ test('PRIVILÉGIOS GRANULARES (extendedPrivileges): bloqueia SM sem life_talk em
         false
     );
 
-    const elderWithStudent: Publisher = {
+    // S-38-T §6: ancião com matriz granular segue estritamente seus privilégios granulares (flag legado não fura matriz)
+    const elderWithLegacyFlagOnly: Publisher = {
         ...elderWithoutStudent,
         privileges: { ...elderWithoutStudent.privileges, elderCanDoStudentParts: true },
     };
     assert.equal(
-        checkEligibility(elderWithStudent, EnumModalidade.DEMONSTRACAO, EnumFuncao.TITULAR, {
+        checkEligibility(elderWithLegacyFlagOnly, EnumModalidade.DEMONSTRACAO, EnumFuncao.TITULAR, {
+            secao: EnumSecao.MINISTERIO,
+            partTitle: '4. Iniciando conversas',
+        }).eligible,
+        false
+    );
+
+    const elderWithGranularStudent: Publisher = {
+        ...elderWithoutStudent,
+        canonicalProfile: {
+            ...elderWithoutStudent.canonicalProfile!,
+            extendedPrivileges: [
+                ...elderWithoutStudent.canonicalProfile!.extendedPrivileges,
+                'midweek.student_init_call',
+                'midweek.student_helper',
+            ],
+        },
+    };
+    assert.equal(
+        checkEligibility(elderWithGranularStudent, EnumModalidade.DEMONSTRACAO, EnumFuncao.TITULAR, {
             secao: EnumSecao.MINISTERIO,
             partTitle: '4. Iniciando conversas',
         }).eligible,
         true
     );
     assert.equal(
-        checkEligibility(elderWithStudent, EnumModalidade.DEMONSTRACAO, EnumFuncao.AJUDANTE, {
+        checkEligibility(elderWithGranularStudent, EnumModalidade.DEMONSTRACAO, EnumFuncao.AJUDANTE, {
             secao: EnumSecao.MINISTERIO,
             partTitle: '4. Iniciando conversas - Ajudante',
             titularGender: 'brother',
@@ -527,6 +547,122 @@ test('PRIVILÉGIO MESTRE ORAÇÃO (midweek.prayer): inibe e aprova qualquer tipo
             secao: EnumSecao.FINAL,
             partTitle: 'Oração Final',
             isOracaoFinal: true,
+        }).eligible,
+        true
+    );
+});
+
+test('S-38-T (8/26) §7, §8, §10 e §11: família de sexo oposto permitida em Iniciando/Explicando (demo) e BLOQUEADA em Cultivando/Fazendo discípulos', () => {
+    // §8 Cultivando o interesse: cônjuge e filha de sexo oposto BLOQUEADOS (km 5/97 p. 3)
+    const resCultivandoWife = checkEligibility(wifeSister, EnumModalidade.DEMONSTRACAO, EnumFuncao.AJUDANTE, {
+        secao: EnumSecao.MINISTERIO,
+        partTitle: '5. Cultivando o interesse - Ajudante',
+        titularGender: 'brother',
+        titularPublisherId: 'b1',
+    });
+    assert.equal(resCultivandoWife.eligible, false);
+    assert.match(resCultivandoWife.reason || '', /Cultivando o interesse exige ajudante do mesmo sexo \(S-38 §8\)/);
+
+    const resCultivandoTitular = checkEligibility({ ...brother, spouseId: 's_wife' }, EnumModalidade.DEMONSTRACAO, EnumFuncao.TITULAR, {
+        secao: EnumSecao.MINISTERIO,
+        partTitle: '5. Cultivando o interesse',
+        assistantGender: 'sister',
+        assistantPublisherId: wifeSister.id,
+        assistantSpouseId: 'b1',
+    });
+    assert.equal(resCultivandoTitular.eligible, false);
+    assert.match(resCultivandoTitular.reason || '', /S-38 §8/);
+
+    // §10 Fazendo discípulos: pai+filha de sexo oposto BLOQUEADO (km 5/97 p. 3)
+    const resFazendoDaughter = checkEligibility(daughterSister, EnumModalidade.DEMONSTRACAO, EnumFuncao.AJUDANTE, {
+        secao: EnumSecao.MINISTERIO,
+        partTitle: '6. Fazendo discípulos - Ajudante',
+        titularGender: 'brother',
+        titularPublisherId: 'b1',
+    });
+    assert.equal(resFazendoDaughter.eligible, false);
+    assert.match(resFazendoDaughter.reason || '', /Fazendo discípulos exige ajudante do mesmo sexo \(S-38 §10\)/);
+
+    // §11 Explicando suas crenças (demonstração): cônjuge de sexo oposto PERMITIDO
+    const resExplicandoDemoWife = checkEligibility(wifeSister, EnumModalidade.DEMONSTRACAO, EnumFuncao.AJUDANTE, {
+        secao: EnumSecao.MINISTERIO,
+        partTitle: '6. Explicando suas crenças - Ajudante',
+        partDescription: 'Demonstração. Use um vídeo...',
+        titularGender: 'brother',
+        titularPublisherId: 'b1',
+    });
+    assert.equal(resExplicandoDemoWife.eligible, true);
+});
+
+test('S-38-T (8/26) §9 e §11: "O que você diria?" resolve como Consideração de Ensino e "Explicando suas crenças" distingue Discurso vs Demonstração', () => {
+    const elderMinistryDisc: Publisher = {
+        ...elder,
+        canonicalProfile: {
+            contractVersion: '2026-12-06.01',
+            extendedPrivileges: ['midweek.ministry_discussion'],
+            congregationRoles: [],
+            domainCapabilities: [],
+        },
+    };
+    // §9 Mesmo quando registro legado chega como Demonstração/Parte Ministério, "O que você diria?" exige Ancião/SM com ministry_discussion
+    assert.equal(
+        checkEligibility(elderMinistryDisc, EnumModalidade.DEMONSTRACAO, EnumFuncao.TITULAR, {
+            secao: EnumSecao.MINISTERIO,
+            partTitle: '6. O que você diria?',
+            partDescription: 'Consideração. DE CASA EM CASA.',
+        }).eligible,
+        true
+    );
+    assert.equal(
+        checkEligibility(sister, EnumModalidade.DEMONSTRACAO, EnumFuncao.TITULAR, {
+            secao: EnumSecao.MINISTERIO,
+            partTitle: '6. O que você diria?',
+            partDescription: 'Consideração. DE CASA EM CASA.',
+        }).eligible,
+        false
+    );
+
+    // §11 Explicando suas crenças como Discurso → só irmão com student_talk; irmã bloqueada
+    const brotherTalk: Publisher = {
+        ...brother,
+        canonicalProfile: {
+            contractVersion: '2026-12-06.01',
+            extendedPrivileges: ['midweek.student_talk'],
+            congregationRoles: [],
+            domainCapabilities: [],
+        },
+    };
+    const sisterDemo: Publisher = {
+        ...sister,
+        canonicalProfile: {
+            contractVersion: '2026-12-06.01',
+            extendedPrivileges: ['midweek.student_bible_study'],
+            congregationRoles: [],
+            domainCapabilities: [],
+        },
+    };
+    assert.equal(
+        checkEligibility(sisterDemo, EnumModalidade.DEMONSTRACAO, EnumFuncao.TITULAR, {
+            secao: EnumSecao.MINISTERIO,
+            partTitle: '6. Explicando suas crenças',
+            partDescription: 'Discurso. ijwbq artigo 195 — Tema: O que significa amar os inimigos?',
+        }).eligible,
+        false
+    );
+    assert.equal(
+        checkEligibility(brotherTalk, EnumModalidade.DEMONSTRACAO, EnumFuncao.TITULAR, {
+            secao: EnumSecao.MINISTERIO,
+            partTitle: '6. Explicando suas crenças',
+            partDescription: 'Discurso. ijwbq artigo 195 — Tema: O que significa amar os inimigos?',
+        }).eligible,
+        true
+    );
+    // §11 Explicando suas crenças como Demonstração → irmã com student_bible_study APROVADA
+    assert.equal(
+        checkEligibility(sisterDemo, EnumModalidade.DEMONSTRACAO, EnumFuncao.TITULAR, {
+            secao: EnumSecao.MINISTERIO,
+            partTitle: '6. Explicando suas crenças',
+            partDescription: 'Demonstração. ijwfq artigo 66 — Tema: Como as Testemunhas tratam...',
         }).eligible,
         true
     );

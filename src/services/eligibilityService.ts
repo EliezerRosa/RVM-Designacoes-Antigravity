@@ -25,7 +25,7 @@ type TipoParte = typeof EnumTipoParte[keyof typeof EnumTipoParte];
 type Funcao = typeof EnumFuncao[keyof typeof EnumFuncao];
 
 // Bump obrigatório a cada mudança de regra em eligibility/ranked/unifiedRotation/generation — vai para o audit_log de cada geração.
-export const ELIGIBILITY_RULES_VERSION = '2026-12-09.01'; // .01: midweek.prayer ("Oração") como status mestre inibidor/aprovador para Oração Inicial/Final + M-12 refinada (trocas administrativas não bloqueiam salvo indicação explícita)
+export const ELIGIBILITY_RULES_VERSION = '2026-12-09.02'; // .02: conformidade S-38-T (8/26) — §7/§8/§10/§11 regra de ajudante/família, §9 "O que você diria?", §11 "Explicando suas crenças" híbrida, §6 anciãos governados pelos privilégios granulares, §25/§27 SM qualificado em Presidência/Sala B
 
 export interface EligibilityContext {
     date?: string;           // Data da reunião (para verificar disponibilidade)
@@ -386,6 +386,69 @@ export function isEligibleForModality(
 }
 
 /**
+ * S-38-T (8/26) §7, §8, §10 e §11:
+ * Determina se uma parte de demonstração permite ajudante de sexo oposto quando for membro da família
+ * (cônjuge ou pai/mãe/filho).
+ * - §7 ("Iniciando conversas") e §11 ("Explicando suas crenças" — demonstração): PERMITE família.
+ * - §8 ("Cultivando o interesse", km 5/97 p. 3) e §10 ("Fazendo discípulos", km 5/97 p. 3): EXIGE MESMO SEXO ESTRITO.
+ */
+export function getOppositeSexFamilyHelperRule(context: EligibilityContext): {
+    allowsOppositeSexFamily: boolean;
+    strictSameSexReason?: string;
+} {
+    const titleNorm = normalizeText(context.partTitle || '');
+    if (titleNorm.includes('cultivando') || titleNorm.includes('revisita')) {
+        return {
+            allowsOppositeSexFamily: false,
+            strictSameSexReason: 'Cultivando o interesse exige ajudante do mesmo sexo (S-38 §8)',
+        };
+    }
+    if (titleNorm.includes('fazendo disc') || titleNorm.includes('estudo biblico')) {
+        return {
+            allowsOppositeSexFamily: false,
+            strictSameSexReason: 'Fazendo discípulos exige ajudante do mesmo sexo (S-38 §10)',
+        };
+    }
+    return { allowsOppositeSexFamily: true };
+}
+
+/**
+ * S-38-T (8/26) §9 e §11:
+ * Resolve a modalidade efetiva de partes especiais mesmo quando registros legados foram importados
+ * com classificação genérica (ex.: "O que você diria?" como "Parte Ministério / Demonstração" ou
+ * "Explicando suas crenças" em formato Discurso vs Demonstração).
+ */
+export function resolveEffectiveModalidadeForS38(
+    modalidade: Modalidade,
+    context: EligibilityContext
+): { modalidade: Modalidade; secao?: string } {
+    const titleNorm = normalizeText(context.partTitle || '').trim();
+    const descNorm = normalizeText(context.partDescription || '').trim();
+
+    // S-38-T §9: "O que você diria?" é sempre Consideração (Discurso de Ensino na seção Ministério)
+    if (titleNorm.includes('o que voce diria')) {
+        return {
+            modalidade: EnumModalidade.DISCURSO_ENSINO,
+            secao: context.secao || EnumSecao.MINISTERIO,
+        };
+    }
+
+    // S-38-T §11: "Explicando suas crenças" é híbrida — Discurso (só irmão) vs Demonstração (irmão/irmã)
+    if (titleNorm.includes('explicando suas crencas') || titleNorm.includes('explicando')) {
+        const descStartsDemo = /^demonstrac/.test(descNorm);
+        const isDiscurso =
+            modalidade === EnumModalidade.DISCURSO_ESTUDANTE ||
+            (!descStartsDemo && (titleNorm.includes('discurso') || /^discurso\b/.test(descNorm)));
+        return {
+            modalidade: isDiscurso ? EnumModalidade.DISCURSO_ESTUDANTE : EnumModalidade.DEMONSTRACAO,
+            secao: context.secao || EnumSecao.MINISTERIO,
+        };
+    }
+
+    return { modalidade, secao: context.secao };
+}
+
+/**
  * Verifica elegibilidade com retorno detalhado (motivo da rejeição)
  */
 export function checkEligibility(
@@ -394,16 +457,22 @@ export function checkEligibility(
     funcao: Funcao = EnumFuncao.TITULAR,
     context: EligibilityContext = {}
 ): EligibilityResult {
+    const resolvedS38 = resolveEffectiveModalidadeForS38(modalidade, context);
+    const effectiveModalidade = resolvedS38.modalidade;
+    const effectiveContext: EligibilityContext =
+        resolvedS38.secao && resolvedS38.secao !== context.secao
+            ? { ...context, secao: resolvedS38.secao }
+            : context;
 
-    const textualConstraints = context.ignoreTextualConstraints ? {} : parseTextualConstraints(context);
+    const textualConstraints = effectiveContext.ignoreTextualConstraints ? {} : parseTextualConstraints(effectiveContext);
 
     // Regra de exceção (acordada 2026-05-11): para Discurso de Ensino na seção
     // Tesouros (ex.: "Discurso Tesouros", "Joias Espirituais"), Servo Ministerial
     // também é elegível além de Ancião — mesmo quando o texto da apostila menciona
     // apenas "ancião". Amplia allowedConditions de ['elder'] para ['elder','ministerial'].
     if (
-        modalidade === EnumModalidade.DISCURSO_ENSINO &&
-        context.secao === EnumSecao.TESOUROS &&
+        effectiveModalidade === EnumModalidade.DISCURSO_ENSINO &&
+        effectiveContext.secao === EnumSecao.TESOUROS &&
         textualConstraints.allowedConditions &&
         textualConstraints.allowedConditions.length === 1 &&
         textualConstraints.allowedConditions[0] === 'elder'
@@ -419,7 +488,7 @@ export function checkEligibility(
         EnumModalidade.DISCURSO_ENSINO, EnumModalidade.LEITURA_ESTUDANTE, EnumModalidade.DISCURSO_ESTUDANTE,
         EnumModalidade.DIRIGENTE_EBC, EnumModalidade.LEITOR_EBC, EnumModalidade.NECESSIDADES_LOCAIS,
     ];
-    if (funcao !== EnumFuncao.AJUDANTE && BROTHER_ONLY_MODALITIES.includes(modalidade)) {
+    if (funcao !== EnumFuncao.AJUDANTE && BROTHER_ONLY_MODALITIES.includes(effectiveModalidade)) {
         delete textualConstraints.requiredGender;
     }
 
@@ -448,7 +517,7 @@ export function checkEligibility(
     // Regra 2: Não designar em datas indisponíveis
     // IMPORTANTE: Só verifica disponibilidade para semanas FUTURAS.
     // Para semanas passadas, o histórico factual é preservado.
-    if (context.date && !context.isPastWeek && !isAvailableOnDate(publisher, context.date)) {
+    if (effectiveContext.date && !effectiveContext.isPastWeek && !isAvailableOnDate(publisher, effectiveContext.date)) {
         return { eligible: false, reason: 'Publicador indisponível nesta data' };
     }
 
@@ -460,12 +529,12 @@ export function checkEligibility(
     // Regra: Privilégios granulares (canonicalProfile.extendedPrivileges) são a fonte de verdade quando presentes;
     // cadastros antigos sem canonicalProfile mantêm o fallback pelos flags de seção legados.
     if (Array.isArray(publisher.canonicalProfile?.extendedPrivileges)) {
-        const canonicalCheck = checkCanonicalPrivilege(publisher, modalidade, funcao, context);
+        const canonicalCheck = checkCanonicalPrivilege(publisher, effectiveModalidade, funcao, effectiveContext);
         if (!canonicalCheck.eligible) {
             return canonicalCheck;
         }
-    } else if (context.secao && publisher.privilegesBySection) {
-        const secao = context.secao;
+    } else if (effectiveContext.secao && publisher.privilegesBySection) {
+        const secao = effectiveContext.secao;
         if (secao === EnumSecao.TESOUROS && !publisher.privilegesBySection.canParticipateInTreasures) {
             return { eligible: false, reason: 'Publicador não pode participar em Tesouros' };
         }
@@ -510,11 +579,11 @@ export function checkEligibility(
 
     // ===== REGRAS DE AJUDANTE =====
     if (funcao === EnumFuncao.AJUDANTE) {
-        return canBeHelper(publisher, context);
+        return canBeHelper(publisher, effectiveContext);
     }
 
     // ===== REGRAS POR MODALIDADE =====
-    switch (modalidade) {
+    switch (effectiveModalidade) {
         case EnumModalidade.PRESIDENCIA:
             // Regra 4: Somente quem pode presidir (restrito a Ancião ou Servo Ministerial com canPreside)
             if (!canDisplayPresidePrivilege(publisher.condition)) {
@@ -585,25 +654,31 @@ export function checkEligibility(
         case EnumModalidade.DEMONSTRACAO:
             // Regra 10: Irmãs só em Ministério (demonstração é Ministério)
             // Demonstrações são permitidas para irmãs
-            // BLINDAGEM BIDIRECIONAL: Se a parte for de TITULAR e já houver um Ajudante definido,
-            // o Titular DEVE ser compatível com o Ajudante (mesmo sexo, cônjuge ou pai/filho).
-            if (context.assistantGender) {
-                // BYPASS DE CÔNJUGE: Casais podem formar dupla independente de gênero
-                const isSpouse = !!(context.assistantPublisherId && (
-                    publisher.spouseId === context.assistantPublisherId ||
-                    publisher.id === context.assistantSpouseId
+            // BLINDAGEM BIDIRECIONAL (S-38-T §7, §8, §10 e §11):
+            // - Iniciando conversas (§7) e Explicando suas crenças demo (§11): mesmo sexo OU família (cônjuge/pai-filho).
+            // - Cultivando o interesse (§8) e Fazendo discípulos (§10): ESTRITAMENTE mesmo sexo (km 5/97 p. 3).
+            if (effectiveContext.assistantGender) {
+                const familyRule = getOppositeSexFamilyHelperRule(effectiveContext);
+                const isSpouse = familyRule.allowsOppositeSexFamily && !!(effectiveContext.assistantPublisherId && (
+                    publisher.spouseId === effectiveContext.assistantPublisherId ||
+                    publisher.id === effectiveContext.assistantSpouseId
                 ));
 
-                // BYPASS PAI/FILHO: Pais e filhos podem formar dupla independente de gênero (bidirecional)
-                const isParentOrChild = !!(
-                    context.assistantParentIds?.includes(publisher.id) ||
-                    context.assistantChildIds?.includes(publisher.id) ||
-                    (context.assistantPublisherId && (publisher.parentIds || []).includes(context.assistantPublisherId))
+                const isParentOrChild = familyRule.allowsOppositeSexFamily && !!(
+                    effectiveContext.assistantParentIds?.includes(publisher.id) ||
+                    effectiveContext.assistantChildIds?.includes(publisher.id) ||
+                    (effectiveContext.assistantPublisherId && (publisher.parentIds || []).includes(effectiveContext.assistantPublisherId))
                 );
 
-                if (!isSpouse && !isParentOrChild && publisher.gender !== context.assistantGender) {
+                if (!isSpouse && !isParentOrChild && publisher.gender !== effectiveContext.assistantGender) {
+                    if (!familyRule.allowsOppositeSexFamily && familyRule.strictSameSexReason) {
+                        return {
+                            eligible: false,
+                            reason: `BLOQUEADO: ${familyRule.strictSameSexReason}`,
+                        };
+                    }
                     const publisherGenderLabel = publisher.gender === 'brother' ? 'Irmão' : 'Irmã';
-                    const assistantGenderLabel = context.assistantGender === 'brother' ? 'irmão' : 'irmã';
+                    const assistantGenderLabel = effectiveContext.assistantGender === 'brother' ? 'irmão' : 'irmã';
                     return {
                         eligible: false,
                         reason: `BLOQUEADO: ${publisherGenderLabel} não pode ser titular com ajudante ${assistantGenderLabel}`
@@ -867,12 +942,11 @@ function checkCanonicalPrivilege(
     if (!Array.isArray(extList)) return { eligible: true };
 
     const ext = new Set<string>(extList);
-    const isElder = isElderCondition(publisher.condition);
-    const elderStudentBypass = isElder && Boolean(publisher.privileges?.elderCanDoStudentParts);
     const titleNorm = normalizeText([context.partTitle, context.partDescription].filter(Boolean).join(' '));
+    const onlyTitleNorm = normalizeText(context.partTitle || '');
 
     if (funcao === EnumFuncao.AJUDANTE) {
-        if (ext.has('midweek.student_helper') || elderStudentBypass) {
+        if (ext.has('midweek.student_helper')) {
             return { eligible: true };
         }
         return { eligible: false, reason: 'Sem privilégio de Ajudante no Ministério' };
@@ -947,21 +1021,26 @@ function checkCanonicalPrivilege(
                 : { eligible: false, reason: 'Sem privilégio de Leitura da Bíblia' };
 
         case EnumModalidade.DEMONSTRACAO: {
-            if (elderStudentBypass) return { eligible: true };
-            if (titleNorm.includes('iniciando')) {
+            if (onlyTitleNorm.includes('iniciando')) {
                 return ext.has('midweek.student_init_call')
                     ? { eligible: true }
                     : { eligible: false, reason: 'Sem privilégio para Iniciando Conversas' };
             }
-            if (titleNorm.includes('cultivando') || titleNorm.includes('revisita')) {
+            if (onlyTitleNorm.includes('cultivando') || onlyTitleNorm.includes('revisita')) {
                 return ext.has('midweek.student_return_visit')
                     ? { eligible: true }
                     : { eligible: false, reason: 'Sem privilégio para Cultivando o Interesse' };
             }
-            if (titleNorm.includes('fazendo') || titleNorm.includes('estudo')) {
+            if (onlyTitleNorm.includes('fazendo') || onlyTitleNorm.includes('estudo')) {
                 return ext.has('midweek.student_bible_study')
                     ? { eligible: true }
                     : { eligible: false, reason: 'Sem privilégio para Fazendo Discípulos' };
+            }
+            // S-38-T §11: Explicando suas crenças (demonstração) espelha Fazendo Discípulos / demonstração
+            if (onlyTitleNorm.includes('explicando')) {
+                return ext.has('midweek.student_bible_study')
+                    ? { eligible: true }
+                    : { eligible: false, reason: 'Sem privilégio para Explicando Suas Crenças (Fazendo Discípulos)' };
             }
             return ext.has('midweek.student_init_call') ||
                 ext.has('midweek.student_return_visit') ||
@@ -971,7 +1050,7 @@ function checkCanonicalPrivilege(
         }
 
         case EnumModalidade.DISCURSO_ESTUDANTE:
-            return ext.has('midweek.student_talk') || elderStudentBypass
+            return ext.has('midweek.student_talk')
                 ? { eligible: true }
                 : { eligible: false, reason: 'Não tem privilégio de dar discurso de estudante' };
 
@@ -1111,23 +1190,36 @@ function canBeHelper(publisher: Publisher, context: EligibilityContext = {}): El
         return { eligible: false, reason: 'BLOQUEADO: Titular não definido - selecione o ajudante manualmente' };
     }
 
-    // BYPASS DE CÔNJUGE: Casais podem ser ajudantes um do outro independente de gênero
-    if (context.titularPublisherId &&
-        (publisher.spouseId === context.titularPublisherId || publisher.id === context.titularSpouseId)) {
-        return { eligible: true };
-    }
+    // S-38-T (8/26) §7, §8, §10 e §11:
+    // - Iniciando conversas (§7) e Explicando suas crenças demo (§11): permite cônjuge ou pai/filho de sexo oposto.
+    // - Cultivando o interesse (§8) e Fazendo discípulos (§10): exige ajudante ESTRITAMENTE do mesmo sexo (km 5/97 p. 3).
+    const familyRule = getOppositeSexFamilyHelperRule(context);
 
-    // BYPASS PAI/FILHO: Pais podem ser ajudantes de seus filhos (e vice-versa) independente de gênero
-    if (
-        context.titularParentIds?.includes(publisher.id) ||
-        context.titularChildIds?.includes(publisher.id) ||
-        (context.titularPublisherId && (publisher.parentIds || []).includes(context.titularPublisherId))
-    ) {
-        return { eligible: true };
+    if (familyRule.allowsOppositeSexFamily) {
+        // BYPASS DE CÔNJUGE: Casais podem ser ajudantes um do outro independente de gênero (§7 e §11)
+        if (context.titularPublisherId &&
+            (publisher.spouseId === context.titularPublisherId || publisher.id === context.titularSpouseId)) {
+            return { eligible: true };
+        }
+
+        // BYPASS PAI/FILHO: Pais podem ser ajudantes de seus filhos (e vice-versa) independente de gênero (§7 e §11)
+        if (
+            context.titularParentIds?.includes(publisher.id) ||
+            context.titularChildIds?.includes(publisher.id) ||
+            (context.titularPublisherId && (publisher.parentIds || []).includes(context.titularPublisherId))
+        ) {
+            return { eligible: true };
+        }
     }
 
     // REGRA INEXORÁVEL: Ajudante DEVE ser do mesmo sexo que o titular
     if (publisher.gender !== context.titularGender) {
+        if (!familyRule.allowsOppositeSexFamily && familyRule.strictSameSexReason) {
+            return {
+                eligible: false,
+                reason: `BLOQUEADO: ${familyRule.strictSameSexReason}`,
+            };
+        }
         const publisherGenderLabel = publisher.gender === 'brother' ? 'Irmão' : 'Irmã';
         const titularGenderLabel = context.titularGender === 'brother' ? 'irmão' : 'irmã';
         return {

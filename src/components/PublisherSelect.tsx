@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { type Publisher, type WorkbookPart, type HistoryRecord } from '../types';
-import { checkEligibility, buildEligibilityContext, isPastWeekDate, getTextualConstraintSummary } from '../services/eligibilityService';
+import { checkEligibility, buildEligibilityContext, isPastWeekDate, getTextualConstraintSummary, resolveEffectiveModalidadeForS38 } from '../services/eligibilityService';
 import { getBlockInfo, checkMultipleAssignments, type AssignmentWarning } from '../services/cooldownService';
 import { getMostRecentFSMRole, wasRecentlyPairedWith, getRotationConfig } from '../services/unifiedRotationService';
 import { getHistoryExcludingWeek } from '../services/historyIndexService';
@@ -54,8 +54,12 @@ const EMPTY_AV_ASSIGNMENTS: AvAssignment[] = [];
 const EMPTY_WEEK_PARTS: WorkbookPart[] = [];
 
 const getModalidade = (part: WorkbookPart): string => {
-    if (part.modalidade) return part.modalidade;
-    return getModalidadeFromTipo(part.tipoParte, part.section);
+    const raw = part.modalidade || getModalidadeFromTipo(part.tipoParte, part.section);
+    return resolveEffectiveModalidadeForS38(raw as Parameters<typeof resolveEffectiveModalidadeForS38>[0], {
+        secao: part.section,
+        partTitle: part.tituloParte || part.tipoParte,
+        partDescription: part.descricaoParte,
+    }).modalidade;
 };
 
 const PublisherSelectInner = ({ part, publishers, value, displayName, onChange, disabled, style, weekParts, allParts, history, profileChangeNotifications = [], onDismissProfileNotification, refusalEntries: refusalEntriesProp, avAssignments: avAssignmentsProp, ignoreEngineRules = false }: PublisherSelectProps) => {
