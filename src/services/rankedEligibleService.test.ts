@@ -1070,3 +1070,50 @@ test('S-38-T §6: ancião em parte de estudante depende de privilégio granular 
     const legacyCand = res.allCandidates.find(c => c.publisher.id === 'pub-elder-legacy-only');
     assert.equal(legacyCand?.eligible, false);
 });
+
+test('REGRESSÃO 2026-12-14 (M-1 + Ajuste Fino 2026-12-10.01): Presidente FDS não infla bucket de Renato e Renato vence Eliezer (que presidiu semana anterior)', () => {
+    const eliezer: Publisher = { ...mockElder, id: '3', name: 'Eliezer Josias Rosa', aliases: ['Eliezer Rosa'] };
+    const renato: Publisher = { ...mockElder, id: '19', name: 'Renato Oliveira' };
+    const presDec14: WorkbookPart = {
+        ...targetTreasuresPart,
+        id: 'part-pres-2026-12-14',
+        weekId: '2026-12-14',
+        date: '2026-12-14',
+        seq: 1,
+        section: 'Início da Reunião',
+        tipoParte: 'Presidente',
+        modalidade: 'Presidência',
+        tituloParte: 'Presidente',
+    };
+
+    const history: HistoryRecord[] = [
+        // 4 presidências RVM para Eliezer (inclui semana imediatamente anterior 07/12) + partes próximas
+        h(eliezer, { id: 'e-p1', weekId: '2026-03-02', date: '2026-03-02', section: 'Início da Reunião', tipoParte: 'Presidente', modalidade: 'Presidência' }),
+        h(eliezer, { id: 'e-p2', weekId: '2026-07-20', date: '2026-07-20', section: 'Início da Reunião', tipoParte: 'Presidente', modalidade: 'Presidência' }),
+        h(eliezer, { id: 'e-p3', weekId: '2026-10-12', date: '2026-10-12', section: 'Início da Reunião', tipoParte: 'Presidente', modalidade: 'Presidência' }),
+        h(eliezer, { id: 'e-j1', weekId: '2026-11-23', date: '2026-11-23', section: TESOUROS, tipoParte: 'Joias Espirituais', modalidade: 'Discurso de Ensino' }),
+        h(eliezer, { id: 'e-p4', weekId: '2026-12-07', date: '2026-12-07', section: 'Início da Reunião', tipoParte: 'Presidente', modalidade: 'Presidência' }),
+        h(eliezer, { id: 'e-t1', weekId: '2026-12-28', date: '2026-12-28', section: TESOUROS, tipoParte: 'Discurso Tesouros', modalidade: 'Discurso de Ensino' }),
+        h(eliezer, { id: 'e-ebc', weekId: '2027-01-04', date: '2027-01-04', section: 'Nossa Vida Cristã', tipoParte: 'Dirigente EBC', modalidade: 'Dirigente de EBC' }),
+
+        // 4 presidências RVM para Renato + 3 Presidente FDS (NÃO podem entrar no bucket M-1!) + Boletim CG em 30/11 + Joias em 28/12
+        h(renato, { id: 'r-p1', weekId: '2026-01-05', date: '2026-01-05', section: 'Início da Reunião', tipoParte: 'Presidente', modalidade: 'Presidência' }),
+        h(renato, { id: 'r-p2', weekId: '2026-04-27', date: '2026-04-27', section: 'Início da Reunião', tipoParte: 'Presidente', modalidade: 'Presidência' }),
+        h(renato, { id: 'r-p3', weekId: '2026-07-06', date: '2026-07-06', section: 'Início da Reunião', tipoParte: 'Presidente', modalidade: 'Presidência' }),
+        h(renato, { id: 'r-fds1', weekId: '2026-10-19', date: '2026-10-25', section: 'Fim de Semana', tipoParte: 'Presidente FDS', modalidade: 'Discurso de Ensino' }),
+        h(renato, { id: 'r-fds2', weekId: '2026-10-26', date: '2026-11-01', section: 'Fim de Semana', tipoParte: 'Presidente FDS', modalidade: 'Discurso de Ensino' }),
+        h(renato, { id: 'r-p4', weekId: '2026-11-30', date: '2026-11-30', section: 'Início da Reunião', tipoParte: 'Presidente', modalidade: 'Presidência' }),
+        h(renato, { id: 'r-ev1', weekId: '2026-11-30', date: '2026-11-30', section: 'Nossa Vida Cristã', tipoParte: 'Evento Especial', modalidade: 'Discurso de Ensino' }),
+        h(renato, { id: 'r-j1', weekId: '2026-12-28', date: '2026-12-28', section: TESOUROS, tipoParte: 'Joias Espirituais', modalidade: 'Discurso de Ensino' }),
+        h(renato, { id: 'r-fds3', weekId: '2027-01-18', date: '2027-01-24', section: 'Fim de Semana', tipoParte: 'Presidente FDS', modalidade: 'Discurso de Ensino' }),
+    ];
+
+    const res = getRankedEligibleForPart(presDec14, [presDec14], [eliezer, renato], history);
+    assert.deepEqual(res.eligibleCandidates.map(c => c.publisher.id), ['19', '3'], 'Renato deve ficar em 1º e Eliezer em 2º');
+    const renatoCand = res.eligibleCandidates[0];
+    const eliezerCand = res.eligibleCandidates[1];
+    assert.equal(renatoCand.priorityBucket, 4, 'Presidente FDS não pode somar na fila M-1 de Presidência RVM');
+    assert.equal(eliezerCand.priorityBucket, 4);
+    assert.equal(renatoCand.scoreData.details.proximityCost, 1.305);
+    assert.equal(eliezerCand.scoreData.details.proximityCost, 3.13);
+});

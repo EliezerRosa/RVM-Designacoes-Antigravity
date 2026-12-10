@@ -76,16 +76,135 @@ export function isOracaoFinalPart(tipoParte: string): boolean {
 }
 
 /**
- * Papéis públicos de Alta Visibilidade exclusivos de Anciãos:
- * Presidente da RVM e Dirigente do Estudo Bíblico de Congregação (EBC).
- * Partes derivadas do Presidente (Oração Inicial, Comentários, Elogios) e Ajudante são excluídos.
+ * Identifica partes da Reunião de Fim de Semana (sincronizadas via weekend_history).
+ * Elas entram no cálculo geral de proximidade/carga (com peso próprio) para evitar
+ * sobrecarga entre FDS e meio de semana, mas JAMAIS devem ser confundidas com
+ * papéis da RVM (ex.: Presidente FDS ≠ Presidente RVM na fila M-1 e no gate M-13).
  */
-export function isHighVisibilityElderPart(tipoParte: string, funcao: string = 'Titular'): boolean {
+export function isWeekendPartType(tipoParte?: string, section?: string): boolean {
+    const secNorm = normPartType(section || '');
+    if (secNorm.includes('fim semana')) return true;
+    const norm = normPartType(tipoParte || '');
+    if (!norm) return false;
+    return (
+        norm.includes('fds') ||
+        norm.includes('fim semana') ||
+        norm.includes('sentinela') ||
+        norm.includes('discurso publico') ||
+        norm.includes('reuniao publica')
+    );
+}
+
+/**
+ * Identifica estritamente a Presidência da Reunião de Meio de Semana (RVM).
+ * Exclui Presidente FDS, partes derivadas do presidente e Ajudante.
+ */
+export function isMidweekPresidentPart(tipoParte?: string, section?: string, funcao: string = 'Titular'): boolean {
     if (!tipoParte) return false;
     if ((funcao || '').toLowerCase() === 'ajudante') return false;
     if (isAutoAssignedToChairman(tipoParte)) return false;
+    if (isWeekendPartType(tipoParte, section)) return false;
+    return normPartType(tipoParte).includes('presidente');
+}
+
+/**
+ * Papéis públicos de Alta Visibilidade exclusivos de Anciãos na RVM:
+ * Presidente da RVM e Dirigente do Estudo Bíblico de Congregação (EBC).
+ * Partes derivadas do Presidente (Oração Inicial, Comentários, Elogios),
+ * Presidente FDS e Ajudante são excluídos.
+ */
+export function isHighVisibilityElderPart(tipoParte: string, funcao: string = 'Titular', section?: string): boolean {
+    if (!tipoParte) return false;
+    if ((funcao || '').toLowerCase() === 'ajudante') return false;
+    if (isAutoAssignedToChairman(tipoParte)) return false;
+    if (isWeekendPartType(tipoParte, section)) return false;
     const norm = normPartType(tipoParte);
     return norm.includes('presidente') || (norm.includes('dirigente') && norm.includes('ebc'));
+}
+
+/** Multiplicador de proximidade quando a parte próxima na janela é a MESMA parte (protege repetição colada quando o gate relaxa). */
+export const SAME_PART_PROXIMITY_MULTIPLIER = 1.5;
+
+/**
+ * Peso determinístico por classe de parte dentro de `proximityCost` (mantém M-0 lexicográfico puro):
+ *   1.50 — Âncora / Alta Visibilidade: Presidente RVM, Dirigente EBC, Discurso Público
+ *   1.00 — Ensino com Preparo: Discurso Tesouros, Parte Vida Cristã, Necessidades Locais (e default MAIN)
+ *   0.65 — Ensino Leve / Leitura / FDS: Joias Espirituais, Consideração FSM ("O que você diria?"),
+ *          Leitor EBC, Presidente FDS, Leitor de A Sentinela
+ *   0.50 — Estudante / Ajudante / Vídeo: Demonstração, Discurso de Estudante, Leitura da Bíblia,
+ *          Ajudante, Evento Especial (Boletim CG)
+ *   0.00 — Isentas (Oração Final, derivadas do Presidente, Cânticos)
+ */
+export function getProximityPartWeight(
+    tipoParte: string,
+    funcao: string = 'Titular',
+    section?: string,
+    modalidade?: string
+): number {
+    if (!isMainPart(tipoParte)) return 0;
+
+    const norm = normPartType(tipoParte);
+    const funcLower = (funcao || 'Titular').toLowerCase();
+
+    // 1) Âncora / Alta Visibilidade (1.50)
+    if (
+        isMidweekPresidentPart(tipoParte, section, funcao) ||
+        (funcLower !== 'ajudante' && norm.includes('dirigente') && norm.includes('ebc')) ||
+        norm.includes('discurso publico')
+    ) {
+        return 1.5;
+    }
+
+    // 2) Estudante / Ajudante / Evento Especial (Boletim CG) (0.50)
+    if (
+        funcLower === 'ajudante' ||
+        norm.includes('evento especial') ||
+        norm.includes('boletim')
+    ) {
+        return 0.5;
+    }
+
+    // 3) Ensino Leve / Leitura / FDS (0.65)
+    if (
+        norm.includes('joias') ||
+        norm.includes('consideracao') ||
+        norm.includes('o que voce diria') ||
+        (norm.includes('leitor') && norm.includes('ebc')) ||
+        isWeekendPartType(tipoParte, section)
+    ) {
+        return 0.65;
+    }
+
+    // 4) Partes de estudante (titular) por nome ou modalidade (0.50)
+    const mod = modalidade || getModalidadeFromTipo(tipoParte, section);
+    if (
+        norm.includes('leitura biblia') ||
+        norm.includes('discurso estudante') ||
+        norm.includes('demonstracao') ||
+        mod === EnumModalidade.DEMONSTRACAO ||
+        mod === EnumModalidade.LEITURA_ESTUDANTE ||
+        mod === EnumModalidade.DISCURSO_ESTUDANTE
+    ) {
+        return 0.5;
+    }
+
+    // 5) Ensino com Preparo (Discurso Tesouros, Parte Vida Cristã, Necessidades Locais e demais MAIN) (1.00)
+    return 1.0;
+}
+
+/**
+ * Curva convexa de decaimento pela distância em semanas (escalonada para qualquer HEAVY_ROLE_RADIUS):
+ *   1 sem → 1.00 | 2 sem → 0.45 | 3 sem → 0.20 | ≥4 sem → 0.00
+ */
+export function getProximityDistanceFactor(weeksAway: number, heavyRadius: number): number {
+    if (heavyRadius <= 0 || weeksAway >= heavyRadius) return 0;
+    const scaled = (Math.max(0, weeksAway) / heavyRadius) * 4;
+    let raw: number;
+    if (scaled <= 1) raw = 1.0;
+    else if (scaled <= 2) raw = 1.0 - (scaled - 1) * 0.55;
+    else if (scaled <= 3) raw = 0.45 - (scaled - 2) * 0.25;
+    else raw = Math.max(0, 0.20 * (4 - scaled));
+    return Math.round(raw * 10000) / 10000;
 }
 
 /**
@@ -524,6 +643,11 @@ export function calculateScore(
                 || hTypeNormLocal.includes('o que voce diria');
         }
 
+        // Presidência RVM nunca casa com Presidente FDS (nem demais partes de Fim de Semana)
+        if (isMidweekPresidentPart(partType)) {
+            return isMidweekPresidentPart(h.tipoParte, h.section, h.funcao);
+        }
+
         // Comparação direta (sem normalização) — cobre casos onde os nomes já coincidem
         if (hType === pType || hType.includes(pType)) return true;
         // Comparação normalizada — cobre divergências de acentos e artigos/preposições
@@ -554,10 +678,11 @@ export function calculateScore(
         .filter(Boolean)
         .sort((a, b) => a.localeCompare(b));
 
-    // 3. Proximidade de parte MAIN — 1ª chave da ordenação.
-    // QUALQUER parte MAIN (isMainPart) nos ±HEAVY_ROLE_RADIUS semanas contribui com
-    //   factor = max(0, (radius - weeksAway) / radius)   → 1 sem ≈ 0.75 ... 4 sem = 0
-    // Cada ocorrência soma independentemente. Exclui a própria data.
+    // 3. Proximidade de parte MAIN — 1ª chave da ordenação (M-0, ajuste fino 2026-12-10.01).
+    // Curva convexa por distância (1s=1.00, 2s=0.45, 3s=0.20, ≥4s=0) × peso da classe de parte
+    // (1.50 âncora/alta visibilidade · 1.00 ensino preparo · 0.65 ensino leve/leitura/FDS · 0.50 estudante/ajudante/evento especial)
+    // × 1.5 quando repete a MESMA parte. Deduplicado por semana (`max` por weekId) para não cobrar em dobro
+    // partes na mesma noite (ex.: Presidente + Boletim CG). Exclui a própria data.
     {
         const heavyRadius = CURRENT_SCORING_CONFIG.HEAVY_ROLE_RADIUS;
         const hvRadius = CURRENT_SCORING_CONFIG.HIGH_VISIBILITY_ELDER_RADIUS_WEEKS ?? 3;
@@ -569,7 +694,7 @@ export function calculateScore(
         const hvWinMs = hvRadius * 7 * 24 * 60 * 60 * 1000;
         const hvStartStr = new Date(refMs - hvWinMs).toISOString().split('T')[0];
         const hvEndStr = new Date(refMs + hvWinMs).toISOString().split('T')[0];
-        let proximityCost = 0;
+        const maxCostByWeek = new Map<string, number>();
         let samePartClosestWeeks = Infinity;
         let highVisClosestWeeks = Infinity;
         for (const entry of myEntries) {
@@ -581,9 +706,9 @@ export function calculateScore(
             if (!inHeavyWindow && !inHvWindow) continue;
             const weeksAway = Math.abs(entry.noonMs - refMs) / (7 * 24 * 60 * 60 * 1000);
             const samePart = isSamePartType(h);
-            // Gate cruzado de Alta Visibilidade (Presidente ↔ Dirigente EBC) em ±hvRadius (simétrico).
-            // Só dispara para o OUTRO papel de alta visibilidade (!samePart) para não duplicar samePartConflict.
-            if (inHvWindow && !samePart && isHighVisibilityElderPart(h.tipoParte || '', h.funcao || 'Titular')) {
+            // Gate cruzado de Alta Visibilidade (Presidente RVM ↔ Dirigente EBC) em ±hvRadius (simétrico).
+            // Só dispara para o OUTRO papel de alta visibilidade RVM (!samePart) — nunca Presidente FDS.
+            if (inHvWindow && !samePart && isHighVisibilityElderPart(h.tipoParte || '', h.funcao || 'Titular', h.section)) {
                 details.highVisibilityConflict = true;
                 if (weeksAway < highVisClosestWeeks) {
                     highVisClosestWeeks = weeksAway;
@@ -600,12 +725,24 @@ export function calculateScore(
                     details.samePartConflictDate = d;
                 }
             }
-            // Part-agnóstico: QUALQUER parte MAIN conta.
-            if (!isMainPart(h.tipoParte || '')) continue;
-            const factor = Math.max(0, (heavyRadius - weeksAway) / heavyRadius);
-            proximityCost += factor;
+            // Peso determinístico por classe de parte × curva convexa × multiplicador mesma parte, deduplicado por semana.
+            const partWeight = getProximityPartWeight(h.tipoParte || '', h.funcao || 'Titular', h.section, h.modalidade);
+            if (partWeight <= 0) continue;
+            const distFactor = getProximityDistanceFactor(weeksAway, heavyRadius);
+            const itemCost = distFactor * partWeight * (samePart ? SAME_PART_PROXIMITY_MULTIPLIER : 1);
+            if (itemCost > 0) {
+                const weekKey = h.weekId || d;
+                const prev = maxCostByWeek.get(weekKey) ?? 0;
+                if (itemCost > prev) {
+                    maxCostByWeek.set(weekKey, itemCost);
+                }
+            }
         }
-        details.proximityCost = proximityCost;
+        let proximityCost = 0;
+        for (const weekCost of maxCostByWeek.values()) {
+            proximityCost += weekCost;
+        }
+        details.proximityCost = Math.round(proximityCost * 10000) / 10000;
     }
 
     // 4. Cooldown — mantido APENAS para indicador visual (isInCooldown)

@@ -3,7 +3,7 @@ import { getModalidadeFromTipo, isAutoAssignedToChairman } from '../constants/ma
 import { collectPublisherKnownNames, normalizePublisherLookupKey } from '../contracts/canonicalPublisherContract';
 import { getBlockInfo, type CooldownInfo } from './cooldownService';
 import { buildEligibilityContext, checkEligibility, getCompatiblePartTypes, isElderOrMS, isElderCondition, resolveEffectiveModalidadeForS38 } from './eligibilityService';
-import { calculateScore, getMostRecentFSMRole, getRankedCandidates, getRotationConfig, normPartType, type RotationScore, wasRecentlyPairedWith, calculateSectionDebt, isFSMHistoryRecord } from './unifiedRotationService';
+import { calculateScore, getMostRecentFSMRole, getRankedCandidates, getRotationConfig, normPartType, type RotationScore, wasRecentlyPairedWith, calculateSectionDebt, isFSMHistoryRecord, isMidweekPresidentPart } from './unifiedRotationService';
 import { getHistoryExcludingWeek, getIndexedHistoryForPublisher } from './historyIndexService';
 import { findAvAssignmentForPublisher, getMechanicalAbsorptionLevel, type AvAssignment, type MechanicalAbsorptionLevel } from './avScheduleService';
 import { formatRefusal5W, type Refusal5WDetails, type RefusalMemoryEntry } from './refusalMemoryService';
@@ -328,12 +328,13 @@ function recordsInSymmetricWindow(publisher: Publisher, history: HistoryRecord[]
 }
 
 /**
- * Fila cíclica de presidência (decisão Eliezer 2026-10-09): nº de presidências na janela ±PRESIDENCY_CYCLE_WINDOW_WEEKS.
+ * Fila cíclica de presidência da RVM (decisão Eliezer 2026-10-09; isolada de Presidente FDS em 2026-12-10):
+ * nº de presidências RVM na janela ±PRESIDENCY_CYCLE_WINDOW_WEEKS.
  * Usado como bucket → quem presidiu menos vem antes; ninguém recebe a (k+1)-ésima enquanto houver elegível com k.
  */
 export function countPresidenciesInCycle(publisher: Publisher, history: HistoryRecord[], referenceDate: Date, windowWeeks: number): number {
     return recordsInSymmetricWindow(publisher, history, referenceDate, windowWeeks)
-        .filter(h => h.funcao !== 'Ajudante' && normalizePartType(h.tipoParte).includes('presidente'))
+        .filter(h => isMidweekPresidentPart(h.tipoParte, h.section, h.funcao))
         .length;
 }
 

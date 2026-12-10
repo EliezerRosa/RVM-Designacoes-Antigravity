@@ -298,7 +298,7 @@ test('confirmPresidePrivilegeChange: SM ativando aborta se qualquer etapa for ca
 test('ELIGIBILITY_RULES_VERSION permanece sincronizada com RULES_TEXT_VERSION (invariante de motor)', () => {
     assert.match(ELIGIBILITY_RULES_VERSION, /^\d{4}-\d{2}-\d{2}\.\d{2}$/);
     assert.equal(ELIGIBILITY_RULES_VERSION, RULES_TEXT_VERSION);
-    assert.equal(ELIGIBILITY_RULES_VERSION, '2026-12-09.02');
+    assert.equal(ELIGIBILITY_RULES_VERSION, '2026-12-10.01');
 });
 
 test('PRIVILÉGIOS GRANULARES (extendedPrivileges): bloqueia SM sem life_talk em Vida Cristã, libera em Joias/EBC e respeita Decisão A2 para Ancião', () => {

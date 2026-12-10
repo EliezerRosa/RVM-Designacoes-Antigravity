@@ -25,7 +25,7 @@ type TipoParte = typeof EnumTipoParte[keyof typeof EnumTipoParte];
 type Funcao = typeof EnumFuncao[keyof typeof EnumFuncao];
 
 // Bump obrigatório a cada mudança de regra em eligibility/ranked/unifiedRotation/generation — vai para o audit_log de cada geração.
-export const ELIGIBILITY_RULES_VERSION = '2026-12-09.02'; // .02: conformidade S-38-T (8/26) — §7/§8/§10/§11 regra de ajudante/família, §9 "O que você diria?", §11 "Explicando suas crenças" híbrida, §6 anciãos governados pelos privilégios granulares, §25/§27 SM qualificado em Presidência/Sala B
+export const ELIGIBILITY_RULES_VERSION = '2026-12-10.01'; // .01: isola Presidente FDS (Fim de Semana) da fila M-1, samePartConflict e gate M-13; ajuste fino de proximityCost (pesos por classe 1.50/1.00/0.65/0.50, curva convexa 1s=1.00/2s=0.45/3s=0.20, multiplicador 1.5x mesma parte e deduplicação semanal max)
 
 export interface EligibilityContext {
     date?: string;           // Data da reunião (para verificar disponibilidade)

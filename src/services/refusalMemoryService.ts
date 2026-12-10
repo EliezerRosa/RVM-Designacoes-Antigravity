@@ -252,29 +252,23 @@ async function fetchRefusalLogsWithRetry(weekIds: string[]): Promise<{
     return { data, error };
 }
 
-async function enrichEntriesWithConfirmationNotifs(rows: RawRefusalRow[]): Promise<RefusalMemoryEntry[]> {
-    const partIds = [...new Set(rows.map(r => String(r.part_id || '').trim()).filter(Boolean))];
+/**
+ * Função pura de junção entre linhas de `refusal_logs` e notificações de recusa.
+ * Só aceita notificação do MESMO publicador naquela parte — nunca aplica fallback
+ * apenas por `part_id`, o que atribuía a recusa de um irmão ao autor de outra recusa
+ * na mesma parte (ex.: "registrado por Marcos Santos").
+ */
+export function mergeRefusalRowsWithNotifications(
+    rows: RawRefusalRow[],
+    notifs: RawConfirmationNotifRow[]
+): RefusalMemoryEntry[] {
     const notifByPartAndName = new Map<string, RawConfirmationNotifRow>();
-
-    if (partIds.length > 0) {
-        try {
-            const { data } = await supabase
-                .from('confirmation_change_notifications')
-                .select('part_id, publisher_name, source, author_label, reason, created_at')
-                .eq('response', 'refused')
-                .in('part_id', partIds)
-                .order('created_at', { ascending: false });
-
-            for (const n of ((data as RawConfirmationNotifRow[] | null) || [])) {
-                const pid = String(n.part_id || '').trim();
-                const pname = String(n.publisher_name || '').trim().toLowerCase();
-                if (!pid) continue;
-                if (pname && !notifByPartAndName.has(`${pid}::${pname}`)) {
-                    notifByPartAndName.set(`${pid}::${pname}`, n);
-                }
-            }
-        } catch {
-            // Melhor esforço: se indisponível ou bloqueado por RLS, segue com os campos de refusal_logs
+    for (const n of notifs) {
+        const pid = String(n.part_id || '').trim();
+        const pname = String(n.publisher_name || '').trim().toLowerCase();
+        if (!pid) continue;
+        if (pname && !notifByPartAndName.has(`${pid}::${pname}`)) {
+            notifByPartAndName.set(`${pid}::${pname}`, n);
         }
     }
 
@@ -285,8 +279,6 @@ async function enrichEntriesWithConfirmationNotifs(rows: RawRefusalRow[]): Promi
             if (!publisherName || !weekId) return null;
 
             const partId = String(row.part_id || '').trim() || null;
-            // Só aceita notificação do MESMO publicador. O fallback por parte (sem nome) atribuía
-            // a recusa de um irmão ao autor de outra recusa na mesma parte (ex.: "registrado por Marcos Santos").
             const matchedNotif = partId
                 ? notifByPartAndName.get(`${partId}::${publisherName.toLowerCase()}`)
                 : undefined;
@@ -308,6 +300,28 @@ async function enrichEntriesWithConfirmationNotifs(rows: RawRefusalRow[]): Promi
             };
         })
         .filter((e): e is RefusalMemoryEntry => e !== null);
+}
+
+async function enrichEntriesWithConfirmationNotifs(rows: RawRefusalRow[]): Promise<RefusalMemoryEntry[]> {
+    const partIds = [...new Set(rows.map(r => String(r.part_id || '').trim()).filter(Boolean))];
+    let notifs: RawConfirmationNotifRow[] = [];
+
+    if (partIds.length > 0) {
+        try {
+            const { data } = await supabase
+                .from('confirmation_change_notifications')
+                .select('part_id, publisher_name, source, author_label, reason, created_at')
+                .eq('response', 'refused')
+                .in('part_id', partIds)
+                .order('created_at', { ascending: false });
+
+            notifs = (data as RawConfirmationNotifRow[] | null) || [];
+        } catch {
+            // Melhor esforço: se indisponível ou bloqueado por RLS, segue com os campos de refusal_logs
+        }
+    }
+
+    return mergeRefusalRowsWithNotifications(rows, notifs);
 }
 
 export async function loadRefusalEntriesByWeek(weekIds: string[]): Promise<Record<string, RefusalMemoryEntry[]>> {

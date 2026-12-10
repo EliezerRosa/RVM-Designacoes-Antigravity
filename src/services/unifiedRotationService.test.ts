@@ -3,7 +3,11 @@ import assert from 'node:assert/strict';
 import {
     calculateScore,
     getMostRecentFSMRole,
+    getProximityDistanceFactor,
+    getProximityPartWeight,
     getRankedCandidates,
+    isMidweekPresidentPart,
+    isWeekendPartType,
     normPartType,
     wasRecentlyPairedWith,
 } from './unifiedRotationService';
@@ -312,4 +316,71 @@ test('NÍVEL 1 — getRankedCandidates desempates 4 e 5 usam ID-first contra his
 
     const ranked = getRankedCandidates([renomeado, poucoUsado], 'Parte de Estudante', hist, undefined, new Date('2027-01-25T12:00:00'));
     assert.equal(ranked[0].publisher.id, '843', 'Desempate 4/5 por ID reconhece histórico renomeado e promove quem está há mais tempo sem parte');
+});
+
+test('PRESIDENTE FDS: isolado de samePartConflict e highVisibilityConflict da RVM, mantendo peso próprio (0.65) na proximidade', () => {
+    assert.equal(isWeekendPartType('Presidente FDS', 'Fim de Semana'), true);
+    assert.equal(isMidweekPresidentPart('Presidente FDS', 'Fim de Semana'), false);
+    assert.equal(isMidweekPresidentPart('Presidente', 'Início da Reunião'), true);
+
+    const renato = mkPub('19', 'Renato Oliveira');
+    const hist: HistoryRecord[] = [
+        {
+            ...mkHist({ name: 'Renato Oliveira', date: '2026-12-06', weekId: '2026-11-30', tipoParte: 'Presidente FDS' }),
+            resolvedPublisherId: '19',
+            section: 'Fim de Semana',
+        },
+    ];
+    const ref = new Date('2026-12-14T12:00:00');
+    const sdPres = calculateScore(renato, 'Presidente', hist, ref);
+    assert.equal(sdPres.details.samePartConflict, false, 'Presidente FDS não dispara samePartConflict para Presidente RVM');
+    assert.equal(sdPres.weeksSinceLast, 52, 'Presidente FDS não zera weeksSinceLast de Presidente RVM');
+    assert.ok(sdPres.details.proximityCost > 0, 'Presidente FDS continua contribuindo com peso próprio na proximidade geral');
+
+    const sdEbc = calculateScore(renato, 'Dirigente EBC', hist, ref);
+    assert.equal(sdEbc.details.highVisibilityConflict, false, 'Presidente FDS não dispara gate M-13 (Presidente RVM ↔ Dirigente EBC)');
+});
+
+test('AJUSTE FINO PROXIMITY (2026-12-10.01): pesos por classe, curva convexa, multiplicador 1.5x mesma parte e dedup semanal', () => {
+    assert.equal(getProximityPartWeight('Presidente', 'Titular', 'Início da Reunião'), 1.5);
+    assert.equal(getProximityPartWeight('Dirigente EBC', 'Titular', 'Nossa Vida Cristã'), 1.5);
+    assert.equal(getProximityPartWeight('Discurso Público', 'Titular', 'Fim de Semana'), 1.5);
+    assert.equal(getProximityPartWeight('Discurso Tesouros', 'Titular', 'Tesouros da Palavra de Deus'), 1.0);
+    assert.equal(getProximityPartWeight('Joias Espirituais', 'Titular', 'Tesouros da Palavra de Deus'), 0.65);
+    assert.equal(getProximityPartWeight('Presidente FDS', 'Titular', 'Fim de Semana'), 0.65);
+    assert.equal(getProximityPartWeight('Evento Especial', 'Titular', 'Nossa Vida Cristã'), 0.5);
+    assert.equal(getProximityPartWeight('Oração Final', 'Titular', 'Final da Reunião'), 0);
+
+    assert.equal(getProximityDistanceFactor(1, 4), 1.0);
+    assert.equal(getProximityDistanceFactor(2, 4), 0.45);
+    assert.equal(getProximityDistanceFactor(3, 4), 0.20);
+    assert.equal(getProximityDistanceFactor(4, 4), 0);
+
+    // Deduplicação semanal: Presidente + Evento Especial (Boletim CG) na mesma semana 30/11 cobra só max(Presidente), não dobra
+    const ref = new Date('2026-12-14T12:00:00');
+    const renato = mkPub('19', 'Renato Oliveira');
+    const histDuasNaMesmaSemana: HistoryRecord[] = [
+        { ...mkHist({ name: 'Renato Oliveira', date: '2026-11-30', weekId: '2026-11-30', tipoParte: 'Presidente' }), resolvedPublisherId: '19' },
+        { ...mkHist({ name: 'Renato Oliveira', date: '2026-11-30', weekId: '2026-11-30', tipoParte: 'Evento Especial' }), resolvedPublisherId: '19' },
+        { ...mkHist({ name: 'Renato Oliveira', date: '2026-12-28', weekId: '2026-12-28', tipoParte: 'Joias Espirituais' }), resolvedPublisherId: '19' },
+    ];
+    const sdRenato = calculateScore(renato, 'Presidente', histDuasNaMesmaSemana, ref);
+    // 30/11 (-2s): max(1.5 * 0.45 * 1.5 = 1.0125, 0.5 * 0.45 = 0.225) = 1.0125
+    // 28/12 (+2s): 0.65 * 0.45 = 0.2925 → total = 1.305
+    assert.equal(sdRenato.details.proximityCost, 1.305);
+
+    const eliezer = mkPub('3', 'Eliezer Josias Rosa');
+    const histEliezer: HistoryRecord[] = [
+        { ...mkHist({ name: 'Eliezer Josias Rosa', date: '2026-11-23', weekId: '2026-11-23', tipoParte: 'Joias Espirituais' }), resolvedPublisherId: '3' },
+        { ...mkHist({ name: 'Eliezer Josias Rosa', date: '2026-12-07', weekId: '2026-12-07', tipoParte: 'Presidente' }), resolvedPublisherId: '3' },
+        { ...mkHist({ name: 'Eliezer Josias Rosa', date: '2026-12-28', weekId: '2026-12-28', tipoParte: 'Discurso Tesouros' }), resolvedPublisherId: '3' },
+        { ...mkHist({ name: 'Eliezer Josias Rosa', date: '2027-01-04', weekId: '2027-01-04', tipoParte: 'Dirigente EBC' }), resolvedPublisherId: '3' },
+    ];
+    const sdEliezer = calculateScore(eliezer, 'Presidente', histEliezer, ref);
+    // 23/11 (-3s): 0.65 * 0.20 = 0.13
+    // 07/12 (-1s): 1.5 * 1.00 * 1.5 = 2.25
+    // 28/12 (+2s): 1.0 * 0.45 = 0.45
+    // 04/01 (+3s): 1.5 * 0.20 = 0.30 → total = 3.13
+    assert.equal(sdEliezer.details.proximityCost, 3.13);
+    assert.ok(sdRenato.details.proximityCost < sdEliezer.details.proximityCost, 'Renato deve ter proximidade muito menor que Eliezer');
 });

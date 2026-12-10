@@ -7,22 +7,28 @@ invariants:
   - "A ordem lexicográfica e as faixas (buckets) são a ÚNICA fonte de decisão; não reintroduzir score aditivo"
 ---
 
-# Motor de Designações — Invariantes (2026-10-09, atualizado 2026-12-04, versão de regras 2026-12-04.01)
+# Motor de Designações — Invariantes (2026-10-09, atualizado 2026-12-10, versão de regras 2026-12-10.01)
 
 > Documento canônico. Em caso de conflito, a regra aqui prevalece sobre o código.
-> Decisões registradas do Eliezer em 2026-10-09 (itens 3.1–3.7 do parecer do motor).
+> Decisões registradas do Eliezer em 2026-10-09 (itens 3.1–3.7 do parecer do motor), 2026-12-04 (M-7/M-13), 2026-12-09 (S-38-T 8/26) e 2026-12-10 (isolamento Presidente FDS + ajuste fino de proximidade).
 
 ---
 
 ## M-0. Modelo de decisão
-- **Não existe score numérico.** A escolha é: FAIXA (bucket, menor primeiro) e, dentro da faixa, ordem ESTRITA
+- **Não existe score numérico aditivo entre chaves.** A escolha é: FAIXA (bucket, menor primeiro) e, dentro da faixa, ordem ESTRITA
   proximidade MAIN ±4 sem › carga ±12 sem › frescor nesta parte › mais esquecido › menos partes no ano › nome.
-- `explanation` e toda superfície (UI, agente) descrevem estas chaves — nunca uma fórmula.
+- **Ajuste fino da 1ª chave `proximityCost` (decisão 2026-12-10, `2026-12-10.01`)**:
+  - Curva convexa por distância em `±HEAVY_ROLE_RADIUS`: `1 sem = 1.00`, `2 sem = 0.45`, `3 sem = 0.20`, `≥4 sem = 0.00`.
+  - Peso determinístico por classe de parte: **Âncora / Alta Visibilidade (`1.50`)** (`Presidente` RVM, `Dirigente EBC`, `Discurso Público`) · **Ensino com Preparo (`1.00`)** (`Discurso Tesouros`, `Parte Vida Cristã`, `Necessidades Locais`) · **Ensino Leve / Leitura / FDS (`0.65`)** (`Joias Espirituais`, `Consideração FSM`, `Leitor EBC`, `Presidente FDS`, `Leitor de A Sentinela`) · **Estudante / Ajudante / Vídeo (`0.50`)** (`Demonstração`, `Discurso de Estudante`, `Leitura da Bíblia`, `Ajudante`, `Evento Especial` / Boletim CG) · **Isentas (`0.00`)** (`Oração Final`, derivadas do Presidente, `Cânticos`).
+  - Multiplicador **`1.5×`** quando a parte próxima é a **mesma parte** (protege a semana adjacente quando o gate `samePart` relaxa).
+  - **Deduplicação semanal (`max` por `weekId`)**: múltiplas partes na mesma noite (ex.: `Presidente + Evento Especial` Boletim CG) cobram apenas o maior custo daquela semana.
+- `explanation` e toda superfície (UI, agente) descrevem estas chaves — nunca uma fórmula aditiva entre chaves.
 - Gates relaxáveis em cascata (nunca deixam parte vazia): Q2/Q3 + mesma-parte + alta-visibilidade → Q2/Q3 + mesma-parte → Q2/Q3 → nenhum. O soft gate intra-seção (`M-7`) atua dentro do estágio vencedor sem nunca piorar a faixa nem trocar um candidato descansado (`proximityCost = 0`) por alguém em semana recente.
 - Gates absolutos: elegibilidade estrutural, disponibilidade, uma parte por semana (exceto Oração Final).
 
-## M-1. Presidência é fila cíclica (3.1/decisão 2026-10-09 = ciclo (a))
-- Faixa do Presidente = nº de presidências na janela ±`PRESIDENCY_CYCLE_WINDOW_WEEKS` (52).
+## M-1. Presidência é fila cíclica (3.1/decisão 2026-10-09 = ciclo (a); isolamento FDS 2026-12-10)
+- Faixa do Presidente = nº de presidências **da RVM** na janela ±`PRESIDENCY_CYCLE_WINDOW_WEEKS` (52).
+- `Presidente FDS` (Fim de Semana / Reunião Pública) **NÃO** conta na fila cíclica M-1, nem dispara `samePartConflict` da Presidência RVM, nem entra no gate cruzado M-13 (segue pesando apenas em proximidade/carga geral com peso `0.65`).
 - Ninguém recebe a (k+1)-ésima presidência enquanto houver elegível **disponível** com k.
 - Presidências manuais contam. Disponibilidade (modo `never`/exceções) restringe o pool da semana, não a fila.
 
