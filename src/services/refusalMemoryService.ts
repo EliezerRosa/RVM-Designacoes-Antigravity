@@ -255,7 +255,6 @@ async function fetchRefusalLogsWithRetry(weekIds: string[]): Promise<{
 async function enrichEntriesWithConfirmationNotifs(rows: RawRefusalRow[]): Promise<RefusalMemoryEntry[]> {
     const partIds = [...new Set(rows.map(r => String(r.part_id || '').trim()).filter(Boolean))];
     const notifByPartAndName = new Map<string, RawConfirmationNotifRow>();
-    const notifByPart = new Map<string, RawConfirmationNotifRow>();
 
     if (partIds.length > 0) {
         try {
@@ -273,9 +272,6 @@ async function enrichEntriesWithConfirmationNotifs(rows: RawRefusalRow[]): Promi
                 if (pname && !notifByPartAndName.has(`${pid}::${pname}`)) {
                     notifByPartAndName.set(`${pid}::${pname}`, n);
                 }
-                if (!notifByPart.has(pid)) {
-                    notifByPart.set(pid, n);
-                }
             }
         } catch {
             // Melhor esforço: se indisponível ou bloqueado por RLS, segue com os campos de refusal_logs
@@ -289,8 +285,10 @@ async function enrichEntriesWithConfirmationNotifs(rows: RawRefusalRow[]): Promi
             if (!publisherName || !weekId) return null;
 
             const partId = String(row.part_id || '').trim() || null;
+            // Só aceita notificação do MESMO publicador. O fallback por parte (sem nome) atribuía
+            // a recusa de um irmão ao autor de outra recusa na mesma parte (ex.: "registrado por Marcos Santos").
             const matchedNotif = partId
-                ? (notifByPartAndName.get(`${partId}::${publisherName.toLowerCase()}`) || notifByPart.get(partId))
+                ? notifByPartAndName.get(`${partId}::${publisherName.toLowerCase()}`)
                 : undefined;
 
             const parsed = parseManualBlockMetadata(row.reason);
