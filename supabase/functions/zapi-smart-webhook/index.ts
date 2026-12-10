@@ -1040,6 +1040,23 @@ async function processWebhookPayload(body: any) {
         isConfiguredAdmin = false;
       }
 
+      if (!isConfiguredAdmin && publisherData) {
+        try {
+          const { data: adminProfiles } = await supabase
+            .from("profiles")
+            .select("publisher_id, email")
+            .eq("role", "admin");
+          const pubIdStr = publisherData.id ? String(publisherData.id) : "";
+          const pubEmail = String(publisherData.data?.email || "").trim().toLowerCase();
+          isConfiguredAdmin = (adminProfiles || []).some((ap: any) =>
+            (pubIdStr && ap.publisher_id && String(ap.publisher_id) === pubIdStr) ||
+            (pubEmail && ap.email && String(ap.email).trim().toLowerCase() === pubEmail)
+          );
+        } catch {
+          // non-blocking
+        }
+      }
+
       const isAuthorizedLeader = isConfiguredAdmin || isAuthorizedForLeadershipDecision(publisherData?.data);
       const currentReasonLower = String(targetPart?.reassignment_reason || "").toLowerCase();
       const alreadyDecided =

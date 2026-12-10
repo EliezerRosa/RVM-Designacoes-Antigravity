@@ -7,6 +7,43 @@ import { formatAuditTimestampPtBr } from '../utils/reassignmentReasonMeta';
 
 const ELIGIBILITY_PREFIX = 'Ajuste de privilégio/status:';
 
+/**
+ * Identifica se um `reassignment_reason` foi gerado por conflito de privilégio,
+ * status cadastral ou remoção/inativação — elegível para limpeza automática caso
+ * o publicador volte a atender aos requisitos da parte.
+ * Nunca limpa motivos de recusa real, indisponibilidade na data ou substituição já autorizada.
+ */
+export function isRecoverablePrivilegeOrRemovalReason(reason: string | null | undefined): boolean {
+    const raw = String(reason || '').trim();
+    if (!raw) return false;
+    const norm = raw
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+
+    if (
+        norm.includes('recus') ||
+        norm.includes('refused') ||
+        norm.includes('indisponiv') ||
+        norm.includes('ausenc') ||
+        norm.includes('substituicao autorizada') ||
+        norm.includes('mantido esta vez')
+    ) {
+        return false;
+    }
+
+    return (
+        raw.startsWith(ELIGIBILITY_PREFIX) ||
+        norm.startsWith('ajuste de privilegio') ||
+        norm.startsWith('privilegio') ||
+        norm.includes('privilegio de ') ||
+        norm.includes('sem privilegio') ||
+        norm.startsWith('publicador excluido') ||
+        norm.startsWith('publicador inativado') ||
+        norm.startsWith('publicador removido')
+    );
+}
+
 function getMondayIso(refDate: Date = new Date()): string {
     const d = new Date(refDate);
     const dow = d.getDay();
@@ -158,8 +195,7 @@ export async function auditAndFlagIneligiblePartsForPublisher(
             }
         } else if (
             row.needs_reassignment &&
-            typeof row.reassignment_reason === 'string' &&
-            row.reassignment_reason.startsWith(ELIGIBILITY_PREFIX)
+            isRecoverablePrivilegeOrRemovalReason(row.reassignment_reason as string | null)
         ) {
             const { error: clrErr } = await supabase
                 .from('workbook_parts')
