@@ -41,6 +41,7 @@ interface PublisherData {
     isIndefinitelyPaused: boolean;
     indefinitePauseReason: string;
     role: string;
+    email?: string;
     isServing?: boolean;
     congregationRoles?: string[];
 }
@@ -453,6 +454,8 @@ async function runLeadershipDecisionReminderCycle(
 
     // 1. Resolve decisores com botões: SOMENTE SEC + SRVM titular + Admin
     const adminTails = new Map<string, string>(); // tail10 -> clean phone
+    const adminPublisherIds = new Set<string>();
+    const adminEmails = new Set<string>();
     const decisionTargets = new Map<string, { phone: string; name: string; isAdmin: boolean }>();
 
     try {
@@ -473,6 +476,17 @@ async function runLeadershipDecisionReminderCycle(
         }
     } catch { /* ignore */ }
 
+    try {
+        const { data: adminProfiles } = await supabase
+            .from('profiles')
+            .select('publisher_id, email')
+            .eq('role', 'admin');
+        for (const ap of adminProfiles || []) {
+            if (ap.publisher_id) adminPublisherIds.add(String(ap.publisher_id));
+            if (ap.email) adminEmails.add(String(ap.email).trim().toLowerCase());
+        }
+    } catch { /* ignore */ }
+
     for (const pub of publishers) {
         if (pub.isServing === false || !pub.phone) continue;
         const d = String(pub.phone).replace(/\D/g, '');
@@ -481,11 +495,16 @@ async function runLeadershipDecisionReminderCycle(
         const roles = new Set<string>(pub.congregationRoles || []);
         const funcao = String(pub.funcao || '');
         const funcaoLower = funcao.toLowerCase();
+        const pubEmail = String((pub as any).email || '').trim().toLowerCase();
         const isSec = roles.has('secretary') || funcaoLower.includes('secretário') || funcaoLower.includes('secretario');
         const isSrvmTitular =
             roles.has('rvm_overseer') ||
             (funcao.includes('Superintendente da Reunião Vida e Ministério') && !funcaoLower.includes('ajudante'));
-        const isAdmin = pub.role === 'admin' || adminTails.has(tail);
+        const isAdmin =
+            pub.role === 'admin' ||
+            adminPublisherIds.has(String(pub.id)) ||
+            (pubEmail.length > 0 && adminEmails.has(pubEmail)) ||
+            adminTails.has(tail);
 
         if (isSec || isSrvmTitular || isAdmin) {
             decisionTargets.set(tail, { phone: d, name: pub.name || 'Líder', isAdmin });
@@ -1481,6 +1500,7 @@ serve(async (req: Request) => {
         isIndefinitelyPaused: p.data?.isIndefinitelyPaused === true,
         indefinitePauseReason: p.data?.indefinitePauseReason ?? '',
         role: p.data?.role ?? '',
+        email: p.data?.email ?? '',
         isServing: p.data?.isServing !== false,
         congregationRoles: Array.isArray(p.data?.canonicalProfile?.congregationRoles)
             ? p.data.canonicalProfile.congregationRoles.map(String)
