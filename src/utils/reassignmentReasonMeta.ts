@@ -186,9 +186,18 @@ export function resolveReassignmentMeta(
     const linkedConfirmation = findNotif(options?.confirmationNotifications, true);
     const isLinkedRefusal = Boolean(linkedConfirmation && String(linkedConfirmation.response || '').toLowerCase() === 'refused');
 
-    let category = classifyReassignmentCategory(rawReason);
-    if (category === 'generic' && (part.hadRefusal || isLinkedRefusal)) {
-        category = 'refusal';
+    const explicitKind = part.reassignmentKind || part.reassignment_kind || null;
+    let category: ReassignmentCategory;
+    if (explicitKind === 'privilege' || explicitKind === 'removed' || explicitKind === 'refusal' || explicitKind === 'availability') {
+        category = explicitKind;
+    } else if (explicitKind === 'manual_review') {
+        category = 'generic';
+    } else {
+        // Fallback legado para linhas históricas sem `reassignment_kind`
+        category = classifyReassignmentCategory(rawReason);
+        if (category === 'generic' && (part.hadRefusal || isLinkedRefusal)) {
+            category = 'refusal';
+        }
     }
     const styleCfg = CATEGORY_STYLES[category];
     let reasonText = rawReason

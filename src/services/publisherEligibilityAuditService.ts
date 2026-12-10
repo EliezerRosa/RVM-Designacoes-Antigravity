@@ -13,6 +13,51 @@ const ELIGIBILITY_PREFIX = 'Ajuste de privilégio/status:';
  * o publicador volte a atender aos requisitos da parte.
  * Nunca limpa motivos de recusa real, indisponibilidade na data ou substituição já autorizada.
  */
+/**
+ * Predicado determinístico (Modelo 1) para decidir se um conflito aberto pode ser
+ * limpo automaticamente quando o publicador recupera elegibilidade:
+ * - Fonte primária: identidade estruturada (`reassignment_kind` ∈ {'privilege','removed'} e
+ *   `reassignment_resolution` ∈ {'open', null}).
+ * - Fallback legado (somente linhas antigas com `reassignment_kind == null`):
+ *   `isRecoverablePrivilegeOrRemovalReason(reassignment_reason)`.
+ */
+export function canAutoRecoverConflict(row: {
+    needs_reassignment?: boolean | null;
+    reassignment_kind?: string | null;
+    reassignment_resolution?: string | null;
+    reassignment_reason?: string | null;
+}): boolean {
+    if (!row.needs_reassignment) return false;
+
+    const resolution = row.reassignment_resolution ? String(row.reassignment_resolution).trim() : null;
+    if (resolution && resolution !== 'open') return false;
+
+    const kind = row.reassignment_kind ? String(row.reassignment_kind).trim() : null;
+    if (kind) {
+        return kind === 'privilege' || kind === 'removed';
+    }
+
+    return isRecoverablePrivilegeOrRemovalReason(row.reassignment_reason);
+}
+
+function generateIncidentId(): string {
+    if (typeof globalThis !== 'undefined' && globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function') {
+        return globalThis.crypto.randomUUID();
+    }
+    // Fallback RFC-4122 v4 determinístico para ambientes sem crypto.randomUUID
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, ch => {
+        const r = Math.floor(Math.random() * 16);
+        const v = ch === 'x' ? r : (r & 0x3) | 0x8;
+        return v.toString(16);
+    });
+}
+
+/**
+ * Fallback legado (somente linhas antigas com `reassignment_kind == null`):
+ * identifica se um `reassignment_reason` foi gerado por conflito de privilégio,
+ * status cadastral ou remoção/inativação.
+ * Nunca limpa motivos de recusa real, indisponibilidade na data ou substituição já autorizada.
+ */
 export function isRecoverablePrivilegeOrRemovalReason(reason: string | null | undefined): boolean {
     const raw = String(reason || '').trim();
     if (!raw) return false;
@@ -115,13 +160,14 @@ export async function auditAndFlagIneligiblePartsForPublisher(
 
     const { data: rows, error } = await supabase
         .from('workbook_parts')
-        .select('id, week_id, week_display, date, section, tipo_parte, modalidade, titulo_parte, descricao_parte, detalhes_parte, seq, funcao, duracao, hora_inicio, hora_fim, raw_publisher_name, resolved_publisher_id, resolved_publisher_name, status, needs_reassignment, reassignment_reason, is_chairman_derived')
+        .select('id, week_id, week_display, date, section, tipo_parte, modalidade, titulo_parte, descricao_parte, detalhes_parte, seq, funcao, duracao, hora_inicio, hora_fim, raw_publisher_name, resolved_publisher_id, resolved_publisher_name, status, needs_reassignment, reassignment_reason, reassignment_marked_at, reassignment_incident_id, reassignment_kind, reassignment_resolution, is_chairman_derived')
         .eq('resolved_publisher_id', publisher.id)
         .gte('week_id', todayMonday);
 
     if (error || !rows || rows.length === 0) return out;
 
-    const newlyFlaggedParts: Array<{ part: WorkbookPart; reason: string; kind: 'removed' | 'privilege' }> = [];
+    const newlyFlaggedParts: Array<{ part: WorkbookPart; reason: string; kind: 'removed' | 'privilege'; incidentId: string }> = [];
+    const recoveredParts: Array<{ part: WorkbookPart; incidentId: string | null }> = [];
 
     for (const raw of rows) {
         const row = raw as Record<string, unknown>;
@@ -154,6 +200,10 @@ export async function auditAndFlagIneligiblePartsForPublisher(
             createdAt: nowIso,
             needsReassignment: Boolean(row.needs_reassignment),
             reassignmentReason: row.reassignment_reason ? String(row.reassignment_reason) : undefined,
+            reassignmentMarkedAt: row.reassignment_marked_at ? String(row.reassignment_marked_at) : undefined,
+            reassignmentIncidentId: row.reassignment_incident_id ? String(row.reassignment_incident_id) : null,
+            reassignmentKind: (row.reassignment_kind as WorkbookPart['reassignmentKind']) || null,
+            reassignmentResolution: (row.reassignment_resolution as WorkbookPart['reassignmentResolution']) || null,
         };
 
         const funcaoEnum = part.funcao === 'Ajudante' ? EnumFuncao.AJUDANTE : EnumFuncao.TITULAR;
@@ -170,6 +220,8 @@ export async function auditAndFlagIneligiblePartsForPublisher(
             const alreadyFlagged = Boolean(row.needs_reassignment);
             if (alreadyFlagged) continue;
 
+            const incidentId = generateIncidentId();
+            const kind: 'removed' | 'privilege' = isRemoved ? 'removed' : 'privilege';
             const baseReason = isRemoved
                 ? 'Publicador inativado/excluído do cadastro'
                 : `${ELIGIBILITY_PREFIX} ${check.reason || 'Não atende aos requisitos da parte'}`;
@@ -181,6 +233,9 @@ export async function auditAndFlagIneligiblePartsForPublisher(
                     needs_reassignment: true,
                     reassignment_reason: fullReason,
                     reassignment_marked_at: nowIso,
+                    reassignment_incident_id: incidentId,
+                    reassignment_kind: kind,
+                    reassignment_resolution: 'open',
                 })
                 .eq('id', part.id);
 
@@ -188,14 +243,27 @@ export async function auditAndFlagIneligiblePartsForPublisher(
                 out.marked++;
                 out.partIds.push(part.id);
                 newlyFlaggedParts.push({
-                    part: { ...part, needsReassignment: true, reassignmentReason: fullReason, reassignmentMarkedAt: nowIso },
+                    part: {
+                        ...part,
+                        needsReassignment: true,
+                        reassignmentReason: fullReason,
+                        reassignmentMarkedAt: nowIso,
+                        reassignmentIncidentId: incidentId,
+                        reassignmentKind: kind,
+                        reassignmentResolution: 'open',
+                    },
                     reason: baseReason,
-                    kind: isRemoved ? 'removed' : 'privilege',
+                    kind,
+                    incidentId,
                 });
             }
         } else if (
-            row.needs_reassignment &&
-            isRecoverablePrivilegeOrRemovalReason(row.reassignment_reason as string | null)
+            canAutoRecoverConflict({
+                needs_reassignment: Boolean(row.needs_reassignment),
+                reassignment_kind: row.reassignment_kind as string | null,
+                reassignment_resolution: row.reassignment_resolution as string | null,
+                reassignment_reason: row.reassignment_reason as string | null,
+            })
         ) {
             const { error: clrErr } = await supabase
                 .from('workbook_parts')
@@ -203,10 +271,15 @@ export async function auditAndFlagIneligiblePartsForPublisher(
                     needs_reassignment: false,
                     reassignment_reason: null,
                     reassignment_marked_at: null,
+                    reassignment_resolution: 'auto_recovered',
                 })
                 .eq('id', part.id);
             if (!clrErr) {
                 out.recovered++;
+                recoveredParts.push({
+                    part,
+                    incidentId: part.reassignmentIncidentId || null,
+                });
             }
         }
     }
@@ -260,11 +333,32 @@ export async function auditAndFlagIneligiblePartsForPublisher(
                         reasonDetail: item.reason,
                         changedBy: authorLabel,
                         changedAtIso: nowIso,
+                        incidentId: item.incidentId,
                     }
                 );
             } catch (err) {
                 console.warn('[PublisherEligibilityAudit] Falha não-bloqueante no alerta WhatsApp:', err);
             }
+        }
+    }
+
+    // Avisa os líderes que receberam alerta anterior do incidente quando o privilégio/status é restaurado
+    if (options?.dispatchLeadershipDecision !== false && recoveredParts.length > 0) {
+        try {
+            const { replacementOrchestratorService } = await import('./replacementOrchestratorService');
+            await replacementOrchestratorService.notifyLeadershipAutoRecovery(
+                recoveredParts.map(rp => ({
+                    part: rp.part,
+                    publisherName: publisher.name,
+                    incidentId: rp.incidentId,
+                })),
+                {
+                    changedBy: authorLabel,
+                    changedAtIso: nowIso,
+                }
+            );
+        } catch (err) {
+            console.warn('[PublisherEligibilityAudit] Falha não-bloqueante no aviso de encerramento:', err);
         }
     }
 

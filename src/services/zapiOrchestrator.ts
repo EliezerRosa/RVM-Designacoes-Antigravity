@@ -38,16 +38,20 @@ class ZApiOrchestrator {
         }
     }
 
-    async logDispatch(partId: string | null, dispatchType: DispatchType | string, phone: string, status: string, messageId?: string, publisherId?: string): Promise<void> {
+    async logDispatch(partId: string | null, dispatchType: DispatchType | string, phone: string, status: string, messageId?: string, publisherId?: string, incidentId?: string | null): Promise<void> {
         try {
-            await supabase.from('zapi_dispatch_log').insert({
+            const row: Record<string, unknown> = {
                 part_id: partId,
                 dispatch_type: dispatchType,
                 recipient_phone: phone,
                 status: status,
                 message_id: messageId || null,
                 publisher_id: publisherId || null,
-            });
+            };
+            if (incidentId) {
+                row.incident_id = incidentId;
+            }
+            await supabase.from('zapi_dispatch_log').insert(row);
         } catch (err) {
             console.error('[zapiOrchestrator] Falha ao logar dispatch:', err);
         }

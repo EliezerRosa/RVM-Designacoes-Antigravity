@@ -162,13 +162,19 @@ export function mapDbToWorkbookPart(row: Record<string, unknown>): WorkbookPart 
         statusChangedAt: (row.status_changed_at as string) || undefined,
         // Substitui o sentinel legado 'AUTO_CHAIRMAN' em resolved_publisher_id
         isChairmanDerived: (row.is_chairman_derived as boolean) ?? false,
-        // Fila de conflitos de disponibilidade (Fase 1 - Detecção Contextual)
+        // Fila de conflitos de disponibilidade / privilégio / recusa (Modelo 1)
         needsReassignment: (row.needs_reassignment as boolean) ?? false,
         needs_reassignment: (row.needs_reassignment as boolean) ?? false,
         reassignmentReason: (row.reassignment_reason as string) || undefined,
         reassignment_reason: (row.reassignment_reason as string) || undefined,
         reassignmentMarkedAt: (row.reassignment_marked_at as string) || undefined,
         reassignment_marked_at: (row.reassignment_marked_at as string) || undefined,
+        reassignmentIncidentId: (row.reassignment_incident_id as string) || null,
+        reassignment_incident_id: (row.reassignment_incident_id as string) || null,
+        reassignmentKind: (row.reassignment_kind as WorkbookPart['reassignmentKind']) || null,
+        reassignment_kind: (row.reassignment_kind as WorkbookPart['reassignment_kind']) || null,
+        reassignmentResolution: (row.reassignment_resolution as WorkbookPart['reassignmentResolution']) || null,
+        reassignment_resolution: (row.reassignment_resolution as WorkbookPart['reassignment_resolution']) || null,
     };
 }
 
@@ -929,6 +935,7 @@ export const workbookService = {
         };
         if (publisherName || publisherId) {
             updatePayload.needs_reassignment = false;
+            updatePayload.reassignment_resolution = 'replaced';
         }
 
         const { data, error } = await supabase
@@ -968,6 +975,7 @@ export const workbookService = {
                 status_changed_at: nowIso,
                 updated_at: nowIso,
                 needs_reassignment: false,
+                reassignment_resolution: 'replaced',
             })
             .eq('id', partId)
             .eq('status', WorkbookStatus.PROPOSTA)

@@ -36,7 +36,14 @@ export function sanitizeHumanReason(reason?: string | null): string {
         .trim();
 }
 
-export function isLeadershipAuthorizedReassignment(reason?: string | null): boolean {
+export function isLeadershipAuthorizedReassignment(
+    reason?: string | null,
+    resolution?: string | null
+): boolean {
+    const res = resolution ? String(resolution).trim() : null;
+    if (res) {
+        return res === 'auto_swap_approved';
+    }
     const raw = String(reason || '').toLowerCase();
     return (
         raw.includes('substituição autorizada por') ||
@@ -51,13 +58,19 @@ export function isLeadershipAuthorizedReassignment(reason?: string | null): bool
 export function isExcludedPublisherReassignment(
     reason?: string | null,
     oldPub?: Pick<Publisher, 'isServing'> | null,
-    hadRefusal?: boolean | null
+    hadRefusal?: boolean | null,
+    kind?: string | null,
+    resolution?: string | null
 ): boolean {
-    const raw = String(reason || '').toLowerCase();
     // Se um líder já clicou "Sim, trocar agora", libera a substituição
-    if (isLeadershipAuthorizedReassignment(raw)) {
+    if (isLeadershipAuthorizedReassignment(reason, resolution)) {
         return false;
     }
+    const k = kind ? String(kind).trim() : null;
+    if (k) {
+        return k === 'removed';
+    }
+    const raw = String(reason || '').toLowerCase();
     if (
         raw.includes('excluído do cadastro') ||
         raw.includes('excluido do cadastro') ||
@@ -76,7 +89,14 @@ export function isExcludedPublisherReassignment(
  * Identifica se a parte está explicitamente aguardando decisão manual da liderança
  * (ex.: recusa registrada por terceiro no aplicativo externo ou líder clicou "Não").
  */
-export function isHeldForManualLeadershipDecision(reason?: string | null): boolean {
+export function isHeldForManualLeadershipDecision(
+    reason?: string | null,
+    resolution?: string | null
+): boolean {
+    const res = resolution ? String(resolution).trim() : null;
+    if (res) {
+        return res === 'manual_decision' || res === 'kept_this_time';
+    }
     const raw = String(reason || '').toLowerCase();
     return (
         raw.includes('aguardando confirmação da liderança') ||
@@ -216,7 +236,7 @@ export const replacementOrchestratorService = {
         // DB Fetch para evitar Race Conditions (ex.: confirmação chegou antes do bot iniciar)
         const { data: freshPart } = await supabase
             .from('workbook_parts')
-            .select('needs_reassignment, status, status_changed_at, reassignment_marked_at, reassignment_reason, is_chairman_derived, had_refusal')
+            .select('needs_reassignment, status, status_changed_at, reassignment_marked_at, reassignment_reason, reassignment_incident_id, reassignment_kind, reassignment_resolution, is_chairman_derived, had_refusal')
             .eq('id', partId)
             .single();
 
@@ -239,13 +259,16 @@ export const replacementOrchestratorService = {
             freshPart.status === 'DESIGNADA' &&
             freshPart.status_changed_at &&
             freshPart.reassignment_marked_at &&
-            !isLeadershipAuthorizedReassignment(freshPart.reassignment_reason)
+            !isLeadershipAuthorizedReassignment(freshPart.reassignment_reason, freshPart.reassignment_resolution)
         ) {
             const changedMs = new Date(freshPart.status_changed_at).getTime();
             const markedMs = new Date(freshPart.reassignment_marked_at).getTime();
             if (!Number.isNaN(changedMs) && !Number.isNaN(markedMs) && changedMs > markedMs) {
                 console.log(`[ReplacementOrchestrator] Abortando: A parte ${partId} foi confirmada (DESIGNADA) após a marcação de substituição.`);
-                await supabase.from('workbook_parts').update({ needs_reassignment: false }).eq('id', partId);
+                await supabase.from('workbook_parts').update({
+                    needs_reassignment: false,
+                    reassignment_resolution: 'dismissed',
+                }).eq('id', partId);
                 return { success: false, reason: 'Parte confirmada após a marcação de substituição.' };
             }
         }
@@ -256,17 +279,24 @@ export const replacementOrchestratorService = {
             ? findPublisherByNameOrId(publishers, [preOldName], partPreCheck.resolvedPublisherId)
             : undefined;
 
-        if (isHeldForManualLeadershipDecision(freshPart.reassignment_reason)) {
+        if (isHeldForManualLeadershipDecision(freshPart.reassignment_reason, freshPart.reassignment_resolution)) {
             console.log(`[ReplacementOrchestrator] Abortando auto-troca: parte ${partId} reservada para decisão manual da liderança.`);
             return { success: false, reason: 'Aguardando decisão manual da liderança.' };
         }
 
         // Regra pastoral: publicador excluído/removido NUNCA sofre troca automática;
         // solicita decisão manual com botões Sim/Não para CS + SRVM + Admin.
-        if (isExcludedPublisherReassignment(freshPart.reassignment_reason, preOldPub, freshPart.had_refusal)) {
+        if (isExcludedPublisherReassignment(freshPart.reassignment_reason, preOldPub, freshPart.had_refusal, freshPart.reassignment_kind, freshPart.reassignment_resolution)) {
             console.log(`[ReplacementOrchestrator] Publicador excluído em ${partId}: abortando troca automática e enviando decisão Sim/Não para CS + SRVM + Admin.`);
             if (partPreCheck) {
-                await this.requestDecisionForExcludedPublisher(partPreCheck, preOldName || 'Publicador', publishers);
+                await this.requestDecisionForExcludedPublisher(
+                    {
+                        ...partPreCheck,
+                        reassignmentIncidentId: freshPart.reassignment_incident_id || partPreCheck.reassignmentIncidentId || null,
+                    },
+                    preOldName || 'Publicador',
+                    publishers
+                );
             }
             return { success: false, reason: 'Exclusão de publicador exige decisão manual (CS + SRVM + Admin notificados).' };
         }
@@ -299,7 +329,8 @@ export const replacementOrchestratorService = {
             substituted_publisher_name: oldPublisherName || null,
             needs_reassignment: false,
             reassignment_reason: null,
-            reassignment_marked_at: null
+            reassignment_marked_at: null,
+            reassignment_resolution: 'replaced',
         }).eq('id', partId);
 
         const updatedPart: WorkbookPart = { ...part, resolvedPublisherId: newPubId, resolvedPublisherName: publishers.find(p => p.id === newPubId)?.name || '', isSubstitution: true, substitutedPublisherName: oldPublisherName || undefined };
@@ -472,7 +503,8 @@ export const replacementOrchestratorService = {
             status: 'PROPOSTA',
             is_substitution: true,
             substituted_publisher_name: oldPublisherName || null,
-            needs_reassignment: false
+            needs_reassignment: false,
+            reassignment_resolution: 'replaced',
         };
         if (newId) payload.resolved_publisher_id = newId;
         else payload.resolved_publisher_id = null;
@@ -501,6 +533,7 @@ export const replacementOrchestratorService = {
             changedBy?: string;
             changedAtIso?: string;
             skipIdempotencyCheck?: boolean;
+            incidentId?: string | null;
         }
     ): Promise<{ sentCount: number; buttonRecipients: string[]; awarenessRecipients: string[]; recipients: string[] }> {
         const buttonRecipients: string[] = [];
@@ -509,17 +542,18 @@ export const replacementOrchestratorService = {
         const decisionDispatchType = isRemoved ? 'ALERTA_EXCLUSAO_DECISAO' : 'ALERTA_PRIVILEGIO_DECISAO';
         const awarenessDispatchType = isRemoved ? 'ALERTA_EXCLUSAO_CIENCIA' : 'ALERTA_PRIVILEGIO_CIENCIA';
         const prefix = isRemoved ? 'TROCAR_EXCLUIDO' : 'TROCAR_PRIVILEGIO';
+        const incidentId = options.incidentId || part.reassignmentIncidentId || part.reassignment_incident_id || null;
 
         try {
-            // Idempotência: evita reenviar o mesmo pedido para a mesma parte
+            // Idempotência determinística por `incident_id` (evita bloquear novo incidente futuro na mesma parte)
             if (!options.skipIdempotencyCheck) {
-                const { data: existing } = await supabase
+                let query = supabase
                     .from('zapi_dispatch_log')
                     .select('id')
-                    .eq('part_id', part.id)
                     .eq('dispatch_type', decisionDispatchType)
-                    .eq('status', 'SUCCESS')
-                    .limit(1);
+                    .eq('status', 'SUCCESS');
+                query = incidentId ? query.eq('incident_id', incidentId) : query.eq('part_id', part.id);
+                const { data: existing } = await query.limit(1);
                 if (existing && existing.length > 0) {
                     return { sentCount: 0, buttonRecipients: [], awarenessRecipients: [], recipients: [] };
                 }
@@ -586,10 +620,11 @@ export const replacementOrchestratorService = {
                 `${baseBody}\n\n` +
                 `ℹ️ *Informativo:* os botões de decisão foram enviados ao Secretário e ao Superintendente da RVM. Assim que decidirem, você receberá a confirmação.`;
 
+            const idSuffix = incidentId ? `${part.id}:${incidentId}` : part.id;
             const buttonActions: Array<{ id: string; type: 'REPLY'; label: string }> = [
-                { id: `${prefix}_SIM:${part.id}`, type: 'REPLY', label: '✅ Sim, trocar agora' },
-                { id: `${prefix}_NAO:${part.id}`, type: 'REPLY', label: '✏️ Decidir manual' },
-                { id: `${prefix}_MANTER:${part.id}`, type: 'REPLY', label: '❌ Manter esta vez' },
+                { id: `${prefix}_SIM:${idSuffix}`, type: 'REPLY', label: '✅ Sim, trocar agora' },
+                { id: `${prefix}_NAO:${idSuffix}`, type: 'REPLY', label: '✏️ Decidir manual' },
+                { id: `${prefix}_MANTER:${idSuffix}`, type: 'REPLY', label: '❌ Manter esta vez' },
             ];
 
             let sentCount = 0;
@@ -613,7 +648,9 @@ export const replacementOrchestratorService = {
                     decisionDispatchType,
                     info.phone,
                     res.success ? 'SUCCESS' : `ERROR: ${res.error || 'send_failed'}`,
-                    res.messageId || null
+                    res.messageId || null,
+                    undefined,
+                    incidentId
                 );
                 if (res.success) {
                     sentCount++;
@@ -629,7 +666,9 @@ export const replacementOrchestratorService = {
                     awarenessDispatchType,
                     info.phone,
                     res.success ? 'SUCCESS' : `ERROR: ${res.error || 'send_failed'}`,
-                    res.messageId || null
+                    res.messageId || null,
+                    undefined,
+                    incidentId
                 );
                 if (res.success) {
                     sentCount++;
@@ -642,7 +681,7 @@ export const replacementOrchestratorService = {
             const awarenessNames = [...awarenessLeaderMap.values()].map(v => v.name);
             const adminSuffix =
                 `\n\n🛡️ *Visão Admin*\n` +
-                `• ID da parte: \`${part.id.slice(0, 8)}\`\n` +
+                `• ID da parte: \`${part.id.slice(0, 8)}\`${incidentId ? ` · incidente \`${incidentId.slice(0, 8)}\`` : ''}\n` +
                 `• Com botões (SEC/SRVM): ${decisionNames.length > 0 ? decisionNames.join(', ') : 'somente Admin'}\n` +
                 `• Somente ciência (sem botões): ${awarenessNames.length > 0 ? awarenessNames.join(', ') : 'nenhum'}`;
             const adminMessage = `${decisionMessage}${adminSuffix}`;
@@ -664,7 +703,9 @@ export const replacementOrchestratorService = {
                     decisionDispatchType,
                     adminPhone,
                     res.success ? 'SUCCESS' : `ERROR: ${res.error || 'send_failed'}`,
-                    res.messageId || null
+                    res.messageId || null,
+                    undefined,
+                    incidentId
                 );
                 if (res.success) {
                     sentCount++;
@@ -682,6 +723,82 @@ export const replacementOrchestratorService = {
             console.error('[ReplacementOrchestrator] Erro ao enviar pedido de decisão à liderança:', err);
             return { sentCount: 0, buttonRecipients: [], awarenessRecipients: [], recipients: [] };
         }
+    },
+
+    /**
+     * Quando uma parte com alerta C.1/C.2 volta a ser elegível (privilégio/status restaurado no RVM),
+     * notifica exatamente os destinatários daquele incidente (`incident_id`, com fallback legado `part_id`)
+     * que a pendência foi encerrada automaticamente e os botões anteriores podem ser desconsiderados.
+     */
+    async notifyLeadershipAutoRecovery(
+        recoveredParts: Array<{ part: WorkbookPart; publisherName: string; incidentId?: string | null }>,
+        options?: { changedBy?: string; changedAtIso?: string }
+    ): Promise<number> {
+        let sentCount = 0;
+        const actorName = String(options?.changedBy || '').trim();
+        const whenLabel = formatAuditTimestampPtBr(options?.changedAtIso || new Date().toISOString());
+
+        for (const item of recoveredParts) {
+            const incidentId = item.incidentId || item.part.reassignmentIncidentId || item.part.reassignment_incident_id || null;
+            try {
+                let query = supabase
+                    .from('zapi_dispatch_log')
+                    .select('recipient_phone')
+                    .in('dispatch_type', [
+                        'ALERTA_PRIVILEGIO_DECISAO',
+                        'ALERTA_PRIVILEGIO_CIENCIA',
+                        'ALERTA_EXCLUSAO_DECISAO',
+                        'ALERTA_EXCLUSAO_CIENCIA',
+                        'COBRANCA_DECISAO_72H',
+                    ])
+                    .eq('status', 'SUCCESS');
+                query = incidentId ? query.eq('incident_id', incidentId) : query.eq('part_id', item.part.id);
+                const { data: priorAlerts } = await query;
+
+                const uniquePhones = new Map<string, string>();
+                for (const row of priorAlerts || []) {
+                    const phone = String((row as Record<string, unknown>).recipient_phone || '').trim();
+                    const tail = normalizePhoneTail(phone);
+                    if (tail.length >= 10 && !uniquePhones.has(tail)) {
+                        uniquePhones.set(tail, phone);
+                    }
+                }
+                if (uniquePhones.size === 0) continue;
+
+                const dateLabel = await resolveHumanMeetingDateLabel(item.part.weekId, item.part.date);
+                const partLabel = item.part.tituloParte || item.part.tipoParte || 'Designação';
+                const byLine = actorName
+                    ? `📝 *Privilégio/status restaurado por:* ${actorName}${whenLabel ? ` (${whenLabel})` : ''}\n`
+                    : whenLabel
+                        ? `📝 *Atualizado em:* ${whenLabel}\n`
+                        : '';
+
+                const msg =
+                    `✅ *Pendência Encerrada Automaticamente*\n\n` +
+                    `👤 *Designado:* ${item.publisherName}\n` +
+                    `📖 *Parte:* ${partLabel}\n` +
+                    `📅 *Reunião:* ${dateLabel}\n` +
+                    byLine +
+                    `\nO publicador voltou a atender aos requisitos desta parte. A designação foi mantida automaticamente, o alerta na Apostila foi encerrado e os botões anteriores podem ser desconsiderados. 🙏`;
+
+                for (const phone of uniquePhones.values()) {
+                    const res = await zapiOrchestrator.sendTextDirect(phone, msg);
+                    await zapiOrchestrator.logDispatch(
+                        item.part.id,
+                        'ALERTA_PRIVILEGIO_ENCERRADO',
+                        phone,
+                        res.success ? 'SUCCESS' : `ERROR: ${res.error || 'send_failed'}`,
+                        res.messageId || null,
+                        undefined,
+                        incidentId
+                    );
+                    if (res.success) sentCount++;
+                }
+            } catch (err) {
+                console.warn('[ReplacementOrchestrator] Falha não-bloqueante ao notificar encerramento:', err);
+            }
+        }
+        return sentCount;
     },
 
     /**

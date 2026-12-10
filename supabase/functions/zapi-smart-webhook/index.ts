@@ -645,21 +645,26 @@ async function processWebhookPayload(body: any) {
 
     // VIA A: Botão Clicado ou Opção de Lista Selecionada
     let leadershipDecisionKind: "removed" | "privilege" = "removed";
+    let targetIncidentId: string | null = null;
     if (buttonId) {
       matchedBy = listRowId ? "LIST_OPTION" : "BUTTON";
       const bIdUpper = String(buttonId).toUpperCase().trim();
+      const splitBtn = String(buttonId).split(":");
       if (bIdUpper.startsWith("TROCAR_EXCLUIDO_SIM:") || bIdUpper.startsWith("TROCAR_PRIVILEGIO_SIM:")) {
         detectedIntent = "APROVAR_TROCA_EXCLUIDO";
         leadershipDecisionKind = bIdUpper.startsWith("TROCAR_PRIVILEGIO_") ? "privilege" : "removed";
-        targetPartId = buttonId.split(":")[1]?.trim() || null;
+        targetPartId = splitBtn[1]?.trim() || null;
+        targetIncidentId = splitBtn[2]?.trim() || null;
       } else if (bIdUpper.startsWith("TROCAR_EXCLUIDO_NAO:") || bIdUpper.startsWith("TROCAR_PRIVILEGIO_NAO:")) {
         detectedIntent = "MANTER_TROCA_MANUAL";
         leadershipDecisionKind = bIdUpper.startsWith("TROCAR_PRIVILEGIO_") ? "privilege" : "removed";
-        targetPartId = buttonId.split(":")[1]?.trim() || null;
+        targetPartId = splitBtn[1]?.trim() || null;
+        targetIncidentId = splitBtn[2]?.trim() || null;
       } else if (bIdUpper.startsWith("TROCAR_EXCLUIDO_MANTER:") || bIdUpper.startsWith("TROCAR_PRIVILEGIO_MANTER:")) {
         detectedIntent = "MANTER_ESTA_VEZ";
         leadershipDecisionKind = bIdUpper.startsWith("TROCAR_PRIVILEGIO_") ? "privilege" : "removed";
-        targetPartId = buttonId.split(":")[1]?.trim() || null;
+        targetPartId = splitBtn[1]?.trim() || null;
+        targetIncidentId = splitBtn[2]?.trim() || null;
       } else if (bIdUpper.includes("CONFIRM") || bIdUpper === "SIM") {
         detectedIntent = "CONFIRMAR";
         if (buttonId.includes(":")) targetPartId = buttonId.split(":")[1].trim();
@@ -1058,15 +1063,22 @@ async function processWebhookPayload(body: any) {
       }
 
       const isAuthorizedLeader = isConfiguredAdmin || isAuthorizedForLeadershipDecision(publisherData?.data);
+      const partIncidentId = targetPart?.reassignment_incident_id ? String(targetPart.reassignment_incident_id).trim() : null;
+      const isStaleIncident = Boolean(targetIncidentId && partIncidentId && targetIncidentId !== partIncidentId);
+      const currentResolution = targetPart?.reassignment_resolution ? String(targetPart.reassignment_resolution).trim() : null;
       const currentReasonLower = String(targetPart?.reassignment_reason || "").toLowerCase();
       const alreadyDecided =
         !targetPart?.needs_reassignment ||
-        String(targetPart?.status || "").toUpperCase() === "EM_SUBSTITUICAO" ||
-        currentReasonLower.includes("substituição autorizada por") ||
-        currentReasonLower.includes("substituicao autorizada por") ||
-        currentReasonLower.includes("decisão manual escolhida por") ||
-        currentReasonLower.includes("decisao manual escolhida por") ||
-        currentReasonLower.includes("mantido esta vez por");
+        (currentResolution !== null
+          ? currentResolution !== "open"
+          : (
+            String(targetPart?.status || "").toUpperCase() === "EM_SUBSTITUICAO" ||
+            currentReasonLower.includes("substituição autorizada por") ||
+            currentReasonLower.includes("substituicao autorizada por") ||
+            currentReasonLower.includes("decisão manual escolhida por") ||
+            currentReasonLower.includes("decisao manual escolhida por") ||
+            currentReasonLower.includes("mantido esta vez por")
+          ));
 
       if (!targetPart) {
         actionTaken = "IGNORED_PART_NOT_FOUND";
@@ -1074,14 +1086,31 @@ async function processWebhookPayload(body: any) {
         actionTaken = "IGNORED_UNAUTHORIZED_LEADER";
         outboundReply = `⚠️ ${greeting}, ${honorific} *${pubName}*. Apenas o Secretário, o Superintendente da RVM ou o Admin podem confirmar esta decisão.`;
         await dispatchTextMessage(replyPhone, outboundReply);
+      } else if (isStaleIncident) {
+        actionTaken = "IGNORED_STALE_INCIDENT";
+        outboundReply = `ℹ️ ${greeting}, ${honorific} *${pubName}*. Este botão refere-se a uma pendência anterior de *${tipoParte}*${partDateStr} que já foi encerrada ou substituída por um novo evento. Caso ainda haja pendência aberta, utilize a mensagem mais recente. 🙏`;
+        await dispatchTextMessage(replyPhone, outboundReply);
       } else if (alreadyDecided) {
         actionTaken = "ALREADY_RESOLVED";
-        outboundReply = `ℹ️ ${greeting}, ${honorific} *${pubName}*. A parte *${tipoParte}*${partDateStr} já teve uma decisão registrada anteriormente.`;
+        if (currentResolution === "auto_recovered") {
+          outboundReply = `✅ ${greeting}, ${honorific} *${pubName}*. A pendência de *${tipoParte}*${partDateStr} foi encerrada automaticamente porque o publicador voltou a atender aos requisitos da parte. Nenhuma ação é necessária. 🙏`;
+        } else if (currentResolution === "kept_this_time") {
+          outboundReply = `ℹ️ ${greeting}, ${honorific} *${pubName}*. A parte *${tipoParte}*${partDateStr} já foi encerrada anteriormente com a decisão de manter a designação desta vez.`;
+        } else if (currentResolution === "manual_decision") {
+          outboundReply = `ℹ️ ${greeting}, ${honorific} *${pubName}*. A parte *${tipoParte}*${partDateStr} já foi reservada anteriormente para decisão manual no painel.`;
+        } else if (currentResolution === "auto_swap_approved") {
+          outboundReply = `ℹ️ ${greeting}, ${honorific} *${pubName}*. A substituição automática de *${tipoParte}*${partDateStr} já foi autorizada anteriormente.`;
+        } else if (currentResolution === "replaced") {
+          outboundReply = `ℹ️ ${greeting}, ${honorific} *${pubName}*. A parte *${tipoParte}*${partDateStr} já foi reatribuída para outro publicador.`;
+        } else {
+          outboundReply = `ℹ️ ${greeting}, ${honorific} *${pubName}*. A parte *${tipoParte}*${partDateStr} já teve uma decisão registrada anteriormente.`;
+        }
         await dispatchTextMessage(replyPhone, outboundReply);
       } else {
         const nowAuthIso = new Date().toISOString();
         const whenBr = formatNowBrtLabel();
         const currentAssignee = targetPart.resolved_publisher_name || targetPart.raw_publisher_name || "Designado atual";
+        const resolvedKind = targetPart.reassignment_kind || leadershipDecisionKind;
 
         if (detectedIntent === "APROVAR_TROCA_EXCLUIDO") {
           const approvalReason = `Substituição autorizada por ${pubName} em ${whenBr} ${ctxLabel}`;
@@ -1091,6 +1120,8 @@ async function processWebhookPayload(body: any) {
               status: "EM_SUBSTITUICAO",
               reassignment_reason: approvalReason,
               needs_reassignment: true,
+              reassignment_kind: resolvedKind,
+              reassignment_resolution: "auto_swap_approved",
               had_refusal: leadershipDecisionKind === "removed",
               reassignment_marked_at: nowAuthIso,
               status_changed_at: nowAuthIso,
@@ -1118,6 +1149,8 @@ async function processWebhookPayload(body: any) {
             .update({
               reassignment_reason: manualReason,
               needs_reassignment: true,
+              reassignment_kind: resolvedKind,
+              reassignment_resolution: "manual_decision",
             })
             .eq("id", targetPart.id);
 
@@ -1137,6 +1170,8 @@ async function processWebhookPayload(body: any) {
             .update({
               needs_reassignment: false,
               reassignment_reason: keepReason,
+              reassignment_kind: resolvedKind,
+              reassignment_resolution: "kept_this_time",
             })
             .eq("id", targetPart.id);
 
@@ -1202,6 +1237,7 @@ async function processWebhookPayload(body: any) {
             needs_reassignment: false,
             reassignment_reason: null,
             reassignment_marked_at: null,
+            ...(targetPart.needs_reassignment ? { reassignment_resolution: "dismissed" } : {}),
             status_changed_at: new Date().toISOString(),
           })
           .eq("id", targetPart.id);
@@ -1316,6 +1352,9 @@ async function processWebhookPayload(body: any) {
               needs_reassignment: true,
               reassignment_reason: holdReason,
               reassignment_marked_at: new Date().toISOString(),
+              reassignment_incident_id: crypto.randomUUID(),
+              reassignment_kind: "refusal",
+              reassignment_resolution: "manual_decision",
             })
             .eq("id", targetPart.id);
 
@@ -1361,6 +1400,10 @@ async function processWebhookPayload(body: any) {
             needs_reassignment: true,
             had_refusal: true,
             rejected_reason: reason,
+            reassignment_incident_id: crypto.randomUUID(),
+            reassignment_kind: "refusal",
+            reassignment_resolution: "open",
+            reassignment_marked_at: new Date().toISOString(),
             status_changed_at: new Date().toISOString(),
           })
           .eq("id", targetPart.id);

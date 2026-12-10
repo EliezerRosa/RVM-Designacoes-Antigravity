@@ -668,6 +668,7 @@ export const actionPort = {
           status_changed_at: nowIso,
           updated_at: nowIso,
           needs_reassignment: false,
+          ...(targetPart.needsReassignment ? { reassignment_resolution: 'replaced' } : {}),
         })
         .eq('id', targetPart.id);
 

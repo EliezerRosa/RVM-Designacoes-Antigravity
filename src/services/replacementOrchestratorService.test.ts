@@ -5,6 +5,7 @@ import {
     sanitizeHumanReason,
     isExcludedPublisherReassignment,
     isLeadershipAuthorizedReassignment,
+    isHeldForManualLeadershipDecision,
     type NotificationDeliveryReport,
 } from './replacementOrchestratorService';
 import { zapiOrchestrator } from './zapiOrchestrator';
@@ -447,10 +448,22 @@ test('ReplacementOrchestrator - higiene Z-API remove termos técnicos/código e 
         assert.ok(loggedTypes.includes('ALERTA_EXCLUSAO_DECISAO'));
         assert.ok(loggedTypes.includes('ALERTA_EXCLUSAO_CIENCIA'));
 
-        // C.2 Privilégio: 3 botões TROCAR_PRIVILEGIO_* só para SEC + SRVM + Admin
+        // C.2 Privilégio com incidentId determinístico (Modelo 1): botões carregam `:incidentId` e logDispatch recebe `incidentId`
         sentButtons.length = 0;
         sentTexts.length = 0;
-        const partPriv = makePart({ id: 'part-carlos', weekId: '2026-12-28', date: '2026-12-28', tipoParte: 'Leitor EBC', tituloParte: 'Leitor do Estudo Bíblico' });
+        const loggedIncidents: Array<string | null | undefined> = [];
+        zapiOrchestrator.logDispatch = async (_partId, dispatchType, _phone, _status, _msgId, _pubId, incidentId) => {
+            loggedTypes.push(String(dispatchType));
+            loggedIncidents.push(incidentId);
+        };
+        const partPriv = makePart({
+            id: 'part-carlos',
+            weekId: '2026-12-28',
+            date: '2026-12-28',
+            tipoParte: 'Leitor EBC',
+            tituloParte: 'Leitor do Estudo Bíblico',
+            reassignmentIncidentId: '11111111-2222-4333-8444-555555555555',
+        });
         const resPriv = await replacementOrchestratorService.requestLeadershipDecision(
             partPriv,
             'Carlos Ramos',
@@ -469,12 +482,24 @@ test('ReplacementOrchestrator - higiene Z-API remove termos técnicos/código e 
         assert.deepEqual(
             sentButtons[0].buttons.map(b => b.id),
             [
-                'TROCAR_PRIVILEGIO_SIM:part-carlos',
-                'TROCAR_PRIVILEGIO_NAO:part-carlos',
-                'TROCAR_PRIVILEGIO_MANTER:part-carlos',
+                'TROCAR_PRIVILEGIO_SIM:part-carlos:11111111-2222-4333-8444-555555555555',
+                'TROCAR_PRIVILEGIO_NAO:part-carlos:11111111-2222-4333-8444-555555555555',
+                'TROCAR_PRIVILEGIO_MANTER:part-carlos:11111111-2222-4333-8444-555555555555',
             ]
         );
+        assert.equal(loggedIncidents.length, 6);
+        assert.ok(loggedIncidents.every(id => id === '11111111-2222-4333-8444-555555555555'));
         assert.match(sentButtons[0].message, /Israel Vieira/);
+        assert.match(sentButtons.find(s => s.phone === '27999990000')!.message, /incidente `11111111`/);
+
+        // Predicados estruturados (Modelo 1) prevalecem sobre texto livre
+        assert.equal(isLeadershipAuthorizedReassignment('texto qualquer', 'auto_swap_approved'), true);
+        assert.equal(isLeadershipAuthorizedReassignment('Substituição autorizada por X', 'open'), false);
+        assert.equal(isExcludedPublisherReassignment('texto qualquer', null, false, 'removed', 'open'), true);
+        assert.equal(isExcludedPublisherReassignment('Publicador excluído', null, false, 'removed', 'auto_swap_approved'), false);
+        assert.equal(isExcludedPublisherReassignment('Publicador excluído', null, false, 'privilege', 'open'), false);
+        assert.equal(isHeldForManualLeadershipDecision('texto qualquer', 'manual_decision'), true);
+        assert.equal(isHeldForManualLeadershipDecision('Decisão manual escolhida', 'open'), false);
     } finally {
         zapiOrchestrator.getAdminPhones = origGetAdminPhones;
         zapiOrchestrator.sendButtonActionsDirect = origSendButtons;

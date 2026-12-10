@@ -356,14 +356,36 @@ export interface WorkbookPart {
     // trocar sem viés alfabético. Campo derivado a cada geração; não é persistido isoladamente.
     tiedAlternatives?: string[];
 
-    // Fila de conflitos de disponibilidade (Fase 1 - Detecção Contextual)
+    // Fila de conflitos de disponibilidade / privilégio / recusa (Modelo 1 — Identidade Determinística)
     needsReassignment?: boolean;
     needs_reassignment?: boolean;
     reassignmentReason?: string;
     reassignment_reason?: string;
     reassignmentMarkedAt?: string;
     reassignment_marked_at?: string;
+    reassignmentIncidentId?: string | null;
+    reassignment_incident_id?: string | null;
+    reassignmentKind?: ReassignmentKind | null;
+    reassignment_kind?: ReassignmentKind | null;
+    reassignmentResolution?: ReassignmentResolution | null;
+    reassignment_resolution?: ReassignmentResolution | null;
 }
+
+export type ReassignmentKind =
+    | 'refusal'
+    | 'availability'
+    | 'privilege'
+    | 'removed'
+    | 'manual_review';
+
+export type ReassignmentResolution =
+    | 'open'
+    | 'auto_swap_approved'
+    | 'manual_decision'
+    | 'kept_this_time'
+    | 'auto_recovered'
+    | 'replaced'
+    | 'dismissed';
 
 export interface WorkbookBatch {
     id: string;

@@ -61,6 +61,9 @@ interface PartData {
     needs_reassignment: boolean;
     reassignment_reason?: string | null;
     reassignment_marked_at?: string | null;
+    reassignment_incident_id?: string | null;
+    reassignment_kind?: string | null;
+    reassignment_resolution?: string | null;
     is_chairman_derived?: boolean | null;
 }
 
@@ -522,9 +525,13 @@ async function runLeadershipDecisionReminderCycle(
 
         const reasonRaw = String(part.reassignment_reason || '').trim();
         const reasonLower = reasonRaw.toLowerCase();
+        const explicitResolution = part.reassignment_resolution ? String(part.reassignment_resolution).trim() : null;
+        const explicitKind = part.reassignment_kind ? String(part.reassignment_kind).trim() : null;
 
-        // Já houve decisão registrada → encerra repetição 72h
-        if (
+        // Já houve decisão registrada → encerra repetição 72h (Modelo 1 determinístico + fallback legado)
+        if (explicitResolution !== null) {
+            if (explicitResolution !== 'open') continue;
+        } else if (
             reasonLower.includes('substituição autorizada') ||
             reasonLower.includes('substituicao autorizada') ||
             reasonLower.includes('decisão manual escolhida') ||
@@ -535,16 +542,23 @@ async function runLeadershipDecisionReminderCycle(
         }
 
         // Apenas casos C.1 (exclusão/inativação) ou C.2 (privilégio/condição)
-        const isRemoved =
-            reasonLower.includes('excluído do cadastro') ||
-            reasonLower.includes('excluido do cadastro') ||
-            reasonLower.includes('inativado') ||
-            reasonLower.includes('removido do');
-        const isPrivilege =
-            reasonLower.includes('privilégio') ||
-            reasonLower.includes('privilegio') ||
-            reasonLower.includes('ajuste de privilégio') ||
-            reasonLower.includes('ajuste de privilegio');
+        let isRemoved = false;
+        let isPrivilege = false;
+        if (explicitKind !== null) {
+            isRemoved = explicitKind === 'removed';
+            isPrivilege = explicitKind === 'privilege';
+        } else {
+            isRemoved =
+                reasonLower.includes('excluído do cadastro') ||
+                reasonLower.includes('excluido do cadastro') ||
+                reasonLower.includes('inativado') ||
+                reasonLower.includes('removido do');
+            isPrivilege =
+                reasonLower.includes('privilégio') ||
+                reasonLower.includes('privilegio') ||
+                reasonLower.includes('ajuste de privilégio') ||
+                reasonLower.includes('ajuste de privilegio');
+        }
 
         if (!isRemoved && !isPrivilege) continue;
 
@@ -556,23 +570,26 @@ async function runLeadershipDecisionReminderCycle(
         const meetingDateLabel = formatMeetingDate(meetingDate);
         const partLabel = part.part_title || part.tipo_parte || 'Designação';
         const assigneeName = part.resolved_publisher_name || part.raw_publisher_name || 'Publicador';
+        const incidentId = part.reassignment_incident_id ? String(part.reassignment_incident_id).trim() : null;
+        const idSuffix = incidentId ? `${part.id}:${incidentId}` : part.id;
 
         const buttons: Array<{ id: string; type: 'REPLY'; label: string }> = [
-            { id: `${prefix}_SIM:${part.id}`, type: 'REPLY', label: '✅ Sim, trocar agora' },
-            { id: `${prefix}_NAO:${part.id}`, type: 'REPLY', label: '✏️ Decidir manual' },
-            { id: `${prefix}_MANTER:${part.id}`, type: 'REPLY', label: '❌ Manter esta vez' },
+            { id: `${prefix}_SIM:${idSuffix}`, type: 'REPLY', label: '✅ Sim, trocar agora' },
+            { id: `${prefix}_NAO:${idSuffix}`, type: 'REPLY', label: '✏️ Decidir manual' },
+            { id: `${prefix}_MANTER:${idSuffix}`, type: 'REPLY', label: '❌ Manter esta vez' },
         ];
 
         for (const target of decisionTargets.values()) {
             const tail8 = target.phone.slice(-8);
-            const { data: logs } = await supabase
+            let logsQuery = supabase
                 .from('zapi_dispatch_log')
                 .select('dispatched_at, message_id, recipient_phone')
-                .eq('part_id', part.id)
                 .in('dispatch_type', ['ALERTA_EXCLUSAO_DECISAO', 'ALERTA_PRIVILEGIO_DECISAO', 'COBRANCA_DECISAO_72H'])
                 .eq('status', 'SUCCESS')
                 .order('dispatched_at', { ascending: false })
                 .limit(20);
+            logsQuery = incidentId ? logsQuery.eq('incident_id', incidentId) : logsQuery.eq('part_id', part.id);
+            const { data: logs } = await logsQuery;
 
             const matchingLog = (logs || []).find((l: any) =>
                 String(l.recipient_phone || '').replace(/\D/g, '').endsWith(tail8)
@@ -598,13 +615,14 @@ async function runLeadershipDecisionReminderCycle(
                 `Ainda aguardamos a decisão para esta parte. Selecione uma das opções abaixo:`;
 
             if (target.isAdmin) {
-                msg += `\n\n🛡️ *Visão Admin:* parte \`${part.id.slice(0, 8)}\` · pendência há ${diffDays} dia(s).`;
+                msg += `\n\n🛡️ *Visão Admin:* parte \`${part.id.slice(0, 8)}\`${incidentId ? ` · incidente \`${incidentId.slice(0, 8)}\`` : ''} · pendência há ${diffDays} dia(s).`;
             }
 
             const sendRes = await sendButtonActionsViaEdge(target.phone, msg, buttons, matchingLog?.message_id || null);
             try {
                 await supabase.from('zapi_dispatch_log').insert({
                     part_id: part.id,
+                    incident_id: incidentId,
                     dispatch_type: 'COBRANCA_DECISAO_72H',
                     recipient_phone: target.phone,
                     status: sendRes.ok ? 'SUCCESS' : `ERROR: ${sendRes.detail}`,
@@ -1471,7 +1489,7 @@ serve(async (req: Request) => {
     // Buscar partes — agora inclui PROPOSTA além de DESIGNADA
     const { data: rawParts, error } = await supabase
         .from('workbook_parts')
-        .select(`id, tipo_parte, part_title, week_id, status, funcao, raw_publisher_name, resolved_publisher_id, resolved_publisher_name, section, seq, needs_reassignment, reassignment_reason, reassignment_marked_at, is_chairman_derived`)
+        .select(`id, tipo_parte, part_title, week_id, status, funcao, raw_publisher_name, resolved_publisher_id, resolved_publisher_name, section, seq, needs_reassignment, reassignment_reason, reassignment_marked_at, reassignment_incident_id, reassignment_kind, reassignment_resolution, is_chairman_derived`)
         .in('status', ['DESIGNADA', 'PROPOSTA']);
 
     if (error || !rawParts) {

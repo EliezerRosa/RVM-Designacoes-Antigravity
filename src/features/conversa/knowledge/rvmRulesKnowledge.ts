@@ -3,7 +3,7 @@
  *
  * Cobre de forma canônica:
  * - Objetivo, módulos e intenções do sistema RVM Designações
- * - Regras Algorítmicas do Motor Lexicográfico (M-0 a M-12, v2026-10-15.01)
+ * - Regras Algorítmicas do Motor Lexicográfico (M-0 a M-13, v2026-12-10.01)
  * - Invariantes de Relatórios Mensais (RM I-0 a I-7)
  * - Diretrizes S-38-T e Formulários Oficiais (S-140, S-89, S-4, S-1)
  * - Mensageria Z-API (6 Invariantes de Botões, Resumo Desacoplado, Aquiescência Tácita)
@@ -66,17 +66,17 @@ export const RVM_KNOWLEDGE_BASE: readonly KnowledgeEntry[] = [
   },
   {
     topicId: 'rodizio-e-motor',
-    title: 'Critérios de Rodízio e Motor Lexicográfico (M-0 a M-12)',
+    title: 'Critérios de Rodízio e Motor Lexicográfico (M-0 a M-13)',
     category: 'motor',
     summary:
       'O motor de designações decide por faixas categóricas (buckets) e ordem lexicográfica estrita (M-0), sem pontuação numérica aditiva e sem cooldown bloqueante artificial.',
     details: [
       '1º Passo (Faixa / Bucket): menor faixa sempre vence (Presidência cíclica M-1, Garantia de estudante para Anciãos/SMs M-3, Prioridade de irmãs em demonstrações M-4).',
-      '2º Passo (Ordem lexicográfica dentro da faixa): (1) menor proximidade de outra parte MAIN em ±4 semanas; (2) menor carga em ±12 semanas (passadas e futuras já marcadas); (3) mais semanas desde a última vez na mesma parte; (4) mais tempo sem qualquer parte; (5) menos partes no ano; (6) nome.',
-      'Gates absolutos (nunca relaxados): elegibilidade estrutural, disponibilidade na data, máximo de 1 parte na semana (exceto Oração Final) e Memória de Recusa semanal (M-12).',
-      'Gates relaxáveis em cascata (para não deixar parte vazia): não repetir a mesma parte em ±4 semanas, alternância de seção (M-7), alternância FSM e par recente.',
+      '2º Passo (Ordem lexicográfica dentro da faixa): (1) menor custo de proximidade ponderado por classe de parte (`proximityCost`, curva 1 sem=1.00, 2 sem=0.45, 3 sem=0.20, com reforço ×1.5 para mesma parte e deduplicação semanal) em ±4 semanas; (2) menor carga em ±12 semanas (passadas e futuras já marcadas); (3) mais semanas desde a última vez na mesma parte; (4) mais tempo sem qualquer parte; (5) menos partes no ano; (6) nome.',
+      'Gates absolutos (nunca relaxados): elegibilidade estrutural (S-38-T 8/26, incluindo privilégio mestre `midweek.prayer` para orações), disponibilidade na data, máximo de 1 parte na semana (exceto Oração Final) e Memória de Recusa semanal (M-12).',
+      'Gates relaxáveis em cascata (para não deixar parte vazia): proteção de alta visibilidade de anciãos (`Presidente RVM ↔ Dirigente EBC`, M-13), não repetir a mesma parte em ±4 semanas, alternância de seção (M-7), alternância FSM e par recente.',
     ],
-    officialSource: 'Invariantes do Motor M-0 (Regras 2026-10-15.01 / motor-invariants.intent.md)',
+    officialSource: 'Invariantes do Motor M-0…M-13 (Regras 2026-12-10.01 / motor-invariants.intent.md)',
     keywords: [
       'rodizio',
       'motor',
@@ -105,8 +105,9 @@ export const RVM_KNOWLEDGE_BASE: readonly KnowledgeEntry[] = [
     summary:
       'A Presidência da Reunião segue uma fila cíclica justa em janela de 52 semanas (M-1) e é sempre designada antes das demais partes do lote (M-2).',
     details: [
-      'M-1 (Fila cíclica): a faixa do Presidente equivale à quantidade de presidências na janela de ±52 semanas; ninguém preside pela (k+1)-ésima vez enquanto houver elegível disponível com k.',
+      'M-1 (Fila cíclica): a faixa do Presidente da RVM equivale à quantidade de presidências de Meio de Semana na janela de ±52 semanas (isolado de `Presidente FDS`); ninguém preside pela (k+1)-ésima vez enquanto houver elegível disponível com k.',
       'M-2 (Precedência F1): a Presidência é eleita em todas as semanas do lote antes do preenchimento das partes de Ensino, Estudantes e Oração.',
+      'M-13 (Alta visibilidade de Anciãos): evita alternância colada entre `Presidente RVM` e `Dirigente EBC` em semanas adjacentes.',
       'Oração Inicial, Comentários Iniciais, Elogios e Conselhos e Comentários Finais são derivados automaticamente do Presidente e nunca podem ser designados a terceiros.',
     ],
     officialSource: 'Invariantes do Motor M-1 e M-2 / S-38-T 8/26 § 3',
