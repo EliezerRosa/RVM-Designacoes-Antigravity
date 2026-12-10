@@ -20,6 +20,7 @@ const CELL_STYLES: Record<'dark' | 'light', Record<WeekHorizonCellKind, CellPale
         same_part: { bg: 'rgba(245, 158, 11, 0.28)', border: '#fbbf24', text: '#fef3c7', dateText: '#fde68a' },
         rvm_other: { bg: 'rgba(59, 130, 246, 0.30)', border: '#60a5fa', text: '#dbeafe', dateText: '#bfdbfe' },
         mechanical: { bg: 'rgba(226, 232, 240, 0.90)', border: '#f8fafc', text: '#0f172a', dateText: '#334155' },
+        info_das: { bg: 'rgba(20, 184, 166, 0.24)', border: '#2dd4bf', text: '#ccfbf1', dateText: '#99f6e4' },
         free: { bg: 'rgba(16, 185, 129, 0.16)', border: 'rgba(52, 211, 153, 0.5)', text: '#6ee7b7' },
     },
     light: {
@@ -28,6 +29,7 @@ const CELL_STYLES: Record<'dark' | 'light', Record<WeekHorizonCellKind, CellPale
         same_part: { bg: '#fffbeb', border: '#f59e0b', text: '#b45309', dateText: '#92400e' },
         rvm_other: { bg: '#eff6ff', border: '#3b82f6', text: '#1d4ed8', dateText: '#1e40af' },
         mechanical: { bg: '#f1f5f9', border: '#64748b', text: '#0f172a', dateText: '#475569' },
+        info_das: { bg: '#f0fdfa', border: '#14b8a6', text: '#0f766e', dateText: '#115e59' },
         free: { bg: '#ecfdf5', border: '#6ee7b7', text: '#047857' },
     },
 };
@@ -97,8 +99,16 @@ export const WeekHorizonStrip: React.FC<WeekHorizonStripProps> = ({ cells, tone 
                                         marginTop: '2px',
                                         padding: '1px 3px',
                                         borderRadius: '3px',
-                                        background: cell.secondaryBadgeText === 'AQUI' ? 'rgba(139, 92, 246, 0.85)' : 'rgba(226, 232, 240, 0.92)',
-                                        color: cell.secondaryBadgeText === 'AQUI' ? '#ffffff' : '#0f172a',
+                                        background:
+                                            cell.secondaryBadgeText === 'AQUI'
+                                                ? 'rgba(139, 92, 246, 0.85)'
+                                                : cell.secondaryBadgeText === '+DAS'
+                                                    ? 'rgba(20, 184, 166, 0.88)'
+                                                    : 'rgba(226, 232, 240, 0.92)',
+                                        color:
+                                            cell.secondaryBadgeText === 'AQUI' || cell.secondaryBadgeText === '+DAS'
+                                                ? '#ffffff'
+                                                : '#0f172a',
                                     }}
                                 >
                                     {cell.secondaryBadgeText}
@@ -115,6 +125,7 @@ export const WeekHorizonStrip: React.FC<WeekHorizonStripProps> = ({ cells, tone 
                 <span>🟨 Repetição</span>
                 <span>🟦 Outra sem.</span>
                 <span>⬜ Apoio (1–4)</span>
+                <span>🔹 DAS (Sentinela)</span>
             </div>
         </div>
     );

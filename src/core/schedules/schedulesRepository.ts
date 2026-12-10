@@ -161,6 +161,7 @@ export const supabaseSchedulesDataSource: SchedulesDataSource = {
     const { data, error } = await supabase.rpc('weekend_upsert_program', {
       p_meeting_date: input.meetingDate,
       p_chairman_publisher_id: input.chairmanPublisherId ?? null,
+      p_watchtower_conductor_publisher_id: input.watchtowerConductorPublisherId ?? null,
       p_watchtower_reader_publisher_id: input.watchtowerReaderPublisherId ?? null,
       p_speaker_id: input.speakerId ?? null,
       p_outline_number: input.outlineNumber ?? null,
@@ -194,6 +195,10 @@ export const supabaseSchedulesDataSource: SchedulesDataSource = {
         meetingDate: String(e.meeting_date ?? ''),
         chairmanPublisherId: e.chairman_publisher_id ? String(e.chairman_publisher_id) : null,
         chairmanName: e.chairman_name ? String(e.chairman_name) : null,
+        watchtowerConductorPublisherId: e.watchtower_conductor_publisher_id
+          ? String(e.watchtower_conductor_publisher_id)
+          : null,
+        watchtowerConductorName: e.watchtower_conductor_name ? String(e.watchtower_conductor_name) : null,
         watchtowerReaderPublisherId: e.watchtower_reader_publisher_id
           ? String(e.watchtower_reader_publisher_id)
           : null,

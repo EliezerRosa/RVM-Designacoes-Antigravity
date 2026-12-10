@@ -13,7 +13,7 @@ import { toLocalISODate } from '../utils/dateUtils';
 import { isCleanablePart, isAutoAssignedToChairman, getModalidadeFromTipo } from '../constants/mappings';
 import { isManuallyAssignable } from '../constants/s140Template';
 import { collectPublisherKnownNames, normalizePublisherLookupKey } from '../contracts/canonicalPublisherContract';
-import { getGlobalHistoryStats, getIndexedHistoryForPublisher, getTitularsForWeek } from './historyIndexService';
+import { getGlobalHistoryStats, getIndexedHistoryForPublisher, getTitularsForWeek, isInformativeOnlyPartType } from './historyIndexService';
 
 // ===== CONFIGURAÇÃO DE PESOS (DINÂMICA) =====
 // Fonte canônica do shape: `EngineConfig` em `types.ts`.
@@ -54,7 +54,9 @@ export const EXCLUDED_STATS_PARTS = [
     "Observações finais",
     "Observacoes finais",
     "Comentários finais",
-    "Comentarios finais"
+    "Comentarios finais",
+    "Dirigente de A Sentinela",
+    "Dirigente A Sentinela"
 ];
 
 // ===== CONCEITO "MAIN" — Proximidade part-agnóstica (2026-06-05) =====
@@ -213,6 +215,7 @@ export function getProximityDistanceFactor(weeksAway: number, heavyRadius: numbe
  */
 export function isMainPart(tipoParte: string): boolean {
     if (!tipoParte) return false;
+    if (isInformativeOnlyPartType(tipoParte)) return false;  // Dirigente de A Sentinela (Opção C: apenas informativo, peso 0.00)
     if (isCleanablePart(tipoParte)) return false;            // cânticos
     if (isAutoAssignedToChairman(tipoParte)) return false;   // oração inicial, comentários, elogios
     if (isOracaoFinalPart(tipoParte)) return false;          // oração final (isenta por decisão)
@@ -222,6 +225,7 @@ export function isMainPart(tipoParte: string): boolean {
 // Helper to check exclusion
 export const isStatPart = (title: string) => {
     if (!title) return false;
+    if (isInformativeOnlyPartType(title)) return false;
     const lower = title.toLowerCase();
     return !EXCLUDED_STATS_PARTS.some(k => lower.includes(k.toLowerCase()));
 };

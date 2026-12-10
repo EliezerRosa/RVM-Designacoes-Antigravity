@@ -247,3 +247,81 @@ test('weekHorizonService - indexação O(1) evita congelamento da main thread em
     assert.ok(sampleBlocks.length > 0);
     assert.ok(elapsedMs < 500, `Esperado < 500ms após indexação O(1), levou ${elapsedMs.toFixed(1)}ms`);
 });
+
+test('buildWeekHorizon (Opção C): Dirigente de A Sentinela aparece como info_das/DAS ou +DAS sem gerar conflito vermelho', () => {
+    const elder: Publisher = {
+        id: 'pub-das',
+        name: 'Ancião Dirigente',
+        gender: 'brother',
+        condition: 'Ancião',
+        phone: '',
+        isBaptized: true,
+        isServing: true,
+        ageGroup: 'Adulto',
+        parentIds: [],
+        isHelperOnly: false,
+        canPairWithNonParent: true,
+        privileges: { canGiveTalks: true, canConductCBS: true, canReadCBS: true, canPray: true, canPreside: true },
+        privilegesBySection: { canParticipateInTreasures: true, canParticipateInMinistry: true, canParticipateInLife: true },
+        availability: { mode: 'always', exceptionDates: [] },
+        aliases: [],
+    };
+    const targetPart: WorkbookPart = {
+        id: 'part-rvm-1',
+        weekId: '2026-12-14',
+        weekDisplay: '14-20 Dez',
+        date: '2026-12-17',
+        section: 'Tesouros da Palavra de Deus',
+        tipoParte: 'Discurso Tesouros',
+        modalidade: 'Discurso de Ensino',
+        tituloParte: 'Tesouros',
+        seq: 3,
+        funcao: 'Titular',
+        status: 'PROPOSTA',
+        createdAt: '',
+    };
+    const dasHistory: HistoryRecord[] = [
+        {
+            id: 'hg-wt-conductor-2026-12-14',
+            weekId: '2026-12-14',
+            weekDisplay: '14-20 Dez',
+            date: '2026-12-20',
+            section: 'Fim de Semana',
+            tipoParte: 'Dirigente de A Sentinela',
+            modalidade: 'Discurso de Ensino',
+            tituloParte: 'Estudo de A Sentinela',
+            seq: 90,
+            funcao: 'Titular',
+            duracao: 60,
+            horaInicio: '',
+            horaFim: '',
+            rawPublisherName: 'Ancião Dirigente',
+            resolvedPublisherName: 'Ancião Dirigente',
+            resolvedPublisherId: 'pub-das',
+            status: HistoryStatus.APPROVED,
+            importSource: 'AUTO',
+            importBatchId: '',
+            createdAt: '',
+        },
+    ];
+
+    // 1. Candidato livre na RVM mas DAS no domingo da semana-alvo → bloco informativo `info_das` (nunca `same_week_conflict`)
+    const cellsFree = buildWeekHorizon(targetPart, elder, dasHistory, [], []);
+    const targetCellFree = cellsFree.find(c => c.isTargetWeek)!;
+    assert.equal(targetCellFree.kind, 'info_das');
+    assert.equal(targetCellFree.badgeText, 'DAS');
+    assert.ok(targetCellFree.details.some(d => d.includes('Informativo FDS (peso 0)')));
+    assert.ok(formatCompactHorizonBlocks(cellsFree).includes('[🔹]'));
+
+    // 2. Quando o ancião é o designado ATUAL do slot RVM e também DAS no domingo → mantém `current_slot` + selo `+DAS`
+    const assignedPart: WorkbookPart = {
+        ...targetPart,
+        resolvedPublisherId: 'pub-das',
+        resolvedPublisherName: 'Ancião Dirigente',
+    };
+    const cellsAssigned = buildWeekHorizon(assignedPart, elder, dasHistory, [], [assignedPart]);
+    const targetCellAssigned = cellsAssigned.find(c => c.isTargetWeek)!;
+    assert.equal(targetCellAssigned.kind, 'current_slot');
+    assert.equal(targetCellAssigned.badgeText, 'AQUI');
+    assert.equal(targetCellAssigned.secondaryBadgeText, '+DAS');
+});

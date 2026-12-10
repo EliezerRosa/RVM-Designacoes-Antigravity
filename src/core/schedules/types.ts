@@ -91,6 +91,7 @@ export interface SlotTemplateUpsertInput {
 export interface WeekendProgramUpsertInput {
   readonly meetingDate: string;
   readonly chairmanPublisherId?: string | null;
+  readonly watchtowerConductorPublisherId?: string | null;
   readonly watchtowerReaderPublisherId?: string | null;
   readonly speakerId?: string | null;
   readonly outlineNumber?: number | null;
@@ -105,6 +106,8 @@ export interface WeekendProgramRecord {
   readonly meetingDate: string;
   readonly chairmanPublisherId: string | null;
   readonly chairmanName: string | null;
+  readonly watchtowerConductorPublisherId: string | null;
+  readonly watchtowerConductorName: string | null;
   readonly watchtowerReaderPublisherId: string | null;
   readonly watchtowerReaderName: string | null;
   readonly speakerId: string | null;

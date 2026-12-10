@@ -16,6 +16,7 @@ import type { HistoryRecord, Publisher, WorkbookPart } from '../types';
 import { isAutoAssignedToChairman, isCleanablePart } from '../constants/mappings';
 import { collectPublisherKnownNames, normalizePublisherLookupKey } from '../contracts/canonicalPublisherContract';
 import { normPartType } from './unifiedRotationService';
+import { isInformativeOnlyPartType } from './historyIndexService';
 import {
     findMechanicalAssignmentsByWeek,
     getMechanicalAbsorptionLevel,
@@ -29,6 +30,7 @@ export type WeekHorizonCellKind =
     | 'same_part'
     | 'rvm_other'
     | 'mechanical'
+    | 'info_das'
     | 'free';
 
 export interface WeekHorizonCell {
@@ -319,7 +321,9 @@ export function buildWeekHorizon(
         const weekId = weekIds[idx];
         const isTargetWeek = offset === 0;
         const isCurrentSlotAssignee = isTargetWeek && isAssignedToTargetSlot;
-        const rvmList = collectRvmForWeek(weekId);
+        const allWeekItems = collectRvmForWeek(weekId);
+        const dasList = allWeekItems.filter(r => isInformativeOnlyPartType(r.tipoParte));
+        const rvmList = allWeekItems.filter(r => !isInformativeOnlyPartType(r.tipoParte));
         const mech = mechByWeek.get(weekId);
         const mechLevel: MechanicalAbsorptionLevel = mech
             ? (mech.absorptionLevel ?? getMechanicalAbsorptionLevel(mech.type, mech.label))
@@ -327,6 +331,7 @@ export function buildWeekHorizon(
 
         const hasSame = rvmList.some(r => r.isSame);
         const hasOtherRvm = rvmList.length > 0;
+        const hasDas = dasList.length > 0;
 
         let kind: WeekHorizonCellKind = 'free';
         let badgeText = '—';
@@ -338,27 +343,43 @@ export function buildWeekHorizon(
                 badgeText = '+1';
                 if (isCurrentSlotAssignee) {
                     secondaryBadgeText = 'AQUI';
+                } else if (hasDas) {
+                    secondaryBadgeText = '+DAS';
                 }
             } else if (isCurrentSlotAssignee) {
                 kind = 'current_slot';
                 badgeText = 'AQUI';
                 if (mech && mechLevel > 0) {
                     secondaryBadgeText = `+AP${mechLevel}`;
+                } else if (hasDas) {
+                    secondaryBadgeText = '+DAS';
                 }
             } else if (mech) {
                 kind = 'mechanical';
                 badgeText = `AP${mechLevel}`;
+                if (hasDas) {
+                    secondaryBadgeText = '+DAS';
+                }
+            } else if (hasDas) {
+                kind = 'info_das';
+                badgeText = 'DAS';
             }
         } else {
             if (hasSame) {
                 kind = 'same_part';
                 badgeText = 'REPET.';
+                if (hasDas) secondaryBadgeText = '+DAS';
             } else if (hasOtherRvm) {
                 kind = 'rvm_other';
                 badgeText = 'RVM';
+                if (hasDas) secondaryBadgeText = '+DAS';
             } else if (mech) {
                 kind = 'mechanical';
                 badgeText = `AP${mechLevel}`;
+                if (hasDas) secondaryBadgeText = '+DAS';
+            } else if (hasDas) {
+                kind = 'info_das';
+                badgeText = 'DAS';
             }
         }
 
@@ -372,6 +393,9 @@ export function buildWeekHorizon(
             } else {
                 details.push(r.isSame ? `Repetição do mesmo tipo: ${r.label}` : `Outra semana (RVM): ${r.label}`);
             }
+        }
+        for (const d of dasList) {
+            details.push(`Informativo FDS (peso 0): ${d.label}`);
         }
         if (mech) {
             details.push(`Apoio mecânico (nível ${mechLevel}): ${mech.label}`);
@@ -414,7 +438,9 @@ export function formatCompactHorizonBlocks(cells: WeekHorizonCell[]): string {
                                 ? '🟦'
                                 : cell.kind === 'mechanical'
                                     ? '⬜'
-                                    : '🟩';
+                                    : cell.kind === 'info_das'
+                                        ? '🔹'
+                                        : '🟩';
             return cell.isTargetWeek ? `[${sq}]` : sq;
         })
         .join('');

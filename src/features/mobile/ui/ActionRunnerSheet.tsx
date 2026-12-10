@@ -175,6 +175,7 @@ export function ActionRunnerSheet({
   const [slotNotes, setSlotNotes] = useState('');
 
   const [chairmanPubId, setChairmanPubId] = useState('');
+  const [conductorPubId, setConductorPubId] = useState('');
   const [readerPubId, setReaderPubId] = useState('');
   const [outlineNumber, setOutlineNumber] = useState('');
   const [talkTitleOverride, setTalkTitleOverride] = useState('');
@@ -750,6 +751,7 @@ export function ActionRunnerSheet({
           {
             meetingDate,
             chairmanPublisherId: chairmanPubId.trim() || null,
+            watchtowerConductorPublisherId: conductorPubId.trim() || null,
             watchtowerReaderPublisherId: readerPubId.trim() || null,
             outlineNumber: parsedOutline && Number.isFinite(parsedOutline) ? parsedOutline : null,
             talkTitleOverride: talkTitleOverride.trim() || null,
@@ -1251,6 +1253,14 @@ export function ActionRunnerSheet({
                       value={chairmanPubId}
                       onChange={(e) => setChairmanPubId(e.target.value)}
                       placeholder="Ex.: 12"
+                    />
+                  </div>
+                  <div className="rvm-field">
+                    <label>ID do Dirigente de A Sentinela</label>
+                    <input
+                      value={conductorPubId}
+                      onChange={(e) => setConductorPubId(e.target.value)}
+                      placeholder="Ex.: 21"
                     />
                   </div>
                   <div className="rvm-field">

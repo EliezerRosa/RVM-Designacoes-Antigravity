@@ -14,6 +14,22 @@
 import type { HistoryRecord } from '../types';
 import { normalizePublisherLookupKey } from '../contracts/canonicalPublisherContract';
 
+/**
+ * Identifica partes estritamente informativas no histórico (ex.: Dirigente de A Sentinela — Opção C).
+ * Peso 0.00 no motor: nunca conta em `proximityCost`, `recentCount`, `lastAnyDate`, `totalCount`,
+ * `cooldown`, `M-1` ou `M-13`; existe apenas para visibilidade na Régua Visual (`WeekHorizonStrip`).
+ */
+export function isInformativeOnlyPartType(tipoParte?: string | null): boolean {
+    if (!tipoParte) return false;
+    const norm = tipoParte
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+    return norm.includes('dirigente') && norm.includes('sentinela');
+}
+
 export interface IndexedHistoryRecord {
     record: HistoryRecord;
     idx: number;
@@ -325,6 +341,7 @@ export function getGlobalHistoryStats(
     const totalCountByNormName = new Map<string, number>();
 
     for (const h of history) {
+        if (isInformativeOnlyPartType(h.tipoParte)) continue; // Opção C: estritamente informativo (peso 0.00)
         if (h.date >= refStr) continue; // só passado
         const hMs = new Date(h.date).getTime();
         const inLookback = !Number.isNaN(hMs) && hMs >= lookbackCutoffMs;

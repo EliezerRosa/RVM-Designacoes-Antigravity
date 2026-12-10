@@ -12,7 +12,7 @@
 
 import type { HistoryRecord } from '../types';
 import { toLocalISODate } from '../utils/dateUtils';
-import { getCooldownHistoryForPublisher } from './historyIndexService';
+import { getCooldownHistoryForPublisher, isInformativeOnlyPartType } from './historyIndexService';
 
 // ===== Constantes de Configuração v9.0 =====
 
@@ -28,6 +28,7 @@ export type ParticipationCategory = 'MAIN' | 'HELPER' | 'IGNORED';
  * MAIN = conta para bloqueio, HELPER = pouco peso, IGNORED = não conta
  */
 export function getParticipationCategory(tipoParte: string, _funcao: string = 'Titular'): ParticipationCategory {
+    if (isInformativeOnlyPartType(tipoParte)) return 'IGNORED';
     const lower = tipoParte?.toLowerCase() || '';
 
     // IGNORADOS: Qualquer oração (inicial ou final), NL, Cânticos, e partes secundárias da Presidência

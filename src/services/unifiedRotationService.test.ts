@@ -6,11 +6,15 @@ import {
     getProximityDistanceFactor,
     getProximityPartWeight,
     getRankedCandidates,
+    isMainPart,
     isMidweekPresidentPart,
+    isStatPart,
     isWeekendPartType,
     normPartType,
     wasRecentlyPairedWith,
 } from './unifiedRotationService';
+import { getGlobalHistoryStats } from './historyIndexService';
+import { getParticipationCategory } from './cooldownService';
 import type { Publisher, HistoryRecord } from '../types';
 
 // ---------- Helpers ----------
@@ -383,4 +387,40 @@ test('AJUSTE FINO PROXIMITY (2026-12-10.01): pesos por classe, curva convexa, mu
     // 04/01 (+3s): 1.5 * 0.20 = 0.30 → total = 3.13
     assert.equal(sdEliezer.details.proximityCost, 3.13);
     assert.ok(sdRenato.details.proximityCost < sdEliezer.details.proximityCost, 'Renato deve ter proximidade muito menor que Eliezer');
+});
+
+test('Dirigente de A Sentinela (Opção C — apenas informativo): peso 0.00 e impacto estritamente zero no motor e cooldown', () => {
+    assert.equal(isMainPart('Dirigente de A Sentinela'), false);
+    assert.equal(isStatPart('Dirigente de A Sentinela'), false);
+    assert.equal(getProximityPartWeight('Dirigente de A Sentinela', 'Titular', 'Fim de Semana'), 0);
+    assert.equal(getParticipationCategory('Dirigente de A Sentinela'), 'IGNORED');
+
+    // Dirigente EBC continua sendo parte normal de alta visibilidade (1.50) — sem falso positivo
+    assert.equal(isMainPart('Dirigente EBC'), true);
+    assert.equal(isStatPart('Dirigente EBC'), true);
+    assert.equal(getProximityPartWeight('Dirigente EBC', 'Titular', 'Nossa Vida Cristã'), 1.5);
+
+    const ref = new Date('2026-12-14T12:00:00');
+    const pubA = mkPub('10', 'Ancião Dirigente Fixo');
+    const pubB = mkPub('20', 'Ancião Outro');
+    const dasOnlyHistory: HistoryRecord[] = [
+        { ...mkHist({ name: 'Ancião Dirigente Fixo', date: '2026-12-06', weekId: '2026-11-30', tipoParte: 'Dirigente de A Sentinela', section: 'Fim de Semana' }), resolvedPublisherId: '10' },
+        { ...mkHist({ name: 'Ancião Dirigente Fixo', date: '2026-12-13', weekId: '2026-12-07', tipoParte: 'Dirigente de A Sentinela', section: 'Fim de Semana' }), resolvedPublisherId: '10' },
+        { ...mkHist({ name: 'Ancião Dirigente Fixo', date: '2026-12-20', weekId: '2026-12-14', tipoParte: 'Dirigente de A Sentinela', section: 'Fim de Semana' }), resolvedPublisherId: '10' },
+    ];
+
+    const scoreWithDas = calculateScore(pubA, 'Discurso Tesouros', dasOnlyHistory, ref);
+    const scoreEmpty = calculateScore(pubA, 'Discurso Tesouros', [], ref);
+    assert.equal(scoreWithDas.details.proximityCost, 0);
+    assert.equal(scoreWithDas.details.recentCount, 0);
+    assert.equal(scoreWithDas.details.samePartConflict, false);
+    assert.equal(scoreWithDas.details.highVisibilityConflict, false);
+    assert.equal(scoreWithDas.weeksSinceLast, scoreEmpty.weeksSinceLast);
+
+    const globalStats = getGlobalHistoryStats(dasOnlyHistory, '2026-12-14', new Date('2025-12-14').getTime());
+    assert.equal(globalStats.lastAnyDateById.get('10'), undefined);
+    assert.equal(globalStats.totalCountById.get('10'), undefined);
+
+    const ranked = getRankedCandidates([pubA, pubB], 'Discurso Tesouros', dasOnlyHistory, ref);
+    assert.equal(ranked[0].publisher.id, '10');
 });
