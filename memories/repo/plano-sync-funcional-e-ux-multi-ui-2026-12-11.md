@@ -2,7 +2,7 @@
 
 > **Status**: ⏸️ **A SER REVISTO** após a conclusão do **Plano Extra-Preparativo da UI 1** (Limpeza de Legado + Log Canônico Efetivo 5 W's para Admin + Revisão Micro-ações × Modais × Permissões).  
 > **Data da Linha de Base**: 2026-12-11 (Checkpoint `checkpoint-pre-extra-ui1-2026-12-11` em `059752f`).  
-> **Escopo**: UI 1 (Clássico), UI 2 (Conversa RVM), UI 3 (Celular Android Launcher JSON), UI 4 (Console Desktop Modular `EliezerRosa/rvm-desktop-ui`) e UI do HG × `hg-sync` (ACL opcional `V-2`).
+> **Escopo**: UI 1 (Clássico), UI 2 (Conversa RVM), UI 3 (Celular Android Launcher JSON), UI 4 (Console Desktop Modular `EliezerRosa/rvm-desktop-ui`) e ponte opcional de sincronismo externo (ACL `V-2`, detalhada localmente em `docs-local/`).
 
 ---
 
@@ -15,33 +15,33 @@
 | **UI 3 — Mobile** (`src/features/mobile/`) | **`40 / 109`** ações (**36,7%**) | **`0`** | Launcher JSON `5×6` · `mobile.css` **`918` L** | Acesso rápido no celular |
 | **UI 2 — Conversa** (`src/features/conversa/`) | **`19 / 109`** ações (**17,4%**) | **`1`** (`actionPort.ts`) | Chat L0 `$0` + L2 · `conversa.css` **`1.043` L** | Intenção em linguagem natural |
 | **UI 1 — Clássico** (`src/components/` + `src/services/`) | **`0 / 109`** ações (**0%**) | **`44`** (`18` em `components` + `26` em `services`) | `9` abas fixas · `index+App.css` **`1.001` L** | Motor `M-0…M-13`, S-89/S-140, Z-API, crises |
-| **UI do HG × `hg-sync/`** | **`15` domínios** bidirecionais (ACL `V-2`) | Via `service_role` na ACL | UI externa de referência (sidebar enxuta, 1–2 cliques) | Sincronismo externo opcional |
+| **Ponte Externa Opcional (ACL `V-2`)** | **`15` domínios** bidirecionais | Via `service_role` na ACL | Detalhamento mantido apenas em `docs-local/` | Sincronismo externo opcional |
 
 ---
 
-## 1. Plano 1 — Sync Funcional & Micro-Ações Atômicas (Frontends ↔ Backends ↔ HG)
+## 1. Plano 1 — Sync Funcional & Micro-Ações Atômicas (Frontends ↔ Backends ↔ ACL Externa)
 
 ### Princípios-guia (`V-2`, `V-3`, `V-7`)
 - Cada UI expõe **100% das ações pertinentes à sua vocação**, sempre passando pela mesma micro-ação atômica DAV + RPC `SECURITY DEFINER`.
-- A UI do HG entra como referência funcional + ponta sincronizada via Camada Anticorrupção (`hg-sync/`), mantendo o núcleo do RVM 100% neutro.
+- A ponte de sincronismo externo atua via Camada Anticorrupção (`V-2`), mantendo o núcleo do RVM 100% neutro.
 
 ### Ondas Graduais (com Impacto Medido)
 
 | Onda | Escopo Exato | Arquivos / Pontos | Impacto Funcional Medido | Risco & Gate |
 | :--- | :--- | :--- | :--- | :--- |
 | **F0 — Saneamento DAV & Gate de Drift UI 4** | 1. Resolver `13` ações declaradas sem runner (`self.*`, `midweek.queryWeek/manageWeek`, `directory.queryPublisherProfile`, `reports.viewGroup`).<br>2. Alerta no `deterministic-gate.mjs` quando `src/{core,contracts,types.ts}` mudar sem sincronizar `desktop-ui`.<br>3. Atualizar glossário (`60` → contagem real). | `actionRegistry.ts`, `*Handlers.ts`, `deterministic-gate.mjs`, `_ESTADO-ATUAL.md` | 100% do registro = 100% executável; zera drift silencioso entre RVM e UI 4. | Baixo · `npm test` + `verify:gate` + `verify:core`. |
-| **F1 — UI 4 a 100% dos runners (`89 → 96/96`)** | Ligar os `7` runners ausentes: `runSupportConfirmSlot`, `runAbsenceDelete`, `runReportListMissing`, `runDirectorySetCapabilities`, `runMessagingEnqueue`, `runAssignmentRecordExplanation`, `runAiRecordDecision`. | `desktop-ui/src/ui/modules/{Home,Publishers,Reports,Support,MessagingGovernance}Module.tsx` | UI 4 atinge 100% dos runners DAV e paridade cotidiana com a UI do HG. | Baixo (repo isolado `V-8`). |
+| **F1 — UI 4 a 100% dos runners (`89 → 96/96`)** | Ligar os `7` runners ausentes: `runSupportConfirmSlot`, `runAbsenceDelete`, `runReportListMissing`, `runDirectorySetCapabilities`, `runMessagingEnqueue`, `runAssignmentRecordExplanation`, `runAiRecordDecision`. | `desktop-ui/src/ui/modules/{Home,Publishers,Reports,Support,MessagingGovernance}Module.tsx` | UI 4 atinge 100% dos runners DAV e paridade cotidiana completa. | Baixo (repo isolado `V-8`). |
 | **F2 — Pacote Móvel UI 3 (`40 → ~62` ações úteis)** | Expor no manifest JSON: `announcement.list`, `events.list`, `weekend.listPrograms`, `support.listSlots`, `support.confirmSlot`, `pw.listShifts`, `pw.setAvailability`, `report.listMissing`, `absence.delete`. | `src/features/mobile/launcher/defaultRvmManifest.ts`, `ActionRunnerSheet.tsx` | Cobertura móvel sobe de 36,7% → ~57% (100% dos casos cotidianos no celular). | Baixo (`0` impacto em UI 1). |
 | **F3 — Expansão Conversacional UI 2 (`19 → ~45` intenções L0/L2)** | 1. Zerar escrita direta em `actionPort.ts` (`1 → 0`).<br>2. Ligar no NLU L0 (`$0`) consultas/comandos cotidianos (`calendar.getMyFeed`, `support.listSlots`, `report.listMissing`, `weekend.listPrograms`, `announcement.list`, `events.list`, `absence.register/delete`). | `src/features/conversa/{core/nlu,ports,core/cardPlanner.ts}` | `0` escritas fora do DAV na UI 2; cobertura sobe de 17% → ~41% com custo L0 `$0`. | Baixo–Médio (regressão L0). |
 | **F4 — Ponte Gradual UI 1 (`V-3` preservada)** | 1. Encapsular ações exclusivas da UI 1 no DAV (`midweek.generateWeek`, `midweek.publishS89`, `midweek.enqueueLocalNeeds`).<br>2. Migrar gradualmente escritas críticas de `workbook_parts` (`reassignmentService`, `workbookService`) para RPCs DAV sem alterar a tela da UI 1. | `src/core/actions/`, `src/services/{reassignmentService,workbookService}.ts` | Fecha assimetria funcional UI 1 ↔ UI 4 mantendo 100% dos fluxos de governança/crise na UI 1. | Médio · `333+` testes + smoke Apostila. |
-| **F5 — Paridade & Blindagem `hg-sync/` × UI do HG** | 1. Zerar `~14` erros TS pré-existentes em `hg-sync/` + instalar gate leve.<br>2. Conferir simetria fina dos `15` domínios (`support_av`, `cleaning`, `public_witnessing`, `territories`, `midweek`). | `hg-sync/src/**`, `hg-sync/tsconfig.json`, `hg-sync/test/**` | `hg-sync` com `tsc --noEmit` Exit 0 e 15/15 domínios auditados em dry-run antes de apply. | Baixo–Médio. |
+| **F5 — Paridade & Blindagem da Ponte Externa (ACL `V-2`)** | 1. Zerar `~14` erros TS pré-existentes no módulo externo isolado + instalar gate leve.<br>2. Conferir simetria fina dos `15` domínios (`support_av`, `cleaning`, `public_witnessing`, `territories`, `midweek`). | Módulo isolado (ver `docs-local/`) | Módulo externo com `tsc --noEmit` Exit 0 e 15/15 domínios auditados em dry-run antes de apply. | Baixo–Médio. |
 
 ---
 
 ## 2. Plano 2 — Aparência, Fluidez, Leveza, Ergonomia, Pouca Navegação e Obviedade para Leigo
 
 ### Tratamento Diferenciado por Superfície
-- **UI 4 (Desktop)**: **Rigor total** (design system moderno inspirado na leveza da UI do HG, divulgação progressiva com drawers laterais, quebra de monolitos `> 1.100 L`, zero jargão técnico para usuário leigo).
+- **UI 4 (Desktop)**: **Rigor total** (design system moderno e leve, sidebar enxuta com 1–2 cliques, divulgação progressiva com drawers laterais, quebra de monolitos `> 1.100 L`, zero jargão técnico para usuário leigo).
 - **UI 1 (Clássico)**: **Leve e cirúrgico (`V-3`)** — alinhar tokens visuais e micro-textos sem mover botões nem quebrar memória muscular operacional.
 - **UI 2 (Conversa)**: **Leveza adaptada** — preservar paradigma conversacional; foco em chips de entrada óbvios por perfil, cards mais limpos e ocultar metadados técnicos (`L0`/`intent`/`actionId`) atrás de toggle Admin.
 - **UI 3 (Mobile)**: **Leveza adaptada** — preservar paradigma Launcher Android (`5×6`, pastas `2×2`, dock); foco em substituir todos os inputs de ID numérico em `ActionRunnerSheet.tsx` por seletores por nome humano e enxugar formulários para 1 tela.
