@@ -105,6 +105,24 @@ const ALL_TABS: ActiveTab[] = ['workbook', 'publishers', 'territories', 'backup'
 const VALID_TAB_SET: ReadonlySet<string> = new Set<string>(ALL_TABS);
 
 /**
+ * Catálogo canônico completo das 45 micro-ações do Agente (fonte única para
+ * permissionService, PermissionManager e auditoria de políticas).
+ */
+export const ALL_AGENT_ACTIONS: readonly AgentActionType[] = [
+    'GENERATE_WEEK', 'ASSIGN_PART', 'APPROVE_PROPOSAL', 'REJECT_PROPOSAL', 'COMPLETE_PART', 'UNDO_COMPLETE_PART', 'UNDO_LAST',
+    'NAVIGATE_WEEK', 'VIEW_S140', 'SHARE_S140_WHATSAPP',
+    'CHECK_SCORE', 'EXPLAIN_SCORE', 'EXPLAIN_PART', 'EXPLAIN_RANKING', 'GET_ENGINE_RULES', 'GET_ELIGIBILITY_VERSION',
+    'CLEAR_WEEK', 'CLEAR_RANGE', 'UPDATE_PUBLISHER', 'UPDATE_AVAILABILITY', 'UPDATE_ENGINE_RULES',
+    'MANAGE_SPECIAL_EVENT', 'SEND_S140', 'SEND_S89', 'FETCH_DATA', 'SIMULATE_ASSIGNMENT',
+    'NOTIFY_REFUSAL', 'SHOW_MODAL', 'MANAGE_LOCAL_NEEDS', 'GET_ANALYTICS',
+    'IMPORT_WORKBOOK', 'MANAGE_WORKBOOK_PART', 'MANAGE_WORKBOOK_WEEK',
+    'MANAGE_PERMISSIONS', 'RESOLVE_PENDING_LINKS',
+    'QUERY_PUBLISHER_ASSIGNMENTS', 'QUERY_WEEK_ASSIGNMENTS', 'QUERY_VACANT_PARTS',
+    'QUERY_ELIGIBILITY', 'QUERY_PUBLISHER_PROFILE', 'QUERY_PUBLISHER_LIST',
+    'QUERY_COOLDOWN_STATUS', 'QUERY_LAST_PARTICIPATION', 'QUERY_PENDING_WEEKS', 'QUERY_ANALYTICS',
+] as const;
+
+/**
  * Ações do agent-chat que correspondem a funcionalidades exclusivas da aba Admin.
  * Mesmo que apareçam em allowed_agent_actions de uma policy/override (por engano),
  * não-admins jamais conseguem executá-las (`canAgentAction` retorna false).
@@ -112,7 +130,76 @@ const VALID_TAB_SET: ReadonlySet<string> = new Set<string>(ALL_TABS);
  */
 export const ADMIN_ONLY_ACTIONS: ReadonlySet<AgentActionType> = new Set<AgentActionType>([
     'MANAGE_PERMISSIONS',
+    'RESOLVE_PENDING_LINKS',
 ]);
+
+export type AgentModalName =
+    | 'publishers'
+    | 'workbook'
+    | 'events'
+    | 'local_needs'
+    | 'territories'
+    | 'workbook_import'
+    | 'profile_links'
+    | 'manual_replacement';
+
+/**
+ * Guarda fail-closed centralizado para abertura de modais operacionais (dupla barreira:
+ * `agentActionService` SHOW_MODAL + `AgentModalHost`). Qualquer modal desconhecido é negado.
+ */
+export function canOpenAgentModal(
+    gate: PermissionGate,
+    modal: string | null | undefined
+): { allowed: boolean; reason?: string } {
+    if (!modal || typeof modal !== 'string') {
+        return { allowed: false, reason: 'Modal não especificado.' };
+    }
+    if (gate.isFullAdmin()) {
+        const known: ReadonlySet<string> = new Set<AgentModalName>([
+            'publishers', 'workbook', 'events', 'local_needs',
+            'territories', 'workbook_import', 'profile_links', 'manual_replacement',
+        ]);
+        if (!known.has(modal)) {
+            return { allowed: false, reason: `Modal desconhecido: "${modal}".` };
+        }
+        return { allowed: true };
+    }
+
+    switch (modal as AgentModalName) {
+        case 'profile_links':
+            return { allowed: false, reason: 'Acesso negado: vínculos pendentes são exclusivos do Administrador.' };
+        case 'publishers':
+            return (gate.canViewTab('publishers') || gate.canAgentAction('QUERY_PUBLISHER_LIST') || gate.canAgentAction('UPDATE_PUBLISHER'))
+                ? { allowed: true }
+                : { allowed: false, reason: 'Sem permissão para abrir o painel de Publicadores.' };
+        case 'workbook':
+            return (gate.canViewTab('workbook') || gate.canAgentAction('MANAGE_WORKBOOK_PART') || gate.canAgentAction('ASSIGN_PART'))
+                ? { allowed: true }
+                : { allowed: false, reason: 'Sem permissão para abrir o painel da Apostila.' };
+        case 'workbook_import':
+            return gate.canAgentAction('IMPORT_WORKBOOK')
+                ? { allowed: true }
+                : { allowed: false, reason: 'Sem permissão para importar apostilas.' };
+        case 'events':
+            return gate.canAgentAction('MANAGE_SPECIAL_EVENT')
+                ? { allowed: true }
+                : { allowed: false, reason: 'Sem permissão para gerenciar Eventos Especiais.' };
+        case 'local_needs':
+            return gate.canAgentAction('MANAGE_LOCAL_NEEDS')
+                ? { allowed: true }
+                : { allowed: false, reason: 'Sem permissão para gerenciar Necessidades Locais.' };
+        case 'territories':
+            return gate.canViewTab('territories')
+                ? { allowed: true }
+                : { allowed: false, reason: 'Sem permissão para acessar Territórios.' };
+        case 'manual_replacement':
+            return gate.canAgentAction('ASSIGN_PART')
+                ? { allowed: true }
+                : { allowed: false, reason: 'Sem permissão para realizar substituição manual de partes.' };
+        default:
+            return { allowed: false, reason: `Modal desconhecido ou não autorizado: "${modal}".` };
+    }
+}
 
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
@@ -120,7 +207,14 @@ const ALL_CAPABILITIES: CanonicalCapabilityKey[] = CANONICAL_CAPABILITY_CATALOG.
 
 const FALLBACK_PERMISSIONS: ResolvedPermissions = {
     tabs: new Set<ActiveTab>([]),
-    agentActions: new Set(['CHECK_SCORE', 'EXPLAIN_SCORE', 'EXPLAIN_PART', 'EXPLAIN_RANKING', 'GET_ENGINE_RULES', 'GET_ELIGIBILITY_VERSION', 'FETCH_DATA', 'GET_ANALYTICS', 'NAVIGATE_WEEK', 'VIEW_S140', 'SHOW_MODAL', 'QUERY_PUBLISHER_ASSIGNMENTS', 'QUERY_WEEK_ASSIGNMENTS', 'QUERY_VACANT_PARTS', 'QUERY_ELIGIBILITY', 'QUERY_PUBLISHER_PROFILE', 'QUERY_PUBLISHER_LIST']),
+    agentActions: new Set([
+        'CHECK_SCORE', 'EXPLAIN_SCORE', 'EXPLAIN_PART', 'EXPLAIN_RANKING',
+        'GET_ENGINE_RULES', 'GET_ELIGIBILITY_VERSION', 'FETCH_DATA', 'GET_ANALYTICS',
+        'NAVIGATE_WEEK', 'VIEW_S140', 'SHOW_MODAL',
+        'QUERY_PUBLISHER_ASSIGNMENTS', 'QUERY_WEEK_ASSIGNMENTS', 'QUERY_VACANT_PARTS',
+        'QUERY_ELIGIBILITY', 'QUERY_PUBLISHER_PROFILE', 'QUERY_PUBLISHER_LIST',
+        'QUERY_COOLDOWN_STATUS', 'QUERY_LAST_PARTICIPATION', 'QUERY_PENDING_WEEKS', 'QUERY_ANALYTICS',
+    ]),
     blockedActions: new Set(),
     dataAccessLevel: 'self',
     canSeeSensitiveData: false,
@@ -135,16 +229,7 @@ const FALLBACK_PERMISSIONS: ResolvedPermissions = {
 
 const FULL_ADMIN_PERMISSIONS: ResolvedPermissions = {
     tabs: new Set<ActiveTab>(ALL_TABS),
-    agentActions: new Set<string>([
-        'GENERATE_WEEK', 'ASSIGN_PART', 'APPROVE_PROPOSAL', 'REJECT_PROPOSAL', 'COMPLETE_PART', 'UNDO_COMPLETE_PART', 'UNDO_LAST', 'NAVIGATE_WEEK', 'VIEW_S140',
-        'SHARE_S140_WHATSAPP', 'CHECK_SCORE', 'EXPLAIN_SCORE', 'EXPLAIN_PART', 'EXPLAIN_RANKING', 'GET_ENGINE_RULES', 'GET_ELIGIBILITY_VERSION', 'CLEAR_WEEK', 'CLEAR_RANGE', 'UPDATE_PUBLISHER',
-        'UPDATE_AVAILABILITY', 'UPDATE_ENGINE_RULES', 'MANAGE_SPECIAL_EVENT',
-        'SEND_S140', 'SEND_S89', 'FETCH_DATA', 'SIMULATE_ASSIGNMENT',
-        'NOTIFY_REFUSAL', 'SHOW_MODAL', 'MANAGE_LOCAL_NEEDS', 'GET_ANALYTICS',
-        'IMPORT_WORKBOOK', 'MANAGE_WORKBOOK_PART', 'MANAGE_WORKBOOK_WEEK',
-        'MANAGE_PERMISSIONS', 'QUERY_PUBLISHER_ASSIGNMENTS', 'QUERY_WEEK_ASSIGNMENTS',
-        'QUERY_VACANT_PARTS', 'QUERY_ELIGIBILITY', 'QUERY_PUBLISHER_PROFILE', 'QUERY_PUBLISHER_LIST'
-    ]),
+    agentActions: new Set<string>(ALL_AGENT_ACTIONS),
     blockedActions: new Set(),
     dataAccessLevel: 'all',
     canSeeSensitiveData: true,

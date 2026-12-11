@@ -17,6 +17,7 @@ import type { SpecialEvent } from '../types';
 import { S89SelectionModal } from './S89SelectionModal';
 import { MyAssignmentsModal } from './MyAssignmentsModal';
 import { useAuth } from '../context/AuthContext';
+import { usePermissions } from '../hooks/usePermissions';
 import { supabase } from '../lib/supabase';
 import type { ActionResult } from '../services/agentActionService';
 import { CostMonitor } from './admin/CostMonitor';
@@ -75,6 +76,8 @@ export default function PowerfulAgentTab({ publishers, parts, weekParts, weekOrd
         ? selectedPartId
         : null;
     const { profile, isAdmin } = useAuth();
+    const { permissions } = usePermissions(profile);
+    const canEditPart = permissions.canAgentAction('MANAGE_WORKBOOK_PART') || permissions.canAgentAction('ASSIGN_PART');
     const actorPublisher = profile?.publisher_id
         ? publishers.find(publisher => publisher.id === profile.publisher_id)
         : null;
@@ -496,6 +499,7 @@ export default function PowerfulAgentTab({ publishers, parts, weekParts, weekOrd
                             historyRecords={historyRecords}
                             weeklyEvents={weeklyEvents}
                             onDataChange={onDataChange}
+                            canEditPart={canEditPart}
                         />
                     </div>
                 </div>

@@ -1,6 +1,6 @@
 import type { WorkbookPart, Publisher, HistoryRecord } from '../types';
 import { markManualSelection } from './manualSelectionTracker';
-import { getPermissions, createPermissionGate, filterAndRedactPublishers, filterPublisherRowsByScope } from './permissionService';
+import { getPermissions, createPermissionGate, canOpenAgentModal, filterAndRedactPublishers, filterPublisherRowsByScope } from './permissionService';
 
 import { generationService } from './generationService';
 import { undoService } from './undoService';
@@ -241,15 +241,31 @@ export const agentActionService = {
         try {
             switch (action.type) {
                 case 'SHOW_MODAL': {
+                    const requestedModal = typeof action.params?.modal === 'string' ? action.params.modal : undefined;
+                    const modalCheck = canOpenAgentModal(gate, requestedModal);
+                    if (!modalCheck.allowed) {
+                        return {
+                            success: false,
+                            message: `🔒 ${modalCheck.reason || 'Acesso negado ao modal solicitado.'}`,
+                            actionType: 'SHOW_MODAL',
+                        };
+                    }
                     return {
                         success: true,
                         message: 'Modal aberto pelo orquestrador.',
-                        data: { modal: action.params?.modal },
+                        data: { modal: requestedModal },
                         actionType: 'SHOW_MODAL'
                     };
                 }
 
                 case 'RESOLVE_PENDING_LINKS': {
+                    if (!gate.isFullAdmin()) {
+                        return {
+                            success: false,
+                            message: '🔒 Apenas o Administrador Técnico pode resolver vínculos pendentes.',
+                            actionType: 'RESOLVE_PENDING_LINKS',
+                        };
+                    }
                     return {
                         success: true,
                         message: 'Aqui está a lista de vínculos pendentes (já com as sugestões inteligentes).',

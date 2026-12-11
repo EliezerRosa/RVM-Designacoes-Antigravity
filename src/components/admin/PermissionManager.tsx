@@ -8,7 +8,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../../lib/supabase';
-import type { ActiveTab } from '../../services/permissionService';
+import { ADMIN_ONLY_ACTIONS, ALL_AGENT_ACTIONS, type ActiveTab } from '../../services/permissionService';
 import { congregationRoleService, type CongregationRole } from '../../services/congregationRoleService';
 
 // ===== Types =====
@@ -54,16 +54,7 @@ interface UserOverride {
 
 const ALL_TABS: ActiveTab[] = ['workbook', 'publishers', 'territories', 'backup', 'agent', 'admin', 'monthly-reports', 's38-profiles'];
 
-const ALL_ACTIONS = [
-    'GENERATE_WEEK', 'ASSIGN_PART', 'APPROVE_PROPOSAL', 'REJECT_PROPOSAL', 'COMPLETE_PART', 'UNDO_COMPLETE_PART', 'UNDO_LAST', 'NAVIGATE_WEEK', 'VIEW_S140',
-    'SHARE_S140_WHATSAPP', 'CHECK_SCORE', 'EXPLAIN_SCORE', 'EXPLAIN_PART', 'EXPLAIN_RANKING', 'GET_ENGINE_RULES', 'GET_ELIGIBILITY_VERSION', 'CLEAR_WEEK', 'CLEAR_RANGE', 'UPDATE_PUBLISHER',
-    'UPDATE_AVAILABILITY', 'UPDATE_ENGINE_RULES', 'MANAGE_SPECIAL_EVENT',
-    'SEND_S140', 'SEND_S89', 'FETCH_DATA', 'SIMULATE_ASSIGNMENT',
-    'NOTIFY_REFUSAL', 'SHOW_MODAL', 'MANAGE_LOCAL_NEEDS', 'GET_ANALYTICS',
-    'IMPORT_WORKBOOK', 'MANAGE_WORKBOOK_PART', 'MANAGE_WORKBOOK_WEEK',
-    'MANAGE_PERMISSIONS', 'QUERY_PUBLISHER_ASSIGNMENTS', 'QUERY_WEEK_ASSIGNMENTS',
-    'QUERY_VACANT_PARTS', 'QUERY_ELIGIBILITY', 'QUERY_PUBLISHER_PROFILE', 'QUERY_PUBLISHER_LIST'
-] as const;
+const ALL_ACTIONS = ALL_AGENT_ACTIONS;
 
 const CONDITIONS = ['Ancião', 'Servo Ministerial', 'Publicador'];
 
@@ -656,10 +647,10 @@ function PolicyEditor({ policy, roles, onSave, onCancel }: {
                 <label style={labelStyle}>
                     Ações Permitidas ({form.allowed_agent_actions.length}/{ALL_ACTIONS.length})
                     <button
-                        onClick={() => setForm({ ...form, allowed_agent_actions: [...ALL_ACTIONS] })}
+                        onClick={() => setForm({ ...form, allowed_agent_actions: ALL_ACTIONS.filter(a => !ADMIN_ONLY_ACTIONS.has(a)) })}
                         style={{ ...btnSecondary, marginLeft: '12px', padding: '2px 8px', fontSize: '0.7rem' }}
                     >
-                        Todas
+                        Todas (não-admin)
                     </button>
                     <button
                         onClick={() => setForm({ ...form, allowed_agent_actions: [] })}
@@ -669,15 +660,25 @@ function PolicyEditor({ policy, roles, onSave, onCancel }: {
                     </button>
                 </label>
                 <div style={chipContainerStyle}>
-                    {ALL_ACTIONS.map(action => (
-                        <span
-                            key={action}
-                            onClick={() => setForm({ ...form, allowed_agent_actions: toggleArrayItem(form.allowed_agent_actions, action) })}
-                            style={chipStyle(form.allowed_agent_actions.includes(action))}
-                        >
-                            {action}
-                        </span>
-                    ))}
+                    {ALL_ACTIONS.map(action => {
+                        const isAdminOnly = ADMIN_ONLY_ACTIONS.has(action);
+                        return (
+                            <span
+                                key={action}
+                                title={isAdminOnly ? 'Ação exclusiva do Administrador Técnico (bloqueada por hard-gate para não-admins)' : action}
+                                onClick={() => {
+                                    if (isAdminOnly) return;
+                                    setForm({ ...form, allowed_agent_actions: toggleArrayItem(form.allowed_agent_actions, action) });
+                                }}
+                                style={{
+                                    ...chipStyle(!isAdminOnly && form.allowed_agent_actions.includes(action)),
+                                    ...(isAdminOnly ? { opacity: 0.45, cursor: 'not-allowed', borderStyle: 'dashed' } : {}),
+                                }}
+                            >
+                                {isAdminOnly ? `🔒 ${action}` : action}
+                            </span>
+                        );
+                    })}
                 </div>
             </div>
 

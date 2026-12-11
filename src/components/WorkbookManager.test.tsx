@@ -95,7 +95,13 @@ test('WorkbookManager imports workbook files through workbookImportService and r
 
     try {
         const { default: WorkbookManager } = await import('./WorkbookManager');
-        const view = render(<WorkbookManager publishers={[]} isActive={true} />);
+        const view = render(
+            <WorkbookManager
+                publishers={[]}
+                isActive={true}
+                permissionsOverride={{ canImport: true, canEditParts: true }}
+            />
+        );
 
         const uploadInput = view.container.querySelector('#workbook-excel-upload') as HTMLInputElement | null;
         assert.ok(uploadInput, 'workbook upload input should exist');
@@ -158,7 +164,13 @@ test('WorkbookManager saves edited parts through workbookManagementService and u
 
     try {
         const { default: WorkbookManager } = await import('./WorkbookManager');
-        const view = render(<WorkbookManager publishers={[]} isActive={true} />);
+        const view = render(
+            <WorkbookManager
+                publishers={[]}
+                isActive={true}
+                permissionsOverride={{ canEditParts: true }}
+            />
+        );
 
         await view.findByText('Tema de Teste');
         fireEvent.click(await view.findByTitle('Editar Parte'));
@@ -203,7 +215,13 @@ test('WorkbookManager refreshes parts after saving time-related edits in the mod
 
     try {
         const { default: WorkbookManager } = await import('./WorkbookManager');
-        const view = render(<WorkbookManager publishers={[]} isActive={true} />);
+        const view = render(
+            <WorkbookManager
+                publishers={[]}
+                isActive={true}
+                permissionsOverride={{ canEditParts: true }}
+            />
+        );
 
         await view.findByText('Tema de Teste');
         fireEvent.click(await view.findByTitle('Editar Parte'));
@@ -224,6 +242,27 @@ test('WorkbookManager refreshes parts after saving time-related edits in the mod
         workbookQueryService.getAllParts = originalGetAllParts;
         workbookManagementService.updatePart = originalUpdatePart;
         workbookService.updateWeekStatus = originalUpdateWeekStatus;
+        dom.cleanup();
+    }
+});
+
+test('WorkbookManager hides write controls when permissions are read-only (fail-closed)', async () => {
+    const dom = installDom();
+    const originalGetAllParts = workbookQueryService.getAllParts;
+
+    workbookQueryService.getAllParts = async () => [basePart];
+
+    try {
+        const { default: WorkbookManager } = await import('./WorkbookManager');
+        const view = render(<WorkbookManager publishers={[]} isActive={true} />);
+
+        await view.findByText('Tema de Teste');
+        assert.equal(view.container.querySelector('#workbook-excel-upload'), null, 'upload Excel oculto sem IMPORT_WORKBOOK');
+        assert.equal(view.queryByTitle('Editar Parte'), null, 'botão Editar Parte oculto sem MANAGE_WORKBOOK_PART/ASSIGN_PART');
+        assert.equal(view.queryByRole('button', { name: /gerar/i }), null, 'botão Gerar oculto sem GENERATE_WEEK');
+        assert.equal(view.queryByRole('button', { name: /reset período/i }), null, 'botão Reset oculto sem CLEAR_WEEK');
+    } finally {
+        workbookQueryService.getAllParts = originalGetAllParts;
         dom.cleanup();
     }
 });

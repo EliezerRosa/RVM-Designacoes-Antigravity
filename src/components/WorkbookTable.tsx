@@ -69,6 +69,7 @@ interface WorkbookTableProps {
     onEditPart: (part: WorkbookPart) => void;
     eventNotesMap?: Record<string, string>;
     canGenerateRules?: boolean;
+    canEditParts?: boolean;
     profileChangeNotifications?: PublisherProfileChangeNotification[];
     availabilityChangeNotifications?: AvailabilityChangeNotification[];
     confirmationChangeNotifications?: ConfirmationChangeNotification[];
@@ -84,6 +85,7 @@ export function WorkbookTable({
     onEditPart,
     eventNotesMap = {},
     canGenerateRules = false,
+    canEditParts = true,
     profileChangeNotifications = [],
     availabilityChangeNotifications = [],
     confirmationChangeNotifications = [],
@@ -289,22 +291,28 @@ export function WorkbookTable({
                                 <td style={{ padding: '4px', color: '#1f2937', fontWeight: '500' }}>{part.funcao}</td>
                                 <td style={{ padding: '8px' }}>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                        <PublisherSelect
-                                            part={part}
-                                            publishers={publishers}
-                                            value={currentPubId}
-                                            displayName={displayRaw}
-                                            onChange={(newId, newName) => onPublisherSelect(part.id, newId, newName)}
-                                            weekParts={partsToRender}
-                                            allParts={filteredParts}
-                                            history={historyRecords}
-                                            profileChangeNotifications={profileChangeNotifications}
-                                            onDismissProfileNotification={onDismissProfileNotification}
-                                            refusalEntries={weekRefusalEntries}
-                                            avAssignments={avAssignments}
-                                            ignoreEngineRules={unlockedParts.has(part.id)}
-                                            style={{ flex: 1, border: (part.needsReassignment || part.needs_reassignment) ? '1px solid #F59E0B' : '1px solid #E5E7EB', borderRadius: '4px', padding: '4px', fontSize: '13px' }}
-                                        />
+                                        {canEditParts ? (
+                                            <PublisherSelect
+                                                part={part}
+                                                publishers={publishers}
+                                                value={currentPubId}
+                                                displayName={displayRaw}
+                                                onChange={(newId, newName) => onPublisherSelect(part.id, newId, newName)}
+                                                weekParts={partsToRender}
+                                                allParts={filteredParts}
+                                                history={historyRecords}
+                                                profileChangeNotifications={profileChangeNotifications}
+                                                onDismissProfileNotification={onDismissProfileNotification}
+                                                refusalEntries={weekRefusalEntries}
+                                                avAssignments={avAssignments}
+                                                ignoreEngineRules={unlockedParts.has(part.id)}
+                                                style={{ flex: 1, border: (part.needsReassignment || part.needs_reassignment) ? '1px solid #F59E0B' : '1px solid #E5E7EB', borderRadius: '4px', padding: '4px', fontSize: '13px' }}
+                                            />
+                                        ) : (
+                                            <span style={{ flex: 1, padding: '4px 6px', fontSize: '13px', color: displayRaw ? '#111827' : '#9CA3AF' }}>
+                                                {displayRaw || '—'}
+                                            </span>
+                                        )}
                                         {(part.needsReassignment || part.needs_reassignment) && (() => {
                                             const matchedPub = currentPubId ? publishersById.get(currentPubId) : undefined;
                                             const reassignMeta = resolveReassignmentMeta(part, {
@@ -336,36 +344,40 @@ export function WorkbookTable({
                                                 </Tooltip>
                                             );
                                         })()}
-                                            <Tooltip content={unlockedParts.has(part.id) ? "Restaurar regras estritas" : "Ignorar regras do motor e exibir todos"}>
-                                                <button
-                                                    onClick={() => togglePartLock(part.id)}
-                                                    style={{
-                                                        background: 'transparent',
-                                                        border: 'none',
-                                                        cursor: 'pointer',
-                                                        fontSize: '14px',
-                                                        opacity: unlockedParts.has(part.id) ? 1 : 0.4,
-                                                        transition: 'opacity 0.2s',
-                                                        padding: '4px'
-                                                    }}
-                                                >
-                                                    🔓
-                                                </button>
-                                            </Tooltip>
+                                            {canEditParts && (
+                                                <Tooltip content={unlockedParts.has(part.id) ? "Restaurar regras estritas" : "Ignorar regras do motor e exibir todos"}>
+                                                    <button
+                                                        onClick={() => togglePartLock(part.id)}
+                                                        style={{
+                                                            background: 'transparent',
+                                                            border: 'none',
+                                                            cursor: 'pointer',
+                                                            fontSize: '14px',
+                                                            opacity: unlockedParts.has(part.id) ? 1 : 0.4,
+                                                            transition: 'opacity 0.2s',
+                                                            padding: '4px'
+                                                        }}
+                                                    >
+                                                        🔓
+                                                    </button>
+                                                </Tooltip>
+                                            )}
                                         </div>
                                     </td>
 
                                 <td style={{ padding: '4px', textAlign: 'center' }}>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', justifyContent: 'center' }}>
                                         <StatusBadge part={part} eventNotesMap={eventNotesMap} />
-                                        <button
-                                            onClick={() => onEditPart(part)}
-                                            className="text-gray-400 hover:text-blue-600 transition-colors"
-                                            title="Editar Parte"
-                                            style={{ border: 'none', background: 'transparent', cursor: 'pointer' }}
-                                        >
-                                            ✏️
-                                        </button>
+                                        {canEditParts && (
+                                            <button
+                                                onClick={() => onEditPart(part)}
+                                                className="text-gray-400 hover:text-blue-600 transition-colors"
+                                                title="Editar Parte"
+                                                style={{ border: 'none', background: 'transparent', cursor: 'pointer' }}
+                                            >
+                                                ✏️
+                                            </button>
+                                        )}
                                     </div>
                                 </td>
                             </tr>

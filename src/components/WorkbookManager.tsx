@@ -37,6 +37,7 @@ import { ManualReplacementModal, type ManualReplacementConfirmOptions } from './
 import { WeekConflictQueueBanner } from './admin/WeekConflictQueueBanner';
 import { CSClearanceModal } from './admin/CSClearanceModal';
 import { useAuth } from '../context/AuthContext';
+import { usePermissions } from '../hooks/usePermissions';
 import { usePublisherProfileNotifications } from '../hooks/usePublisherProfileNotifications';
 import { useAvailabilityNotifications } from '../hooks/useAvailabilityNotifications';
 import { useConfirmationNotifications } from '../hooks/useConfirmationNotifications';
@@ -62,12 +63,22 @@ interface ImportWarning {
 
 
 
+interface WorkbookPermissionFlags {
+    canImport?: boolean;
+    canGenerate?: boolean;
+    canEditParts?: boolean;
+    canClearWeek?: boolean;
+    canManageEvents?: boolean;
+    canManageLocalNeeds?: boolean;
+}
+
 interface Props {
     publishers: Publisher[];
     isActive?: boolean;
     initialPartId?: string;
     focusPartId?: string;
     canSendZap?: boolean;
+    permissionsOverride?: WorkbookPermissionFlags;
 }
 
 // Colunas esperadas no Excel da apostila (deve corresponder ao extract_detailed_parts.py)
@@ -85,7 +96,7 @@ const EXPECTED_COLUMNS = [
 
 
 
-export function WorkbookManager({ publishers, isActive, initialPartId, focusPartId, canSendZap }: Props) {
+export function WorkbookManager({ publishers, isActive, initialPartId, focusPartId, canSendZap, permissionsOverride }: Props) {
     // ========================================================================
     // Estado
     // ========================================================================
@@ -226,9 +237,17 @@ export function WorkbookManager({ publishers, isActive, initialPartId, focusPart
     const [isMyAssignmentsOpen, setIsMyAssignmentsOpen] = useState(false);
     const [isCSClearanceModalOpen, setIsCSClearanceModalOpen] = useState(false);
 
-    // Auth (para gating do botão Minhas Designações)
+    // Auth & Permissões granulares (Onda E3 / P4)
     const { profile, isAdmin } = useAuth();
+    const { permissions } = usePermissions(profile);
     const canGenerateRules = isAdmin;
+    const canImport = permissionsOverride?.canImport ?? (isAdmin || permissions.canAgentAction('IMPORT_WORKBOOK'));
+    const canGenerate = permissionsOverride?.canGenerate ?? (isAdmin || permissions.canAgentAction('GENERATE_WEEK'));
+    const canEditParts = permissionsOverride?.canEditParts ?? (isAdmin || permissions.canAgentAction('MANAGE_WORKBOOK_PART') || permissions.canAgentAction('ASSIGN_PART'));
+    const canClearWeek = permissionsOverride?.canClearWeek ?? (isAdmin || permissions.canAgentAction('CLEAR_WEEK') || permissions.canAgentAction('CLEAR_RANGE'));
+    const canManageEvents = permissionsOverride?.canManageEvents ?? (isAdmin || permissions.canAgentAction('MANAGE_SPECIAL_EVENT'));
+    const canManageLocalNeeds = permissionsOverride?.canManageLocalNeeds ?? (isAdmin || permissions.canAgentAction('MANAGE_LOCAL_NEEDS'));
+    const effectiveCanSendZap = Boolean(canSendZap || permissions.canSendZap());
 
     // Paginação
     const [currentPage, setCurrentPage] = useState<number>(() => {
@@ -685,6 +704,10 @@ export function WorkbookManager({ publishers, isActive, initialPartId, focusPart
 
     // Helper para atualizar publisher do dropdown
     const handlePublisherSelect = async (partId: string, newId: string, newName: string) => {
+        if (!canEditParts) {
+            alert('🔒 Seu perfil não possui permissão para alterar designações.');
+            return;
+        }
         try {
             // Tentar pegar a part atual para checar status
             const part = parts.find(p => p.id === partId);
@@ -846,6 +869,7 @@ export function WorkbookManager({ publishers, isActive, initialPartId, focusPart
     // ========================================================================
 
     const handleEditPart = (part: WorkbookPart) => {
+        if (!canEditParts) return;
         setEditingPart(part);
         setIsEditModalOpen(true);
     };
@@ -945,15 +969,7 @@ export function WorkbookManager({ publishers, isActive, initialPartId, focusPart
                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                     {activeTab === 'planning' && (
                         <>
-                            <button onClick={() => setIsEventsModalOpen(true)} style={{ padding: '8px 16px', background: '#8B5CF6', color: 'white', border: 'none', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                📅 Eventos
-                            </button>
-                            <button onClick={() => setIsLocalNeedsQueueOpen(true)} style={{ padding: '8px 16px', background: '#F59E0B', color: 'white', border: 'none', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                📋 Fila NL
-                            </button>
-                            <button onClick={() => setIsS140MultiModalOpen(true)} style={{ padding: '8px 16px', background: '#4F46E5', color: 'white', border: 'none', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                📦 S-140 Pacote
-                            </button>
+                            {/* R4 (Onda E3): Eventos, Fila NL e S-140 Pacote unificados na WorkbookToolbar sob permissões granulares */}
                             {isAdmin && (
                                 <button onClick={handleDispatchStatusPdf} style={{ padding: '8px 16px', background: '#DC2626', color: 'white', border: 'none', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }} title="Disparo manual e totalmente desacoplado do robô de Status PDF (Gerencial)">
                                     🚀 Disparo Status PDF
@@ -1123,6 +1139,13 @@ export function WorkbookManager({ publishers, isActive, initialPartId, focusPart
                                 onOpenS140Multi={() => setIsS140MultiModalOpen(true)}
                                 setLoading={setLoading}
                                 setSuccessMessage={setSuccessMessage}
+                                canImport={canImport}
+                                canGenerate={canGenerate}
+                                canEditParts={canEditParts}
+                                canClearWeek={canClearWeek}
+                                canManageEvents={canManageEvents}
+                                canManageLocalNeeds={canManageLocalNeeds}
+                                canSendZap={effectiveCanSendZap}
                             />
                         )}
 
@@ -1149,6 +1172,7 @@ export function WorkbookManager({ publishers, isActive, initialPartId, focusPart
                             onEditPart={handleEditPart}
                             eventNotesMap={eventNotesMap}
                             canGenerateRules={canGenerateRules}
+                            canEditParts={canEditParts}
                             profileChangeNotifications={impactfulProfileNotifications}
                             availabilityChangeNotifications={availabilityChangeNotifications}
                             confirmationChangeNotifications={confirmationChangeNotifications}

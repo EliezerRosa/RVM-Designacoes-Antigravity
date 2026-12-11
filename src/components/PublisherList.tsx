@@ -7,6 +7,7 @@ interface PublisherListProps {
     publishers: Publisher[]
     onEdit: (publisher: Publisher) => void
     onDelete: (publisher: Publisher) => void
+    canEdit?: boolean
 }
 
 type FilterCondition = 'all' | 'Ancião' | 'Servo Ministerial' | 'Publicador';
@@ -18,7 +19,7 @@ type FilterAgeGroup = 'all' | 'Adulto' | 'Jovem' | 'Crianca';
 type SortField = 'name' | 'condition' | 'gender' | 'ageGroup' | 'source';
 type SortOrder = 'asc' | 'desc';
 
-export default function PublisherList({ publishers, onEdit, onDelete }: PublisherListProps) {
+export default function PublisherList({ publishers, onEdit, onDelete, canEdit = true }: PublisherListProps) {
     // State persistence with localStorage
     const [searchTerm, setSearchTerm] = usePersistedState('pl_searchTerm', '')
     const [filterCondition, setFilterCondition] = usePersistedState<FilterCondition>('pl_filterCondition', 'all')
@@ -628,14 +629,16 @@ export default function PublisherList({ publishers, onEdit, onDelete }: Publishe
                             </div>
                         )}
 
-                        <div className="publisher-actions">
-                            <button className="btn-secondary" onClick={() => onEdit(publisher)}>
-                                ✏️ Editar
-                            </button>
-                            <button className="btn-danger" onClick={() => onDelete(publisher)}>
-                                🗑️ Remover
-                            </button>
-                        </div>
+                        {canEdit && (
+                            <div className="publisher-actions">
+                                <button className="btn-secondary" onClick={() => onEdit(publisher)}>
+                                    ✏️ Editar
+                                </button>
+                                <button className="btn-danger" onClick={() => onDelete(publisher)}>
+                                    🗑️ Remover
+                                </button>
+                            </div>
+                        )}
                     </div>
                 ))}
             </div>

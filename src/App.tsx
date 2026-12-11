@@ -660,45 +660,51 @@ function AuthenticatedApp({ onSignOut, userEmail, isFocusMode, focusPartId }: { 
           {/* Approvals: aba removida em 2026-05-22 (ciclo simplificado fase E). */}
 
           {/* Publishers */}
-          {activeTab === 'publishers' && (
-            <>
-              <div className="publishers-page">
-                <div className="page-header">
-                  <h2>Publicadores</h2>
-                  <div style={{ display: 'flex', gap: '10px' }}>
-                    <button
-                      className="btn-secondary"
-                      onClick={() => setShowDuplicateChecker(true)}
-                      style={{ background: '#f59e0b', color: '#000' }}
-                    >
-                      🔍 Verificar Duplicatas
-                    </button>
-                    <button
-                      className="btn-primary"
-                      onClick={() => setShowPublisherForm(true)}
-                    >
-                      + Novo Publicador
-                    </button>
+          {activeTab === 'publishers' && (() => {
+            const canEditPublishers = permissions.canAgentAction('UPDATE_PUBLISHER');
+            return (
+              <>
+                <div className="publishers-page">
+                  <div className="page-header">
+                    <h2>Publicadores</h2>
+                    {canEditPublishers && (
+                      <div style={{ display: 'flex', gap: '10px' }}>
+                        <button
+                          className="btn-secondary"
+                          onClick={() => setShowDuplicateChecker(true)}
+                          style={{ background: '#f59e0b', color: '#000' }}
+                        >
+                          🔍 Verificar Duplicatas
+                        </button>
+                        <button
+                          className="btn-primary"
+                          onClick={() => setShowPublisherForm(true)}
+                        >
+                          + Novo Publicador
+                        </button>
+                      </div>
+                    )}
                   </div>
+                  <PublisherList
+                    publishers={publishers}
+                    onEdit={editPublisher}
+                    onDelete={deletePublisher}
+                    canEdit={canEditPublishers}
+                  />
                 </div>
-                <PublisherList
-                  publishers={publishers}
-                  onEdit={editPublisher}
-                  onDelete={deletePublisher}
-                />
-              </div>
-              {showDuplicateChecker && (
-                <PublisherDuplicateChecker
-                  publishers={publishers}
-                  onDelete={(id) => {
-                    const pub = publishers.find(p => p.id === id);
-                    if (pub) deletePublisher(pub);
-                  }}
-                  onClose={() => setShowDuplicateChecker(false)}
-                />
-              )}
-            </>
-          )}
+                {canEditPublishers && showDuplicateChecker && (
+                  <PublisherDuplicateChecker
+                    publishers={publishers}
+                    onDelete={(id) => {
+                      const pub = publishers.find(p => p.id === id);
+                      if (pub) deletePublisher(pub);
+                    }}
+                    onClose={() => setShowDuplicateChecker(false)}
+                  />
+                )}
+              </>
+            );
+          })()}
 
           {/* Territories */}
           {activeTab === 'territories' && (

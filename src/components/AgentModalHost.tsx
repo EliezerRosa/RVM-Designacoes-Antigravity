@@ -24,6 +24,7 @@ import { workbookManagementService } from '../services/workbookManagementService
 import { unifiedActionService } from '../services/unifiedActionService';
 import { publisherMutationService } from '../services/publisherMutationService';
 import { findPublisherImpediments, type ImpedimentEntry } from '../services/publisherImpedimentService';
+import { reflectPublisherImpediments } from '../services/publisherPrivilegeReflectionService';
 import { PublisherImpedimentModal } from './PublisherImpedimentModal';
 import TerritoryManager from './TerritoryManager';
 import { WorkbookImportModal } from './WorkbookImportModal';
@@ -31,6 +32,9 @@ import { FloatingPanelShell } from './ui/FloatingPanelShell';
 import { getTodayWeekIdLocal } from '../utils/dateUtils';
 import { ProfileLinksPanel } from './admin/ProfileLinksPanel';
 import { ManualReplacementModal, type ManualReplacementConfirmOptions } from './admin/ManualReplacementModal';
+import { useAuth } from '../context/AuthContext';
+import { usePermissions } from '../hooks/usePermissions';
+import { canOpenAgentModal } from '../services/permissionService';
 
 export type AgentModalType = 'publishers' | 'workbook' | 'events' | 'local_needs' | 'territories' | 'workbook_import' | 'profile_links' | 'manual_replacement' | null;
 
@@ -46,6 +50,9 @@ interface Props {
 }
 
 export default function AgentModalHost({ modal, onClose, publishers, weekParts, weekOrder, focusWeekId, onDataChange, modalParams }: Props) {
+    const { profile } = useAuth();
+    const { permissions } = usePermissions(profile);
+
     // Publisher CRUD state
     const [editingPublisher, setEditingPublisher] = useState<Publisher | null>(null);
     const [showPublisherForm, setShowPublisherForm] = useState(false);
@@ -60,6 +67,10 @@ export default function AgentModalHost({ modal, onClose, publishers, weekParts, 
     const [isEditModalOpen, setIsEditModalOpen] = useState(false);
 
     if (!modal) return null;
+
+    const modalAccess = canOpenAgentModal(permissions, modal);
+    const canEditPublishers = permissions.canAgentAction('UPDATE_PUBLISHER');
+    const canEditParts = permissions.canAgentAction('MANAGE_WORKBOOK_PART') || permissions.canAgentAction('ASSIGN_PART');
 
     const handleClose = () => {
         setEditingPublisher(null);
@@ -196,9 +207,20 @@ export default function AgentModalHost({ modal, onClose, publishers, weekParts, 
 
     // ===== Modal content =====
     const renderContent = () => {
+        if (!modalAccess.allowed) {
+            return (
+                <div style={{ padding: '24px', background: '#FEF2F2', border: '1px solid #FECACA', borderRadius: '10px', color: '#991B1B' }}>
+                    <h3 style={{ margin: '0 0 8px 0', fontSize: '1rem' }}>🔒 Acesso não autorizado</h3>
+                    <p style={{ margin: 0, fontSize: '0.9rem' }}>
+                        {modalAccess.reason || 'Seu perfil não possui permissão para abrir este painel.'}
+                    </p>
+                </div>
+            );
+        }
+
         switch (modal) {
             case 'publishers':
-                if (showPublisherForm) {
+                if (showPublisherForm && canEditPublishers) {
                     return (
                         <PublisherForm
                             publisher={editingPublisher}
@@ -214,26 +236,29 @@ export default function AgentModalHost({ modal, onClose, publishers, weekParts, 
                             <span style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
                                 {publishers.length} publicadores cadastrados
                             </span>
-                            <button
-                                onClick={() => { setEditingPublisher(null); setShowPublisherForm(true); }}
-                                style={{
-                                    padding: '8px 16px',
-                                    borderRadius: '8px',
-                                    border: 'none',
-                                    background: 'var(--primary-500)',
-                                    color: '#fff',
-                                    cursor: 'pointer',
-                                    fontWeight: '600',
-                                    fontSize: '0.9rem'
-                                }}
-                            >
-                                ➕ Novo Publicador
-                            </button>
+                            {canEditPublishers && (
+                                <button
+                                    onClick={() => { setEditingPublisher(null); setShowPublisherForm(true); }}
+                                    style={{
+                                        padding: '8px 16px',
+                                        borderRadius: '8px',
+                                        border: 'none',
+                                        background: 'var(--primary-500)',
+                                        color: '#fff',
+                                        cursor: 'pointer',
+                                        fontWeight: '600',
+                                        fontSize: '0.9rem'
+                                    }}
+                                >
+                                    ➕ Novo Publicador
+                                </button>
+                            )}
                         </div>
                         <PublisherList
                             publishers={publishers}
                             onEdit={handleEditPublisher}
                             onDelete={handleDeletePublisher}
+                            canEdit={canEditPublishers}
                         />
                     </div>
                 );
@@ -257,8 +282,9 @@ export default function AgentModalHost({ modal, onClose, publishers, weekParts, 
                             currentPage={0}
                             onPublisherSelect={handlePublisherSelect}
                             onEditPart={handleEditPart}
+                            canEditParts={canEditParts}
                         />
-                        {isEditModalOpen && editingPart && (
+                        {canEditParts && isEditModalOpen && editingPart && (
                             <PartEditModal
                                 isOpen={isEditModalOpen}
                                 onClose={() => {
@@ -312,70 +338,33 @@ export default function AgentModalHost({ modal, onClose, publishers, weekParts, 
             case 'manual_replacement': {
                 if (!modalParams) return null;
                 const { partId, newId, newName, oldName, part } = modalParams;
+                const actorName = profile?.full_name || profile?.email || undefined;
 
                 const handleConfirmReplacement = async (options: ManualReplacementConfirmOptions) => {
                     try {
-                        // 1. Executar no banco
-                        await unifiedActionService.executeDesignation(partId, newName, 'MANUAL');
-
-                        // 1b. Regra M-12: só grava bloqueio na semana se o operador marcou explicitamente na troca
-                        if ((options.blockOldPublisherInWeek || options.pauseOldPublisher) && oldName) {
-                            const { recordManualSwapWeekBlock } = await import('../services/refusalMemoryService');
-                            await recordManualSwapWeekBlock({
-                                weekId: part.weekId,
-                                partId,
-                                tipoParte: part.tipoParte,
-                                oldPublisherName: oldName,
-                                newPublisherName: newName,
-                                reason: options.replacementReason || options.pauseReason || undefined,
-                            });
+                        // 1. Executar no banco via Hand unificada
+                        const designationRes = await unifiedActionService.executeDesignation(partId, newName, 'MANUAL', 'Substituição Manual via Agente', newId || undefined);
+                        if (!designationRes.success) {
+                            throw new Error(designationRes.error || 'Falha ao gravar nova designação.');
                         }
 
-                        // 2. Acionar Z-API Notifications
-                        if (options.notifyOld || options.notifyNew || options.notifyPartner) {
-                            // Dinamicamente importar e disparar, mesma lógica do WorkbookManager
-                            const { zapiOrchestrator } = await import('../services/zapiOrchestrator');
-                            const { generateS89PngBase64 } = await import('../services/s89Generator');
-                            const { communicationService } = await import('../services/communicationService');
+                        // 2. Delegar bloqueio M-12 + notificações Z-API + S-89 + resumo ao mesmo orchestrator do WorkbookManager (R3)
+                        const { replacementOrchestratorService } = await import('../services/replacementOrchestratorService');
+                        const { generateS89PngBase64 } = await import('../services/s89Generator');
+                        const allParts = Object.values(weekParts).flat();
 
-                            const oldPub = publishers.find(p => p.name === oldName || p.id === part.resolvedPublisherId);
-                            const newPub = publishers.find(p => p.id === newId || p.name === newName);
-                            
-                            const isAjudante = part.funcao === 'Ajudante';
-                            const allParts = Object.values(weekParts).flat();
-                            const partnerPart = allParts.find(p => 
-                                p.weekId === part.weekId && 
-                                p.seq === part.seq && 
-                                p.id !== part.id &&
-                                (isAjudante ? p.funcao === 'Titular' : p.funcao === 'Ajudante')
-                            );
-                            const partnerPubName = partnerPart?.resolvedPublisherName || partnerPart?.rawPublisherName;
-                            const partnerPub = publishers.find(p => p.name === partnerPubName);
-
-                            if (options.notifyOld && oldPub?.phone) {
-                                await zapiOrchestrator.dispatchManualReplacementAlert(oldPub.phone, oldPub.name, part.tituloParte || part.tipoParte, part.date || part.weekId);
-                            }
-                            if (options.notifyNew && newPub?.phone) {
-                                const pdfBase64 = await generateS89PngBase64({ ...part, resolvedPublisherName: newPub.name }, partnerPubName, undefined, true);
-                                if (pdfBase64) {
-                                    const { content: msg, availabilityUrl } = await communicationService.prepareS89Message(
-                                        { ...part, resolvedPublisherName: newPub.name },
-                                        publishers,
-                                        allParts,
-                                        { isSubstitution: true, isZApiFlow: true }
-                                    );
-                                    await zapiOrchestrator.sendS89Direct(partId, newPub.phone, msg, pdfBase64, undefined, availabilityUrl, newPub.id);
-                                    try {
-                                        await zapiOrchestrator.dispatchUpcomingAssignmentsSummary(newPub.id, newPub.phone, { publishers });
-                                    } catch (sumErr) {
-                                        console.warn('[AgentModalHost] Falha ao enviar resumo para novo pub:', sumErr);
-                                    }
-                                }
-                            }
-                            if (options.notifyPartner && partnerPub?.phone && newPub) {
-                                await zapiOrchestrator.dispatchPartnerReplacementAlert(partnerPub.phone, partnerPub.name, part.tituloParte || part.tipoParte, part.date || part.weekId, newPub.name, newPub.phone, isAjudante);
-                            }
-                        }
+                        await replacementOrchestratorService.executeManualReplacement(
+                            partId,
+                            newId,
+                            newName,
+                            oldName,
+                            part,
+                            publishers,
+                            allParts,
+                            { ...options, actorName },
+                            async (_part, _pubs, isStudent, titularPartForPdf, assistantNameForPdf) =>
+                                generateS89PngBase64(titularPartForPdf, assistantNameForPdf, undefined, isStudent)
+                        );
 
                         if (onDataChange) onDataChange();
                         handleClose();
@@ -384,13 +373,13 @@ export default function AgentModalHost({ modal, onClose, publishers, weekParts, 
                     }
                 };
 
-                // Requer import de ManualReplacementModal: import { ManualReplacementModal, type ManualReplacementConfirmOptions } from './admin/ManualReplacementModal';
                 return (
                     <ManualReplacementModal
                         isOpen={true}
                         part={part}
                         oldPublisherName={oldName}
                         newPublisherName={newName}
+                        actorName={actorName}
                         onConfirm={handleConfirmReplacement}
                         onCancel={handleClose}
                     />
@@ -409,11 +398,10 @@ export default function AgentModalHost({ modal, onClose, publishers, weekParts, 
                 publisherName={pendingImpediments.publisher.name}
                 impediments={pendingImpediments.impediments}
                 onConfirmAndCancel={async () => {
-                    for (const { part } of pendingImpediments.impediments) {
-                        try {
-                            await workbookManagementService.updatePart(part.id, { resolvedPublisherName: '', status: 'PENDENTE' });
-                        } catch { /* melhor esforço */ }
-                    }
+                    await reflectPublisherImpediments(
+                        pendingImpediments.publisher.name,
+                        pendingImpediments.impediments
+                    );
                     await pendingImpediments.proceedSave();
                 }}
                 onSaveOnly={() => { pendingImpediments.proceedSave(); }}

@@ -59,6 +59,15 @@ interface WorkbookToolbarProps {
     onOpenS140Multi: () => void;
     setLoading: (v: boolean) => void;
     setSuccessMessage: (v: string | null) => void;
+
+    // Permissões granulares (Onda E3 / P4 — default true para retrocompatibilidade)
+    canImport?: boolean;
+    canGenerate?: boolean;
+    canEditParts?: boolean;
+    canClearWeek?: boolean;
+    canManageEvents?: boolean;
+    canManageLocalNeeds?: boolean;
+    canSendZap?: boolean;
 }
 
 export function WorkbookToolbar(props: WorkbookToolbarProps) {
@@ -70,6 +79,13 @@ export function WorkbookToolbar(props: WorkbookToolbarProps) {
         onFilterTipoChange, onFilterStatusChange, onShowHiddenPartsChange, onCurrentPageChange,
         onFileUpload, onOpenImportModal, onRefresh, onOpenGeneration, onOpenLocalNeeds, onOpenEvents,
         onOpenBulkReset, onOpenS140Multi, setLoading, setSuccessMessage,
+        canImport = true,
+        canGenerate = true,
+        canEditParts = true,
+        canClearWeek = true,
+        canManageEvents = true,
+        canManageLocalNeeds = true,
+        canSendZap = true,
     } = props;
 
     // Paginação derivada
@@ -110,34 +126,36 @@ export function WorkbookToolbar(props: WorkbookToolbarProps) {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '4px' }}>
                 {/* Upload e Importação */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <div>
-                        <input
-                            type="file"
-                            accept=".xlsx,.xls"
-                            onChange={onFileUpload}
-                            style={{ display: 'none' }}
-                            id="workbook-excel-upload"
-                        />
-                        <label
-                            htmlFor="workbook-excel-upload"
-                            style={{
-                                cursor: 'pointer',
-                                color: '#4F46E5',
-                                fontWeight: '600',
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                                fontSize: '12px',
-                                padding: '4px 8px',
-                                background: '#EEF2FF',
-                                borderRadius: '4px'
-                            }}
-                        >
-                            📊 Carregar Excel
-                        </label>
-                    </div>
+                    {canImport && (
+                        <div>
+                            <input
+                                type="file"
+                                accept=".xlsx,.xls"
+                                onChange={onFileUpload}
+                                style={{ display: 'none' }}
+                                id="workbook-excel-upload"
+                            />
+                            <label
+                                htmlFor="workbook-excel-upload"
+                                style={{
+                                    cursor: 'pointer',
+                                    color: '#4F46E5',
+                                    fontWeight: '600',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '4px',
+                                    fontSize: '12px',
+                                    padding: '4px 8px',
+                                    background: '#EEF2FF',
+                                    borderRadius: '4px'
+                                }}
+                            >
+                                📊 Carregar Excel
+                            </label>
+                        </div>
+                    )}
 
-                    {onOpenImportModal && (
+                    {canImport && onOpenImportModal && (
                         <button
                             type="button"
                             onClick={onOpenImportModal}
@@ -186,57 +204,67 @@ export function WorkbookToolbar(props: WorkbookToolbarProps) {
                 {/* Botões de Ação */}
                 <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
                     {/* Botão UNDO */}
-                    <button
-                        onClick={async () => {
-                            if (!canUndo) return;
-                            try {
-                                setLoading(true);
-                                const result = await undoService.undo();
-                                if (result.success) {
-                                    setSuccessMessage(`↩️ Desfeito: ${result.description || undoDescription}`);
-                                    onRefresh();
+                    {canEditParts && (
+                        <button
+                            onClick={async () => {
+                                if (!canUndo) return;
+                                try {
+                                    setLoading(true);
+                                    const result = await undoService.undo();
+                                    if (result.success) {
+                                        setSuccessMessage(`↩️ Desfeito: ${result.description || undoDescription}`);
+                                        onRefresh();
+                                    }
+                                } catch (err) {
+                                    alert('Erro ao desfazer');
+                                } finally {
+                                    setLoading(false);
                                 }
-                            } catch (err) {
-                                alert('Erro ao desfazer');
-                            } finally {
-                                setLoading(false);
-                            }
-                        }}
-                        disabled={loading || !canUndo}
-                        title={undoDescription ? `Desfazer: ${undoDescription}` : 'Nada para desfazer'}
-                        style={{
-                            padding: '4px 10px',
-                            cursor: canUndo ? 'pointer' : 'not-allowed',
-                            background: canUndo ? '#EF4444' : '#E5E7EB',
-                            color: canUndo ? 'white' : '#9CA3AF',
-                            border: 'none',
-                            borderRadius: '4px',
-                            fontSize: '11px',
-                            fontWeight: '600',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                            transition: 'all 0.2s'
-                        }}
-                    >
-                        ↩️ Desfazer
-                    </button>
+                            }}
+                            disabled={loading || !canUndo}
+                            title={undoDescription ? `Desfazer: ${undoDescription}` : 'Nada para desfazer'}
+                            style={{
+                                padding: '4px 10px',
+                                cursor: canUndo ? 'pointer' : 'not-allowed',
+                                background: canUndo ? '#EF4444' : '#E5E7EB',
+                                color: canUndo ? 'white' : '#9CA3AF',
+                                border: 'none',
+                                borderRadius: '4px',
+                                fontSize: '11px',
+                                fontWeight: '600',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                transition: 'all 0.2s'
+                            }}
+                        >
+                            ↩️ Desfazer
+                        </button>
+                    )}
 
                     <button onClick={onRefresh} disabled={loading} style={{ padding: '4px 10px', cursor: 'pointer', background: '#3B82F6', color: 'white', border: 'none', borderRadius: '4px', fontSize: '11px', fontWeight: '500' }}>
                         🔄 Atualizar
                     </button>
-                    <button onClick={onOpenGeneration} disabled={loading} style={{ padding: '4px 10px', cursor: 'pointer', background: '#7C3AED', color: 'white', border: 'none', borderRadius: '4px', fontSize: '11px', fontWeight: '500' }}>
-                        🎯 Gerar
-                    </button>
-                    <button onClick={onOpenLocalNeeds} disabled={loading} style={{ padding: '4px 10px', cursor: 'pointer', background: '#0891B2', color: 'white', border: 'none', borderRadius: '4px', fontSize: '11px', fontWeight: '500' }}>
-                        📋 Fila NL
-                    </button>
-                    <button onClick={onOpenEvents} disabled={loading} style={{ padding: '4px 10px', cursor: 'pointer', background: '#DC2626', color: 'white', border: 'none', borderRadius: '4px', fontSize: '11px', fontWeight: '500' }}>
-                        📅 Eventos
-                    </button>
-                    <button onClick={onOpenBulkReset} disabled={loading} style={{ padding: '4px 10px', cursor: 'pointer', background: '#F59E0B', color: 'white', border: 'none', borderRadius: '4px', fontSize: '11px', fontWeight: '500' }}>
-                        🔄 Reset Período
-                    </button>
+                    {canGenerate && (
+                        <button onClick={onOpenGeneration} disabled={loading} style={{ padding: '4px 10px', cursor: 'pointer', background: '#7C3AED', color: 'white', border: 'none', borderRadius: '4px', fontSize: '11px', fontWeight: '500' }}>
+                            🎯 Gerar
+                        </button>
+                    )}
+                    {canManageLocalNeeds && (
+                        <button onClick={onOpenLocalNeeds} disabled={loading} style={{ padding: '4px 10px', cursor: 'pointer', background: '#0891B2', color: 'white', border: 'none', borderRadius: '4px', fontSize: '11px', fontWeight: '500' }}>
+                            📋 Fila NL
+                        </button>
+                    )}
+                    {canManageEvents && (
+                        <button onClick={onOpenEvents} disabled={loading} style={{ padding: '4px 10px', cursor: 'pointer', background: '#DC2626', color: 'white', border: 'none', borderRadius: '4px', fontSize: '11px', fontWeight: '500' }}>
+                            📅 Eventos
+                        </button>
+                    )}
+                    {canClearWeek && (
+                        <button onClick={onOpenBulkReset} disabled={loading} style={{ padding: '4px 10px', cursor: 'pointer', background: '#F59E0B', color: 'white', border: 'none', borderRadius: '4px', fontSize: '11px', fontWeight: '500' }}>
+                            🔄 Reset Período
+                        </button>
+                    )}
                     {/* Botões S-140 */}
                     <button
                         onClick={() => {
@@ -255,42 +283,44 @@ export function WorkbookToolbar(props: WorkbookToolbarProps) {
                         style={{ padding: '4px 10px', cursor: 'pointer', background: '#0F766E', color: 'white', border: 'none', borderRadius: '4px', fontSize: '11px', fontWeight: '500' }}>
                         📦 Pacote PDF
                     </button>
-                    <button
-                        onClick={async () => {
-                            if (!window.confirm('Deseja despachar manualmente o Pacote S-140 via WhatsApp (Z-API) para o Grupo, Equipe RVM, Quadro de Anúncios e Presidentes?')) return;
-                            try {
-                                setLoading(true);
-                                const { s140PackageService } = await import('../services/s140PackageService');
-                                const res = await s140PackageService.dispatchPackageManual(publishers);
-                                if (res.success) {
-                                    setSuccessMessage('📦 Pacote S-140 despachado via WhatsApp com sucesso!');
-                                } else {
-                                    alert('Nenhuma semana publicada encontrada para despacho.');
+                    {canSendZap && (
+                        <button
+                            onClick={async () => {
+                                if (!window.confirm('Deseja despachar manualmente o Pacote S-140 via WhatsApp (Z-API) para o Grupo, Equipe RVM, Quadro de Anúncios e Presidentes?')) return;
+                                try {
+                                    setLoading(true);
+                                    const { s140PackageService } = await import('../services/s140PackageService');
+                                    const res = await s140PackageService.dispatchPackageManual(publishers);
+                                    if (res.success) {
+                                        setSuccessMessage('📦 Pacote S-140 despachado via WhatsApp com sucesso!');
+                                    } else {
+                                        alert('Nenhuma semana publicada encontrada para despacho.');
+                                    }
+                                } catch (err: unknown) {
+                                    alert(`Erro ao despachar Pacote S-140: ${err instanceof Error ? err.message : String(err)}`);
+                                } finally {
+                                    setLoading(false);
                                 }
-                            } catch (err: any) {
-                                alert(`Erro ao despachar Pacote S-140: ${err.message}`);
-                            } finally {
-                                setLoading(false);
-                            }
-                        }}
-                        disabled={loading}
-                        style={{
-                            padding: '4px 10px',
-                            cursor: 'pointer',
-                            background: '#047857',
-                            color: 'white',
-                            border: 'none',
-                            borderRadius: '4px',
-                            fontSize: '11px',
-                            fontWeight: '600',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                        }}
-                        title="Despachar Pacote S-140 consolidado via Z-API sob demanda (Modo 3)"
-                    >
-                        📲 Despachar Pacote
-                    </button>
+                            }}
+                            disabled={loading}
+                            style={{
+                                padding: '4px 10px',
+                                cursor: 'pointer',
+                                background: '#047857',
+                                color: 'white',
+                                border: 'none',
+                                borderRadius: '4px',
+                                fontSize: '11px',
+                                fontWeight: '600',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                            }}
+                            title="Despachar Pacote S-140 consolidado via Z-API sob demanda (Modo 3)"
+                        >
+                            📲 Despachar Pacote
+                        </button>
+                    )}
                 </div>
             </div>
 

@@ -24,6 +24,7 @@ interface Props {
     historyRecords: HistoryRecord[]; // NEW: Receber histórico completo
     weeklyEvents?: SpecialEvent[]; // NEW: Receber eventos da semana
     onDataChange?: () => void; // 2026-05-26: para refresh após limpar designação órfã
+    canEditPart?: boolean; // Onda E3 (P5): guarda de escrita para limpar designação órfã
 }
 
 interface PublisherStats {
@@ -48,7 +49,7 @@ function compareIsoDates(a?: string | null, b?: string | null): number {
     return 0;
 }
 
-export default function ActionControlPanel({ selectedPartId, parts, publishers, historyRecords, weeklyEvents = [], onDataChange }: Props) {
+export default function ActionControlPanel({ selectedPartId, parts, publishers, historyRecords, weeklyEvents = [], onDataChange, canEditPart = false }: Props) {
     const selectedPart = parts.find(p => p.id === selectedPartId);
     const [isClearingOrphan, setIsClearingOrphan] = useState(false);
 
@@ -582,45 +583,47 @@ export default function ActionControlPanel({ selectedPartId, parts, publishers, 
                                     Sugestões: (a) cadastrar o publicador, (b) corrigir o nome para casar com
                                     um já existente, ou (c) limpar esta designação e deixar a parte VAGA.
                                 </div>
-                                <button
-                                    type="button"
-                                    disabled={isClearingOrphan}
-                                    onClick={async () => {
-                                        if (!selectedPart) return;
-                                        const ok = window.confirm(
-                                            `Limpar a designação órfã "${effectiveName}" da parte "${selectedPart.tituloParte || selectedPart.tipoParte}"?\n\n` +
-                                            `A parte voltará para status PENDENTE (sem designado). Esta ação NÃO remove o publicador do cadastro — apenas desfaz o vínculo nesta única parte.`
-                                        );
-                                        if (!ok) return;
-                                        setIsClearingOrphan(true);
-                                        try {
-                                            await workbookManagementService.updatePart(selectedPart.id, {
-                                                rawPublisherName: '',
-                                                resolvedPublisherId: '',
-                                                resolvedPublisherName: '',
-                                                status: 'PENDENTE',
-                                            });
-                                            if (onDataChange) onDataChange();
-                                        } catch (err) {
-                                            console.error('[ActionControlPanel] Falha ao limpar designação órfã:', err);
-                                            window.alert('Não foi possível limpar a designação. Veja o console para detalhes.');
-                                        } finally {
-                                            setIsClearingOrphan(false);
-                                        }
-                                    }}
-                                    style={{
-                                        background: isClearingOrphan ? '#FCD34D' : '#F59E0B',
-                                        color: '#FFFFFF',
-                                        border: 'none',
-                                        borderRadius: '4px',
-                                        padding: '5px 10px',
-                                        fontSize: '11px',
-                                        fontWeight: 600,
-                                        cursor: isClearingOrphan ? 'wait' : 'pointer',
-                                    }}
-                                >
-                                    {isClearingOrphan ? 'Limpando…' : '🧹 Limpar designação'}
-                                </button>
+                                {canEditPart && (
+                                    <button
+                                        type="button"
+                                        disabled={isClearingOrphan}
+                                        onClick={async () => {
+                                            if (!selectedPart) return;
+                                            const ok = window.confirm(
+                                                `Limpar a designação órfã "${effectiveName}" da parte "${selectedPart.tituloParte || selectedPart.tipoParte}"?\n\n` +
+                                                `A parte voltará para status PENDENTE (sem designado). Esta ação NÃO remove o publicador do cadastro — apenas desfaz o vínculo nesta única parte.`
+                                            );
+                                            if (!ok) return;
+                                            setIsClearingOrphan(true);
+                                            try {
+                                                await workbookManagementService.updatePart(selectedPart.id, {
+                                                    rawPublisherName: '',
+                                                    resolvedPublisherId: '',
+                                                    resolvedPublisherName: '',
+                                                    status: 'PENDENTE',
+                                                });
+                                                if (onDataChange) onDataChange();
+                                            } catch (err) {
+                                                console.error('[ActionControlPanel] Falha ao limpar designação órfã:', err);
+                                                window.alert('Não foi possível limpar a designação. Veja o console para detalhes.');
+                                            } finally {
+                                                setIsClearingOrphan(false);
+                                            }
+                                        }}
+                                        style={{
+                                            background: isClearingOrphan ? '#FCD34D' : '#F59E0B',
+                                            color: '#FFFFFF',
+                                            border: 'none',
+                                            borderRadius: '4px',
+                                            padding: '5px 10px',
+                                            fontSize: '11px',
+                                            fontWeight: 600,
+                                            cursor: isClearingOrphan ? 'wait' : 'pointer',
+                                        }}
+                                    >
+                                        {isClearingOrphan ? 'Limpando…' : '🧹 Limpar designação'}
+                                    </button>
+                                )}
                             </div>
                         )}
 
