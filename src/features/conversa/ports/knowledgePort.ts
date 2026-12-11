@@ -47,7 +47,6 @@ export interface SpecialistContextInput {
 const TAB_LABELS: Array<{ tab: ActiveTab; label: string }> = [
   { tab: 'workbook', label: 'Apostila (Planejamento/Relatórios/Análises)' },
   { tab: 'publishers', label: 'Publicadores' },
-  { tab: 'communication', label: 'Comunicação Z-API' },
   { tab: 'monthly-reports', label: 'Relatório Mensal (S-4/S-1)' },
   { tab: 's38-profiles', label: 'Regras S-38 / Perfis' },
   { tab: 'territories', label: 'Territórios' },

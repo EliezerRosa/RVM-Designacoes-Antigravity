@@ -35,7 +35,7 @@ const WorkbookManager = lazy(() => import('./components/WorkbookManager'))
 const BackupRestore = lazy(() => import('./components/BackupRestore'))
 const PowerfulAgentTab = lazy(() => import('./components/PowerfulAgentTab'))
 const TerritoryManager = lazy(() => import('./components/TerritoryManager'))
-const CommunicationTab = lazy(() => import('./components/CommunicationTab').then(m => ({ default: m.CommunicationTab })))
+// CommunicationTab aposentada em 2026-12-11 (Onda E2 / R2) — consolidada no Log Canônico 5 W's e Config. Z-API do Admin.
 const AdminDashboard = lazy(() => import('./pages/AdminDashboard').then(m => ({ default: m.AdminDashboard })))
 const MonthlyReportTab = lazy(() => import('./components/rm/MonthlyReportTab'))
 const S38ProfilesTab = lazy(() => import('./components/S38ProfilesTab').then(m => ({ default: m.S38ProfilesTab })))
@@ -316,7 +316,7 @@ function AuthenticatedApp({ onSignOut, userEmail, isFocusMode, focusPartId }: { 
   useEffect(() => {
     if (!permissionsLoading && !permissions.hasNoTabs() && !permissions.canViewTab(activeTab)) {
       // Find the first tab the user CAN view (fallback order)
-      const FALLBACK_ORDER: ActiveTab[] = ['workbook', 'publishers', 'territories', 'communication', 'monthly-reports', 'backup', 'agent', 'admin'];
+      const FALLBACK_ORDER: ActiveTab[] = ['workbook', 'publishers', 'territories', 'monthly-reports', 'backup', 'agent', 'admin'];
       const firstAllowed = FALLBACK_ORDER.find(t => permissions.canViewTab(t));
       if (firstAllowed) setActiveTab(firstAllowed);
     }
@@ -567,15 +567,6 @@ function AuthenticatedApp({ onSignOut, userEmail, isFocusMode, focusPartId }: { 
             💾 Backup
           </button>}
 
-          {permissions.canViewTab('communication') && <button
-            className={`nav-btn ${activeTab === 'communication' ? 'active' : ''}`}
-            onClick={() => handleTabChange('communication')}
-            title="Hub de Comunicação"
-            style={{ position: 'relative' }}
-          >
-            💬 Comunicação
-          </button>}
-
           {permissions.canViewTab('monthly-reports') && <button
             className={`nav-btn ${activeTab === 'monthly-reports' ? 'active' : ''}`}
             onClick={() => handleTabChange('monthly-reports')}
@@ -712,11 +703,6 @@ function AuthenticatedApp({ onSignOut, userEmail, isFocusMode, focusPartId }: { 
           {/* Territories */}
           {activeTab === 'territories' && (
             <TerritoryManager />
-          )}
-
-          {/* Communication */}
-          {activeTab === 'communication' && (
-            <CommunicationTab />
           )}
 
           {/* Monthly Reports (RM) */}

@@ -52,7 +52,7 @@ interface UserOverride {
 
 // ===== Constants =====
 
-const ALL_TABS: ActiveTab[] = ['workbook', 'publishers', 'territories', 'backup', 'agent', 'admin', 'communication', 'monthly-reports', 's38-profiles'];
+const ALL_TABS: ActiveTab[] = ['workbook', 'publishers', 'territories', 'backup', 'agent', 'admin', 'monthly-reports', 's38-profiles'];
 
 const ALL_ACTIONS = [
     'GENERATE_WEEK', 'ASSIGN_PART', 'APPROVE_PROPOSAL', 'REJECT_PROPOSAL', 'COMPLETE_PART', 'UNDO_COMPLETE_PART', 'UNDO_LAST', 'NAVIGATE_WEEK', 'VIEW_S140',
@@ -84,8 +84,8 @@ const TAB_LABELS: Record<string, string> = {
     backup: '💾 Backup',
     agent: '🤖 Agente',
     admin: '📊 Admin',
-    communication: '💬 Comunicação',
-    'monthly-reports': '📊 Relatório Mensal',
+    'monthly-reports': '🗓️ Relatório Mensal',
+    's38-profiles': '📖 Perfis S-38',
 };
 
 // ===== Styles =====

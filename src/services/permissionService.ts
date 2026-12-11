@@ -25,7 +25,7 @@ export type { PublisherAccessScope } from './permissionFilterCore';
 // ===== Types =====
 
 export type DataAccessLevel = 'all' | 'filtered' | 'self';
-export type ActiveTab = 'workbook' | 'publishers' | 'territories' | 'backup' | 'agent' | 'admin' | 'communication' | 'monthly-reports' | 's38-profiles';
+export type ActiveTab = 'workbook' | 'publishers' | 'territories' | 'backup' | 'agent' | 'admin' | 'monthly-reports' | 's38-profiles';
 
 export interface PublisherFilterCriteria {
     conditions?: string[];
@@ -101,7 +101,8 @@ interface PermissionOverride {
 
 // ===== Constants =====
 
-const ALL_TABS: ActiveTab[] = ['workbook', 'publishers', 'territories', 'backup', 'agent', 'admin', 'communication', 'monthly-reports', 's38-profiles'];
+const ALL_TABS: ActiveTab[] = ['workbook', 'publishers', 'territories', 'backup', 'agent', 'admin', 'monthly-reports', 's38-profiles'];
+const VALID_TAB_SET: ReadonlySet<string> = new Set<string>(ALL_TABS);
 
 /**
  * Ações do agent-chat que correspondem a funcionalidades exclusivas da aba Admin.
@@ -189,8 +190,9 @@ function findBestPolicy(policies: PermissionPolicy[], condition: string | null, 
  * Override fields that are non-null replace the policy values.
  */
 function mergeWithOverride(policy: PermissionPolicy, override: PermissionOverride | null): ResolvedPermissions {
+    // Filtra abas legadas/aposentadas (ex.: 'communication') que ainda possam existir em policies antigas do banco.
     const tabs = new Set<ActiveTab>(
-        (override?.allowed_tabs ?? policy.allowed_tabs) as ActiveTab[]
+        (override?.allowed_tabs ?? policy.allowed_tabs).filter((t): t is ActiveTab => VALID_TAB_SET.has(t))
     );
 
     const agentActions = new Set<string>(

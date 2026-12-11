@@ -1,15 +1,18 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../services/api';
+import { supabase } from '../../lib/supabase';
 import { OnboardingBatchModal } from './OnboardingBatchModal';
 import { ZApiGroupSyncModal } from './ZApiGroupSyncModal';
 import { ZApiMemberSearchPanel } from './ZApiMemberSearchPanel';
 import { AutomationScheduleModal } from './AutomationScheduleModal';
+import { PushSubscribeButton } from '../PushSubscribeButton';
 
 export function ZApiConfigPanel() {
     const [isActive, setIsActive] = useState(false);
     const [groupId, setGroupId] = useState('');
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
+    const [triggeringCron, setTriggeringCron] = useState(false);
     const [message, setMessage] = useState('');
     
     const [isModalOpen, setIsModalOpen] = useState(false);
@@ -47,6 +50,22 @@ export function ZApiConfigPanel() {
             console.error(err);
         } finally {
             setSaving(false);
+        }
+    };
+
+    const handleTriggerCron = async () => {
+        if (!confirm('Deseja forçar o motor de lembretes diários agora? Ele calculará pendências D-9, D-7, D-2 e encherá a fila do WhatsApp.')) return;
+        try {
+            setTriggeringCron(true);
+            const { error } = await supabase.functions.invoke('cron-whatsapp-reminders');
+            if (error) throw error;
+            alert('✅ Motor de lembretes Z-API acionado com sucesso! Acompanhe os resultados no Log Canônico 5 W\'s.');
+        } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : String(err);
+            console.error('Erro ao acionar cron:', err);
+            alert(`Erro ao acionar cron: ${msg}`);
+        } finally {
+            setTriggeringCron(false);
         }
     };
 
@@ -142,15 +161,28 @@ export function ZApiConfigPanel() {
                         Visualize os dias e horários em que o <strong>Robô RVM</strong> e os alertas via Cron executam tarefas de auto-designação e envio em background.
                     </p>
                     
-                    <button 
-                        onClick={() => setIsScheduleModalOpen(true)}
-                        style={{ padding: '12px 20px', background: '#3b82f6', color: '#fff', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold', fontSize: '0.9rem' }}
-                    >
-                        Ver Horários Automáticos
-                    </button>
+                    <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                        <button
+                            onClick={() => setIsScheduleModalOpen(true)}
+                            style={{ padding: '12px 20px', background: '#3b82f6', color: '#fff', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold', fontSize: '0.9rem' }}
+                        >
+                            Ver Horários Automáticos
+                        </button>
+                        <button
+                            onClick={() => void handleTriggerCron()}
+                            disabled={triggeringCron}
+                            style={{ padding: '12px 16px', background: '#0f172a', color: '#38bdf8', border: '1px solid #38bdf8', borderRadius: '6px', cursor: triggeringCron ? 'wait' : 'pointer', fontWeight: 'bold', fontSize: '0.88rem' }}
+                        >
+                            {triggeringCron ? 'Acionando...' : '🤖 Forçar Motor Z-API (Agora)'}
+                        </button>
+                    </div>
                 </div>
             </div>
-            
+
+            <div style={{ marginTop: '20px', background: '#0f172a', padding: '4px 16px 16px', borderRadius: '8px', border: '1px solid #334155' }}>
+                <PushSubscribeButton />
+            </div>
+
             <ZApiMemberSearchPanel />
 
             <OnboardingBatchModal 

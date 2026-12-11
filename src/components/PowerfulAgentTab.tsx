@@ -399,7 +399,7 @@ export default function PowerfulAgentTab({ publishers, parts, weekParts, weekOrd
                             )}
 
                             <div style={{ fontSize: '11px', color: '#64748B', marginTop: '16px', textAlign: 'center' }}>
-                                * Valores estimados com base na tabela Gemini 1.5 Flash
+                                * Valores estimados com base na tabela vigente do provedor IA
                             </div>
                         </div>
                     </div>

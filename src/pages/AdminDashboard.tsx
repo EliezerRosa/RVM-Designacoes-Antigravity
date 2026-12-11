@@ -27,14 +27,7 @@ import { ZApiConfigPanel } from '../components/admin/ZApiConfigPanel';
 import { CommunicationLogPanel } from '../components/admin/CommunicationLogPanel';
 import { UiAccessManager } from '../components/admin/UiAccessManager';
 import { useAuth } from '../context/AuthContext';
-
-interface SystemLog {
-    id: string;
-    level: string;
-    message: string;
-    details: any;
-    created_at: string;
-}
+import { fetchCanonicalAdmin5WLog } from '../services/canonicalAdminLogService';
 
 type AdminSubTab = 'overview' | 'auth' | 'permissions' | 'ui-access' | 'engine' | 'links' | 'availability' | 'orphans' | 'my-assignments-portal' | 'zapi' | 'comms-log';
 
@@ -49,12 +42,12 @@ const ADMIN_SUB_TABS: Array<{ id: AdminSubTab; label: string; eyebrow: string }>
     { id: 'orphans', label: 'Auditoria de Órfãs', eyebrow: 'Importação' },
     { id: 'my-assignments-portal', label: 'Portal Designações', eyebrow: 'Publicadores' },
     { id: 'zapi', label: 'Config. Z-API', eyebrow: 'Automação' },
-    { id: 'comms-log', label: 'Log Canônico', eyebrow: 'Comunicação' },
+    { id: 'comms-log', label: 'Log Canônico 5 W\'s', eyebrow: 'Auditoria' },
 ];
 
 export function AdminDashboard() {
     const [cacheItems, setCacheItems] = useState<CacheItem[]>([]);
-    const [systemLogs, setSystemLogs] = useState<SystemLog[]>([]);
+    const [canonicalPulse, setCanonicalPulse] = useState<{ total7d: number; alerts7d: number } | null>(null);
     const [loading, setLoading] = useState(true);
     const [activeSubTab, setActiveSubTab] = useState<AdminSubTab>('overview');
     const [stats, setStats] = useState({
@@ -103,15 +96,16 @@ export function AdminDashboard() {
                 processStats(cacheData);
             }
 
-            // Fetch System Logs
-            const { data: logData, error: logError } = await supabase
-                .from('ai_system_logs')
-                .select('*')
-                .order('created_at', { ascending: false })
-                .limit(20);
-
-            if (!logError && logData) {
-                setSystemLogs(logData);
+            // Resumo rápido 7 dias do Log Canônico 5 W's
+            try {
+                const pulse = await fetchCanonicalAdmin5WLog({ daysBack: 7, limit: 10, offset: 0 });
+                const alerts7d =
+                    (pulse.summaryBySeverity.warn || 0) +
+                    (pulse.summaryBySeverity.error || 0) +
+                    (pulse.summaryBySeverity.critical || 0);
+                setCanonicalPulse({ total7d: pulse.total, alerts7d });
+            } catch {
+                setCanonicalPulse(null);
             }
 
         } catch (err) {
@@ -152,7 +146,7 @@ export function AdminDashboard() {
     if (loading) {
         return (
             <div className="admin-dashboard-container" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <div style={{ fontSize: '1.25rem', color: '#6b7280' }}>Loading Intelligence...</div>
+                <div style={{ fontSize: '1.1rem', color: '#6b7280' }}>Carregando painel administrativo...</div>
             </div>
         );
     }
@@ -161,8 +155,8 @@ export function AdminDashboard() {
         <div className="admin-dashboard-container">
             <div className="admin-dashboard-wrapper">
                 <header className="admin-header">
-                    <h1>🧠 Antigravity Admin Core</h1>
-                    <p>Monitoramento em tempo real do ecossistema de Inteligência Artificial</p>
+                    <h1>🛡️ Painel Administrativo RVM</h1>
+                    <p>Auditoria canônica 5 W&apos;s, governança de acessos, motor determinístico e automações</p>
                 </header>
 
                 <section className="admin-subtabs-shell">
@@ -248,29 +242,34 @@ export function AdminDashboard() {
                                     </div>
 
                                     <div className="stats-grid">
+                                        <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => setActiveSubTab('comms-log')}>
+                                            <h3 className="stat-title">Log Canônico 5 W&apos;s (7d)</h3>
+                                            <div className="stat-value-container">
+                                                <p className="stat-value">{canonicalPulse ? canonicalPulse.total7d : '—'}</p>
+                                                <span className="stat-unit">eventos</span>
+                                            </div>
+                                            <p className="stat-description">
+                                                {canonicalPulse
+                                                    ? `${canonicalPulse.alerts7d} aviso(s)/erro(s) · Clique para abrir`
+                                                    : 'Clique para inspecionar o Log Canônico 5 W\'s'}
+                                            </p>
+                                        </div>
+
                                         <div className="stat-card">
-                                            <h3 className="stat-title">Total Cached Intents</h3>
+                                            <h3 className="stat-title">Intenções em Cache</h3>
                                             <div className="stat-value-container">
                                                 <p className="stat-value">{stats.total}</p>
-                                                <span className="stat-unit">intents</span>
+                                                <span className="stat-unit">registros</span>
                                             </div>
                                             <p className="stat-description">Economia direta de tokens e latência</p>
                                         </div>
 
                                         <div className="stat-card">
-                                            <h3 className="stat-title">Top Model</h3>
+                                            <h3 className="stat-title">Modelo Mais Utilizado</h3>
                                             <p className="stat-value" style={{ fontSize: '1.5rem', marginTop: '12px' }}>
                                                 {topModel}
                                             </p>
-                                            <p className="stat-description">Modelo mais utilizado pelo time</p>
-                                        </div>
-
-                                        <div className="stat-card">
-                                            <h3 className="stat-title">Most Common Level</h3>
-                                            <p className="stat-value" style={{ fontSize: '1.5rem', marginTop: '12px' }}>
-                                                {topLevel}
-                                            </p>
-                                            <p className="stat-description">Complexidade média das tarefas</p>
+                                            <p className="stat-description">Nível predominante: {topLevel}</p>
                                         </div>
                                     </div>
 
@@ -386,48 +385,6 @@ export function AdminDashboard() {
                                             </table>
                                         </div>
                                     </div>
-
-                                    {systemLogs.length > 0 && (
-                                        <div className="table-card admin-alert-card">
-                                            <div className="table-header admin-alert-header">
-                                                <h3>⚠️ Alertas de Sistema (Erros Técnicos)</h3>
-                                            </div>
-                                            <div className="table-responsive">
-                                                <table className="styled-table">
-                                                    <thead>
-                                                        <tr>
-                                                            <th style={{ color: '#ef4444' }}>Horário</th>
-                                                            <th style={{ color: '#ef4444' }}>Nível</th>
-                                                            <th style={{ color: '#ef4444' }}>Mensagem</th>
-                                                            <th style={{ color: '#ef4444' }}>Detalhes</th>
-                                                        </tr>
-                                                    </thead>
-                                                    <tbody>
-                                                        {systemLogs.map(log => (
-                                                            <tr key={log.id} style={{ backgroundColor: '#fff' }}>
-                                                                <td style={{ color: '#991b1b' }}>
-                                                                    {new Date(log.created_at).toLocaleString()}
-                                                                </td>
-                                                                <td>
-                                                                    <span className="level-badge high" style={{ backgroundColor: '#fee2e2', color: '#991b1b' }}>
-                                                                        {log.level}
-                                                                    </span>
-                                                                </td>
-                                                                <td style={{ fontWeight: 600, color: '#7f1d1d' }}>
-                                                                    {log.message}
-                                                                </td>
-                                                                <td>
-                                                                    <div className="prompt-preview" style={{ color: '#b91c1c', maxWidth: '300px' }}>
-                                                                        {JSON.stringify(log.details)}
-                                                                    </div>
-                                                                </td>
-                                                            </tr>
-                                                        ))}
-                                                    </tbody>
-                                                </table>
-                                            </div>
-                                        </div>
-                                    )}
                                 </div>
                             </section>
 
@@ -529,10 +486,10 @@ export function AdminDashboard() {
                                 </div>
                             </section>
 
-                            <section className="admin-carousel-panel" role="tabpanel" aria-label="Log Canônico">
+                            <section className="admin-carousel-panel" role="tabpanel" aria-label="Log Canônico 5 W's">
                                 <div className="table-card admin-panel-card">
                                     <div className="table-header">
-                                        <h3>📜 Log Canônico (WhatsApp & Web Push)</h3>
+                                        <h3>📜 Log Canônico 5 W&apos;s (Interações, Mensageria &amp; Ocorrências Técnicas)</h3>
                                     </div>
                                     <CommunicationLogPanel />
                                 </div>
