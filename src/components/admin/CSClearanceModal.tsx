@@ -15,6 +15,36 @@ interface CSClearanceModalProps {
 type DestinationMode = 'direct_cs' | 'group' | 'manual';
 type PublisherStatusFilter = 'all' | 'paused' | 'inactive' | 'not_qualified' | 'this_week';
 
+export interface PublisherFormTokenRow {
+  token: string;
+  publisher_id: string | null;
+  bound_email: string | null;
+  label?: string | null;
+}
+
+/**
+ * Resolve o token individual da Fase 9 para um membro específico da CS.
+ * Nunca reutiliza token vinculado a outro `publisher_id` ou `bound_email`
+ * (evita bloqueio `email_mismatch` no login Google).
+ */
+export function resolveCsClearanceTokenForMember(
+  tokens: PublisherFormTokenRow[],
+  memberId: string
+): string | null {
+  const exact = tokens.find(t => t.publisher_id !== null && String(t.publisher_id) === String(memberId));
+  return exact?.token || null;
+}
+
+/**
+ * Resolve um token coletivo (sem vínculo nominal) para envio em grupo/manual.
+ * Se todos os tokens forem nominais (Fase 9), retorna null para evitar vazamento
+ * de link individual ou erro `email_mismatch`.
+ */
+export function resolveSharedCsToken(tokens: PublisherFormTokenRow[]): string | null {
+  const shared = tokens.find(t => !t.publisher_id && !t.bound_email);
+  return shared?.token || null;
+}
+
 /** Retorna o texto formatado do status e motivo do publicador */
 export function getPublisherStatusText(p: Publisher): string {
   const parts: string[] = [];
@@ -243,36 +273,26 @@ export function CSClearanceModal({ onClose, publishers: initialPublishers, weekP
 
     setSending(true);
     try {
-      // 1. Obter Token Ativo para o link seguro
-      const { data: tokens } = await supabase
+      // 1. Carregar tokens ativos (Fase 9: cada membro da CS possui token individual vinculado ao seu Google OAuth)
+      const { data: activeTokensRaw, error: tokensErr } = await supabase
         .from('publisher_form_tokens')
-        .select('token')
+        .select('token, publisher_id, bound_email, label')
         .is('revoked_at', null)
         .or('expires_at.is.null,expires_at.gt.now()')
-        .ilike('label', '%comiss%')
-        .limit(1);
+        .order('created_at', { ascending: false });
 
-      let tokenValue = '';
-      if (tokens && tokens.length > 0) {
-        tokenValue = tokens[0].token;
-      } else {
-        const { data: anyToken } = await supabase
-          .from('publisher_form_tokens')
-          .select('token')
-          .is('revoked_at', null)
-          .or('expires_at.is.null,expires_at.gt.now()')
-          .limit(1);
+      if (tokensErr) {
+        throw new Error(`Falha ao consultar tokens da Comissão de Serviço: ${tokensErr.message}`);
+      }
 
-        if (anyToken && anyToken.length > 0) {
-          tokenValue = anyToken[0].token;
-        } else {
-          return alert('Nenhum token administrativo ativo encontrado. Gere um token no Painel Admin primeiro.');
-        }
+      const activeTokens: PublisherFormTokenRow[] = (activeTokensRaw || []) as PublisherFormTokenRow[];
+      if (activeTokens.length === 0) {
+        return alert('Nenhum token administrativo ativo encontrado. Gere os tokens individuais em Admin → Links de Form.');
       }
 
       const base = window.location.origin + window.location.pathname;
       const cleanBase = base.replace(/\/+$/, '');
-      const updateUrl = `${cleanBase}?portal=publisher-form&token=${tokenValue}`;
+      const buildFormUrl = (token: string) => `${cleanBase}?portal=publisher-form&token=${encodeURIComponent(token)}`;
 
       // 2. Saudação baseada na hora do dia e nomes da CS
       const hour = new Date().getHours();
@@ -291,13 +311,14 @@ export function CSClearanceModal({ onClose, publishers: initialPublishers, weekP
         .join('\n');
 
       const weekLabel = currentWeek ? ` da semana *${currentWeek}*` : '';
-      let message = `${greeting}\n\nEstamos preparando o planejamento da Reunião de Meio de Semana${weekLabel} e precisamos confirmar se os seguintes publicadores possuem liberação/aprovação para designações:\n\n${pubNamesStr}\n`;
-
-      if (observations.trim()) {
-        message += `\n*Observações adicionais:*\n${observations.trim()}\n`;
-      }
-
-      message += `\nPor favor, confirmem ou atualizem eventuais restrições acessando o link seguro abaixo:\n${updateUrl}\n\nAgradecemos pela colaboração! 🙏`;
+      const buildMessage = (targetUrl: string) => {
+        let msg = `${greeting}\n\nEstamos preparando o planejamento da Reunião de Meio de Semana${weekLabel} e precisamos confirmar se os seguintes publicadores possuem liberação/aprovação para designações:\n\n${pubNamesStr}\n`;
+        if (observations.trim()) {
+          msg += `\n*Observações adicionais:*\n${observations.trim()}\n`;
+        }
+        msg += `\nPor favor, confirmem ou atualizem eventuais restrições acessando seu link seguro individual abaixo:\n${targetUrl}\n\nAgradecemos pela colaboração! 🙏`;
+        return msg;
+      };
 
       // 4. Executar Disparo Conforme o Modo Escolhido
       if (destMode === 'direct_cs') {
@@ -307,12 +328,17 @@ export function CSClearanceModal({ onClose, publishers: initialPublishers, weekP
         }
 
         let sentCount = 0;
-        let errors: string[] = [];
+        const sentNames: string[] = [];
+        const errors: string[] = [];
 
         for (const m of validMembers) {
-          // Link personalizado com o ID do membro da CS para auditoria e identificação de autoria
-          const personalUrl = `${updateUrl}&u=${encodeURIComponent(m.id)}`;
-          const personalMessage = message.replace(updateUrl, personalUrl);
+          const memberToken = resolveCsClearanceTokenForMember(activeTokens, m.id);
+          if (!memberToken) {
+            errors.push(`${m.name}: sem token individual ativo (gere em Admin → Links de Form)`);
+            continue;
+          }
+
+          const personalMessage = buildMessage(buildFormUrl(memberToken));
 
           let res: { success: boolean; error?: string; messageId?: string } = await zapiOrchestrator.sendTextDirect(m.phone, personalMessage);
           if (!res.success) {
@@ -324,25 +350,38 @@ export function CSClearanceModal({ onClose, publishers: initialPublishers, weekP
 
           if (res.success) {
             sentCount++;
+            sentNames.push(m.name);
           } else {
             errors.push(`${m.name}: ${res.error}`);
           }
         }
 
-        if (sentCount > 0) {
-          alert(`✅ Solicitação enviada com sucesso diretamente para ${sentCount} membro(s) da CS:\n${validMembers.map(m => `• ${m.name}`).join('\n')}`);
+        if (sentCount > 0 && errors.length === 0) {
+          alert(`✅ Solicitação enviada com links individuais (Fase 9) para ${sentCount} membro(s) da CS:\n${sentNames.map(n => `• ${n}`).join('\n')}`);
+          onClose();
+        } else if (sentCount > 0) {
+          alert(`⚠️ Enviado para ${sentCount} membro(s) (${sentNames.join(', ')}), com pendências:\n${errors.join('\n')}`);
           onClose();
         } else {
           alert(`❌ Falha ao enviar para os membros da CS:\n${errors.join('\n')}`);
         }
       } else {
+        const sharedToken = resolveSharedCsToken(activeTokens);
+        if (!sharedToken) {
+          return alert(
+            '🔒 Todos os tokens ativos são individuais (vinculados à conta Google de cada membro da CS — Fase 9).\n\n' +
+            'Para evitar erro de conta (email_mismatch), use o modo "Direto aos Membros da CS", onde cada irmão recebe seu próprio link seguro.'
+          );
+        }
+
         const effectiveTarget = destMode === 'manual' ? manualDestinationId.trim() : selectedGroupId;
-        
-        let res: { success: boolean; error?: string; messageId?: string } = await zapiOrchestrator.sendTextDirect(effectiveTarget, message);
+        const sharedMessage = buildMessage(buildFormUrl(sharedToken));
+
+        let res: { success: boolean; error?: string; messageId?: string } = await zapiOrchestrator.sendTextDirect(effectiveTarget, sharedMessage);
         if (!res.success) {
           console.warn('[CSClearanceModal] Tentando via waService direto:', res.error);
           const wa = createWhatsAppAutoServiceFromEnv();
-          const waRes = await wa.sendText(effectiveTarget, message);
+          const waRes = await wa.sendText(effectiveTarget, sharedMessage);
           res = { success: waRes.success, error: waRes.error };
         }
         await zapiOrchestrator.logDispatch(null, 'CS_CLEARANCE', effectiveTarget, res.success ? 'SUCCESS' : 'ERROR: ' + res.error, res.messageId);
@@ -355,9 +394,9 @@ export function CSClearanceModal({ onClose, publishers: initialPublishers, weekP
         }
       }
 
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error(err);
-      alert(`Erro inesperado ao disparar solicitação: ${err?.message || err}`);
+      alert(`Erro inesperado ao disparar solicitação: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setSending(false);
     }

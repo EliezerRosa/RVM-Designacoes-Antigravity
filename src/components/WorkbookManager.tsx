@@ -32,7 +32,6 @@ import { WorkbookImportModal } from './WorkbookImportModal';
 import { PartEditModal } from './PartEditModal';
 import { BulkResetModal } from './BulkResetModal';
 import { GenerationModal, type GenerationConfig, type GenerationResult } from './GenerationModal';
-import { MyAssignmentsModal } from './MyAssignmentsModal';
 import { ManualReplacementModal, type ManualReplacementConfirmOptions } from './admin/ManualReplacementModal';
 import { WeekConflictQueueBanner } from './admin/WeekConflictQueueBanner';
 import { CSClearanceModal } from './admin/CSClearanceModal';
@@ -46,9 +45,7 @@ import { generateS89PngBase64 } from '../services/s89Generator';
 import { communicationService } from '../services/communicationService';
 import { SemanticDraggableGenerator } from './ui/SemanticDraggableGenerator';
 
-import { ReportsTab } from './ReportsTab';
 import { ParticipationAnalytics } from './ParticipationAnalytics';
-import { generateSessionReport, type AnalyticsSummary } from '../services/analyticsService';
 import { isOnOrAfterToday } from '../utils/dateUtils';
 import { validatePublisherName, type InvalidNameReason } from '../utils/publisherNameValidation';
 
@@ -223,9 +220,8 @@ export function WorkbookManager({ publishers, isActive, initialPartId, focusPart
         }
     }, [filterWeek, parts, publishers]);
 
-    // Estado para Relatórios
-    const [reportData, setReportData] = useState<AnalyticsSummary | null>(null);
-    const [activeTab, setActiveTab] = useState<'planning' | 'reports' | 'analytics'>('planning');
+    // Sub-aba ativa na Apostila (Planejamento ou Análises)
+    const [activeTab, setActiveTab] = useState<'planning' | 'analytics'>('planning');
 
     // Estado do Modal de Reset em Lote
     const [isBulkResetModalOpen, setIsBulkResetModalOpen] = useState(false);
@@ -233,8 +229,6 @@ export function WorkbookManager({ publishers, isActive, initialPartId, focusPart
     // Estado do Modal de Geração
     const [isGenerationModalOpen, setIsGenerationModalOpen] = useState(false);
 
-    // Estado do Modal de Minhas Designações
-    const [isMyAssignmentsOpen, setIsMyAssignmentsOpen] = useState(false);
     const [isCSClearanceModalOpen, setIsCSClearanceModalOpen] = useState(false);
 
     // Auth & Permissões granulares (Onda E3 / P4)
@@ -934,21 +928,6 @@ export function WorkbookManager({ publishers, isActive, initialPartId, focusPart
         }
     };
 
-    const handleGenerateReport = async () => {
-        setLoading(true);
-        try {
-            const history = await loadCompletedParticipations();
-            const report = generateSessionReport(parts, publishers, history);
-            setReportData(report);
-            setActiveTab('reports');
-        } catch (error) {
-            console.error('Erro ao gerar relatório:', error);
-            alert('Erro ao gerar relatório');
-        } finally {
-            setLoading(false);
-        }
-    };
-
     return (
         <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', background: 'var(--bg-primary)', color: 'var(--text-primary)', fontFamily: 'Inter, sans-serif', minWidth: 0 }}>
 
@@ -958,9 +937,6 @@ export function WorkbookManager({ publishers, isActive, initialPartId, focusPart
                     <h2 className="hide-on-mobile-strict" style={{ margin: 0, fontSize: '1.2em', fontWeight: '600', color: '#1F2937' }}>RVM Designações</h2>
                     <div style={{ display: 'flex', gap: '8px' }}>
                         <button onClick={() => setActiveTab('planning')} style={{ padding: '8px 16px', borderRadius: '6px', border: 'none', background: activeTab === 'planning' ? '#E0E7FF' : 'transparent', color: activeTab === 'planning' ? '#4338CA' : '#6B7280', fontWeight: '600', cursor: 'pointer', transition: 'all 0.2s' }}>Planejamento</button>
-                        <button onClick={handleGenerateReport} style={{ padding: '8px 16px', borderRadius: '6px', border: 'none', background: activeTab === 'reports' ? '#E0E7FF' : 'transparent', color: activeTab === 'reports' ? '#4338CA' : '#6B7280', fontWeight: '600', cursor: 'pointer', transition: 'all 0.2s', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <span>📊</span> Relatórios
-                        </button>
                         <button onClick={() => setActiveTab('analytics')} style={{ padding: '8px 16px', borderRadius: '6px', border: 'none', background: activeTab === 'analytics' ? '#E0E7FF' : 'transparent', color: activeTab === 'analytics' ? '#4338CA' : '#6B7280', fontWeight: '600', cursor: 'pointer', transition: 'all 0.2s', display: 'flex', alignItems: 'center', gap: '6px' }}>
                             <span>📈</span> Análises
                         </button>
@@ -969,15 +945,10 @@ export function WorkbookManager({ publishers, isActive, initialPartId, focusPart
                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                     {activeTab === 'planning' && (
                         <>
-                            {/* R4 (Onda E3): Eventos, Fila NL e S-140 Pacote unificados na WorkbookToolbar sob permissões granulares */}
+                            {/* Administração funcional da área-alvo (Designações): permanece na Apostila (decisão 2026-12-11) */}
                             {isAdmin && (
                                 <button onClick={handleDispatchStatusPdf} style={{ padding: '8px 16px', background: '#DC2626', color: 'white', border: 'none', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }} title="Disparo manual e totalmente desacoplado do robô de Status PDF (Gerencial)">
                                     🚀 Disparo Status PDF
-                                </button>
-                            )}
-                            {(isAdmin || profile?.publisher_id) && (
-                                <button onClick={() => setIsMyAssignmentsOpen(true)} style={{ padding: '8px 16px', background: '#0369A1', color: 'white', border: 'none', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                    📋 Minhas Designações
                                 </button>
                             )}
                             {isAdmin && (
@@ -991,9 +962,7 @@ export function WorkbookManager({ publishers, isActive, initialPartId, focusPart
             </div>
 
             <div style={{ flex: 1, overflowY: 'auto', position: 'relative', minWidth: 0 }}>
-                {activeTab === 'reports' ? (
-                    <ReportsTab data={reportData} />
-                ) : activeTab === 'analytics' ? (
+                {activeTab === 'analytics' ? (
                     <ParticipationAnalytics />
                 ) : (
                     <div style={{ padding: '0 16px 8px', maxWidth: '1600px', width: '100%', margin: '0 auto', minHeight: '100%' }}>
@@ -1384,14 +1353,6 @@ export function WorkbookManager({ publishers, isActive, initialPartId, focusPart
                         </div>
                     )}
             </div>
-
-            <MyAssignmentsModal
-                isOpen={isMyAssignmentsOpen}
-                onClose={() => setIsMyAssignmentsOpen(false)}
-                parts={parts}
-                publishers={publishers}
-                weekOrder={uniqueWeeks.map(w => w.weekId)}
-            />
 
             {isCSClearanceModalOpen && (
                 <CSClearanceModal 
