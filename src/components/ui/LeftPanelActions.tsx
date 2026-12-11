@@ -13,8 +13,7 @@
  */
 
 import React, { useEffect, useMemo, useState } from 'react';
-import type { ChatActionChipItem } from './ChatActionChips';
-import type { PostResponseActionItem } from './PostResponseActions';
+import type { ChatActionChipItem, PostResponseActionItem } from './agentDrawerTypes';
 void React;
 
 export interface LeftPanelActionsProps {

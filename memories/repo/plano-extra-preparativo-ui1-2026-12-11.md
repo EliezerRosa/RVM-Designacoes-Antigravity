@@ -1,6 +1,6 @@
 # Plano Extra-Preparativo da UI 1 — Legado & Redundâncias, Log Canônico 5 W's (Admin) e Micro-ações × Modais × Permissões
 
-> **Status**: 📋 **PLANEJADO (Aguardando aprovação para execução por ondas E1→E4)**  
+> **Status**: 🚧 **EM EXECUÇÃO — Onda E1 ✅ CONCLUÍDA · Próxima: Onda E2 (Log Canônico 5 W's Admin)**  
 > **Data**: 2026-12-11  
 > **Checkpoint Git**: `checkpoint-pre-extra-ui1-2026-12-11` (commit `059752f`)  
 > **Pré-requisito de**: [`plano-sync-funcional-e-ux-multi-ui-2026-12-11.md`](./plano-sync-funcional-e-ux-multi-ui-2026-12-11.md) (que será revisto após a conclusão deste plano)  
@@ -53,13 +53,13 @@ Comprovadamente sem nenhum caminho alcançável em runtime a partir de `index.ht
 
 ---
 
-### 1.3 Faixa 1C — Blocos Maiores Suspeitos de Legado/Redundância (Dependem de Decisão Explícita do Eliezer)
+### 1.3 Faixa 1C — Blocos Maiores (Decisões Registradas em 2026-12-11)
 
-| # | Bloco | Pegada | Motivo da Suspeita | Pergunta de Decisão |
-| :---: | :--- | :---: | :--- | :--- |
-| **D1** | **Sub-aba Admin `Diagnóstico`** (`ActionDiagnosticPanel` + `actionDiagnosticAgent*` + `visualDiagnosticService`) | **`2.229 L`** (4 arquivos) | Travado em lista antiga de `21` ações, usa Gemini Vision em runtime para testes manuais; hoje há `333` testes determinísticos + `deterministic-gate.mjs` + Playwright. | **Remover completamente** (mantendo apenas eventual disparo de workflow E2E se usado) ou **manter**? |
-| **D2** | **Aba `📖 S-38` (`S38ProfilesTab.tsx`)** | **`286 L`** (+ `curatorKnowledgeBaseService`) | Gerencia `syntheticProfiles` / "Rascunho IA" / lista de modelos OpenRouter; hoje o S-38-T (8/26) já está 100% em código duro determinístico (§43.78). | **Aposentar a aba `S-38`** ou ainda é utilizada para curadoria? |
-| **D3** | **Gerador Semântico Arrastável (`SemanticDraggableGenerator` + `semanticAgentService` + `semanticRulesService`)** | **`1.483 L`** (3 arquivos) | Criador de regras semânticas por IA acoplado ao `WorkbookManager`/`WorkbookTable`, anterior à consolidação determinística `M-0…M-13`. | **Remover** da UI 1 ou **manter** ativo na Apostila? |
+| # | Bloco | Pegada | Decisão do Responsável Epistêmico | Status |
+| :---: | :--- | :---: | :--- | :---: |
+| **D1** | **Sub-aba Admin `Diagnóstico`** (`ActionDiagnosticPanel` + `actionDiagnosticAgent*` + `visualDiagnosticService`) | **`2.229 L`** (4 arquivos + 1 teste) | **Remover completamente (`remove_all`)**. | ✅ Removido na Onda E1 |
+| **D2** | **Aba `📖 S-38` (`S38ProfilesTab.tsx`)** | **`286 L`** (+ `curatorKnowledgeBaseService`) | **MANTER** — preserva a identificação de perfis organizacionais na S-38 para suporte futuro ao CRUD de perfis padrões + curador cruzando perfis identificados por apostila com perfis padrões associados aos publicadores. | 🛡️ Preservado |
+| **D3** | **Gerador Semântico Arrastável (`SemanticDraggableGenerator` + `semanticAgentService` + `semanticRulesService`)** | **`1.483 L`** (3 arquivos) | **MANTER** — parte do curador semântico que será evoluído em ciclo futuro. | 🛡️ Preservado |
 
 ---
 
@@ -141,7 +141,7 @@ Criar RPC `SECURITY DEFINER` **estritamente Admin** (`IF NOT public.is_admin() T
 
 | Onda | Escopo | Risco | Verificação Obrigatória |
 | :--- | :--- | :---: | :--- |
-| **E1 — Limpeza Segura (Faixa 1A + R1 + R5)** | Remover 15 arquivos 100% mortos (`~1.849 L`), extrair `agentDrawerTypes.ts`, remover `ChatAgent` FAB redundante (R1), validar e limpar `ProposalApprovalMicroUi` (R5) e executar itens aprovados da Faixa 1C (D1/D2/D3). | Baixo | `npm test` + `npm run type-check` + `npm run lint` + `npm run build` + `deterministic-gate.mjs` |
+| **E1 — Limpeza Segura (Faixa 1A + R1 + D1)** | ✅ **CONCLUÍDA (2026-12-11)**: removidos **22 arquivos** (`-4.689 L` líquidas: 15 arquivos mortos Faixa 1A + teste órfão + 5 arquivos D1 + `ChatAgent.tsx` FAB R1), extraído `src/components/ui/agentDrawerTypes.ts`, `D2`/`D3` preservados, `ProposalApprovalMicroUi` mantido condicional sob guarda. | Baixo | ✅ `329/329` testes PASS (`23` suítes, `0` FAIL) · `tsc --noEmit` Exit 0 · `vite build` Exit 0 · `deterministic-gate` `[GATE-OK]` |
 | **E2 — Log Canônico 5 W's para Admin (Pilar 2)** | Aplicar migration `admin_get_canonical_5w_log` (MCP Supabase antes do push), implementar serviço + `CanonicalAdminLogPanel.tsx` em `Admin → Log Canônico`, mover botão "Forçar Motor Z-API" para `Config. Z-API`, modernizar `Visão Geral` (R7) e aposentar aba `Comunicação` redundante (R2) preservando `PushSubscribeButton`. | Baixo–Médio | Teste unitário do parser/filtros 5 W's + smoke em banco real (RPC admin vs não-admin `42501`) + gates completos |
 | **E3 — Matriz Permissões × Modais × Micro-ações (Pilar 3)** | Implementar P1–P8: `MODAL_PERMISSION_REQUIREMENTS` (dupla barreira), sincronizar 45 `AgentActionType` + `ADMIN_ONLY_ACTIONS`, `usePermissions` em `WorkbookManager`/`WorkbookToolbar`/`ActionControlPanel`/`App.tsx` (Publicadores), consolidar CRUD + `ManualReplacement` (R3) e unificar botões duplicados da Apostila (R4) + relatórios (R6). | Médio | Testes unitários de regressão para cada guarda (`SHOW_MODAL`, `ADMIN_ONLY_ACTIONS`, `ActionControlPanel`, `WorkbookManager`) + `333+` testes + gates completos |
 | **E4 — Revisão do Plano Mestre Multi-UI** | Recalibrar linha de base e ondas de [`plano-sync-funcional-e-ux-multi-ui-2026-12-11.md`](./plano-sync-funcional-e-ux-multi-ui-2026-12-11.md) com a nova contagem de arquivos/escritas diretas da UI 1 limpa e commit/push final. | Baixo | Atualização de `_ESTADO-ATUAL.md` + revisão documental |

@@ -4,7 +4,7 @@ import React from 'react';
 import { render, fireEvent } from '@testing-library/react';
 import { installDom } from '../../test/componentTestUtils';
 import { RightPanelDetails } from './RightPanelDetails';
-import type { FloatingMicroUiItem } from './FloatingMicroUiHost';
+import type { FloatingMicroUiItem } from './agentDrawerTypes';
 void React;
 
 const items: FloatingMicroUiItem[] = [

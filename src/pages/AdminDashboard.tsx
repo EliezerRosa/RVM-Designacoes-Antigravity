@@ -15,7 +15,6 @@ interface CacheItem {
 
 import { ELIGIBILITY_RULES_VERSION } from '../services/eligibilityService';
 import { RULES_TEXT_VERSION } from '../services/contextBuilder.ts';
-import { ActionDiagnosticPanel } from '../components/admin/ActionDiagnosticPanel';
 import { AuthLogsPanel } from '../components/admin/AuthLogsPanel';
 import { AuthSystemConfigPanel } from '../components/admin/AuthSystemConfigPanel';
 import { PermissionManager } from '../components/admin/PermissionManager';
@@ -37,11 +36,10 @@ interface SystemLog {
     created_at: string;
 }
 
-type AdminSubTab = 'overview' | 'diagnostics' | 'auth' | 'permissions' | 'ui-access' | 'engine' | 'links' | 'availability' | 'orphans' | 'my-assignments-portal' | 'zapi' | 'comms-log';
+type AdminSubTab = 'overview' | 'auth' | 'permissions' | 'ui-access' | 'engine' | 'links' | 'availability' | 'orphans' | 'my-assignments-portal' | 'zapi' | 'comms-log';
 
 const ADMIN_SUB_TABS: Array<{ id: AdminSubTab; label: string; eyebrow: string }> = [
     { id: 'overview', label: 'Visão Geral', eyebrow: 'Core' },
-    { id: 'diagnostics', label: 'Diagnóstico', eyebrow: 'IA' },
     { id: 'auth', label: 'Autenticação', eyebrow: 'Segurança' },
     { id: 'permissions', label: 'Permissões', eyebrow: 'Controle' },
     { id: 'ui-access', label: 'Acesso 4 UIs', eyebrow: 'V-7' },
@@ -430,17 +428,6 @@ export function AdminDashboard() {
                                             </div>
                                         </div>
                                     )}
-                                </div>
-                            </section>
-
-                            <section className="admin-carousel-panel" role="tabpanel" aria-label="Diagnóstico">
-                                <div className="table-card admin-panel-card">
-                                    <div className="table-header">
-                                        <h3>🔬 Diagnóstico de Ações do Chat-IA</h3>
-                                    </div>
-                                    <div style={{ padding: '16px' }}>
-                                        <ActionDiagnosticPanel />
-                                    </div>
                                 </div>
                             </section>
 

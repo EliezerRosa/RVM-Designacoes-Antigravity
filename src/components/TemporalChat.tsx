@@ -1,16 +1,11 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { ChatMessageBubble } from './ui/ChatMessageBubble';
-// IDD: ChatActionChips inline removidos da Coluna 2 — chips agora ficam no drawer ESQ (LeftPanelActions).
-// Mantemos o import-only do tipo via `import('./ui/ChatActionChips').ChatActionChipItem` na prop onSemanticControlsChange.
+import type { ChatActionChipItem, PostResponseActionItem, FloatingMicroUiItem } from './ui/agentDrawerTypes';
 import { IntentContextBar } from './ui/IntentContextBar';
 import { SlashCommandMenu } from './ui/SlashCommandMenu';
 import { ProposalApprovalMicroUi } from './ui/ProposalApprovalMicroUi';
 import { AvailabilityUpdateMicroUi } from './ui/AvailabilityUpdateMicroUi';
 import { PublisherQuickEditMicroUi } from './ui/PublisherQuickEditMicroUi';
-// IDD: FloatingMicroUiHost removido do render — micro-UIs agora vivem no
-// drawer DIR (RightPanelDetails) via onActiveMicroUiChange. Importamos só o
-// type FloatingMicroUiItem inline na prop. O componente segue existindo como
-// fallback histórico para mobile/snap-scroll (a ser revisitado em PR posterior).
 import { FloatingPanelShell } from './ui/FloatingPanelShell';
 import { chatHistoryService } from '../services/chatHistoryService';
 import { askAgent, isAgentConfigured, getSuggestedQuestions } from '../services/agentService';
@@ -59,8 +54,8 @@ interface TemporalChatProps {
      * `LeftPanelActions` no drawer ESQ sem duplicar o hook semântico aqui.
      */
     onSemanticControlsChange?: (controls: {
-        chips: import('./ui/ChatActionChips').ChatActionChipItem[];
-        suggestedActions: import('./ui/PostResponseActions').PostResponseActionItem[];
+        chips: ChatActionChipItem[];
+        suggestedActions: PostResponseActionItem[];
     }) => void;
     /**
      * Emitido sempre que o conjunto de micro-UIs ativas (aprovação,
@@ -70,7 +65,7 @@ interface TemporalChatProps {
      * painel quando uma nova chega.
      */
     onActiveMicroUiChange?: (
-        items: import('./ui/FloatingMicroUiHost').FloatingMicroUiItem[],
+        items: FloatingMicroUiItem[],
         request: { id: string; nonce: number } | null
     ) => void;
 }

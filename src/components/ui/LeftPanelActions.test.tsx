@@ -4,8 +4,7 @@ import React from 'react';
 import { render, fireEvent } from '@testing-library/react';
 import { installDom } from '../../test/componentTestUtils';
 import { LeftPanelActions } from './LeftPanelActions';
-import type { ChatActionChipItem } from './ChatActionChips';
-import type { PostResponseActionItem } from './PostResponseActions';
+import type { ChatActionChipItem, PostResponseActionItem } from './agentDrawerTypes';
 void React;
 
 const chips: ChatActionChipItem[] = [

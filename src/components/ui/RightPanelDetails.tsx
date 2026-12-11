@@ -12,7 +12,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import type { FloatingMicroUiItem } from './FloatingMicroUiHost';
+import type { FloatingMicroUiItem } from './agentDrawerTypes';
 void React;
 
 interface RightPanelDetailsProps {

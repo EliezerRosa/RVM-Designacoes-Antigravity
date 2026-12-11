@@ -10,7 +10,6 @@ import { AvailabilityChangesBanner } from './components/admin/AvailabilityChange
 import { ConfirmationRefusalsBanner } from './components/admin/ConfirmationRefusalsBanner'
 import { PublisherProfileChangesBanner } from './components/admin/PublisherProfileChangesBanner'
 import PublisherDuplicateChecker from './components/PublisherDuplicateChecker'
-import { ChatAgent } from './components/ChatAgent'
 import { DesignationConfirmationPortal } from './components/DesignationConfirmationPortal'
 import { MyAssignmentsPortal } from './components/MyAssignmentsPortal'
 import { InvitePortal } from './components/InvitePortal'
@@ -285,7 +284,6 @@ function AuthenticatedApp({ onSignOut, userEmail, isFocusMode, focusPartId }: { 
 
   const [isSaving, setIsSaving] = useState(false)
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
-  const [isChatAgentOpen, setIsChatAgentOpen] = useState(false)
 
   const handleInitialTabResolved = useCallback((savedTab: AppActiveTab) => {
     // Evita sobrescrever se uma ação de URL já definiu uma aba específica
@@ -345,14 +343,11 @@ function AuthenticatedApp({ onSignOut, userEmail, isFocusMode, focusPartId }: { 
   // Monitorar necessidade de WorkbookParts (S-140 / Agente)
   // Carrega apenas quando necessário para economizar recursos iniciais
   useEffect(() => {
-    const needsParts = isChatAgentOpen || activeTab === 'agent' || activeTab === 'workbook';
+    const needsParts = activeTab === 'agent' || activeTab === 'workbook';
     if (needsParts && workbookParts.length === 0 && !isWorkbookLoading) {
       refreshWorkbookParts();
     }
-  }, [isChatAgentOpen, activeTab, workbookParts.length, isWorkbookLoading]);
-
-  // Load workbook parts when ChatAgent opens OR Agent tab is active
-  // (handled by the needsParts useEffect above — only when parts are empty)
+  }, [activeTab, workbookParts.length, isWorkbookLoading]);
 
   const savePublisher = async (publisher: Publisher) => {
     setIsSaving(true)
@@ -807,55 +802,7 @@ function AuthenticatedApp({ onSignOut, userEmail, isFocusMode, focusPartId }: { 
         />
       )}
 
-      {/* Chat Agent Modal */}
-      <ChatAgent
-        isOpen={isChatAgentOpen}
-        onClose={() => setIsChatAgentOpen(false)}
-        publishers={publishers}
-        parts={workbookParts}
-        history={historyRecords} // Passando histórico completo
-        initialCommand={initialAgentCommand}
-        initialWeekId={initialAgentWeekId}
-      />
-
       <ForceBiometricModal />
-
-      {/* Floating Chat Button (Hidden in Agent Tab) */}
-      {activeTab !== 'agent' && (
-        <button
-          onClick={() => setIsChatAgentOpen(true)}
-          style={{
-            position: 'fixed',
-            bottom: '24px',
-            right: '24px',
-            width: '60px',
-            height: '60px',
-            borderRadius: '50%',
-            background: 'linear-gradient(135deg, #8B5CF6 0%, #6366F1 100%)',
-            color: 'white',
-            border: 'none',
-            boxShadow: '0 8px 24px rgba(139, 92, 246, 0.4)',
-            cursor: 'pointer',
-            fontSize: '28px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            transition: 'transform 0.2s, box-shadow 0.2s',
-            zIndex: 9000,
-          }}
-          onMouseOver={e => {
-            e.currentTarget.style.transform = 'scale(1.1)';
-            e.currentTarget.style.boxShadow = '0 12px 32px rgba(139, 92, 246, 0.5)';
-          }}
-          onMouseOut={e => {
-            e.currentTarget.style.transform = 'scale(1)';
-            e.currentTarget.style.boxShadow = '0 8px 24px rgba(139, 92, 246, 0.4)';
-          }}
-          title="Assistente RVM"
-        >
-          🤖
-        </button>
-      )}
     </div>
   )
 }

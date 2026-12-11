@@ -27,9 +27,7 @@ import { ChatDrawerShell } from './ui/ChatDrawerShell';
 import './ui/ChatDrawerShell.css';
 import { LeftPanelActions } from './ui/LeftPanelActions';
 import { RightPanelDetails } from './ui/RightPanelDetails';
-import type { ChatActionChipItem } from './ui/ChatActionChips';
-import type { PostResponseActionItem } from './ui/PostResponseActions';
-import type { FloatingMicroUiItem } from './ui/FloatingMicroUiHost';
+import type { ChatActionChipItem, PostResponseActionItem, FloatingMicroUiItem } from './ui/agentDrawerTypes';
 import { getTodayWeekIdLocal } from '../utils/dateUtils';
 import { resolveInitialAgentWeekId } from '../utils/agentFocus';
 
