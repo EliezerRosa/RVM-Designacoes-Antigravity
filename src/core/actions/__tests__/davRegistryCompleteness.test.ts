@@ -82,8 +82,8 @@ test('runAdminCanonical5WLog bloqueia não-admin (fail-closed) e executa para Ad
 
 test('runDirectoryQueryPublisherProfile encontra perfil por publisherId ou nome', async () => {
   const sample = [
-    { publisherId: 'pub-1', name: 'Carlos Alberto' },
-    { publisherId: 'pub-2', name: 'Maria Helena' },
+    { id: 'pub-1', name: 'Carlos Alberto' },
+    { id: 'pub-2', name: 'Maria Helena' },
   ] as unknown as UnifiedPublisherRecord[];
   const fakeDir = {
     async listUnifiedPublishers() {
@@ -97,7 +97,7 @@ test('runDirectoryQueryPublisherProfile encontra perfil por publisherId ou nome'
 
   const byName = await runDirectoryQueryPublisherProfile({ name: 'carlos alberto' }, ADMIN_ACTOR, {}, fakeDir);
   assert.equal(byName.ok, true);
-  assert.equal(byName.data?.publisherId, 'pub-1');
+  assert.equal(byName.data?.id, 'pub-1');
 });
 
 test('runSelfQueryMyAssignments e runSelfConfirmOrRefuseAssignment enforçam escopo self_only', async () => {
@@ -109,8 +109,8 @@ test('runSelfQueryMyAssignments e runSelfConfirmOrRefuseAssignment enforçam esc
         total: 2,
         counts: {},
         rows: [
-          { partId: 'p1', publisherId: 'pub-1', weekId: '2026-12-14' },
-          { partId: 'p2', publisherId: 'pub-2', weekId: '2026-12-14' },
+          { id: 'p1', publisher_id: 'pub-1', week_id: '2026-12-14' },
+          { id: 'p2', publisher_id: 'pub-2', week_id: '2026-12-14' },
         ],
       };
     },
@@ -119,7 +119,7 @@ test('runSelfQueryMyAssignments e runSelfConfirmOrRefuseAssignment enforçam esc
   const own = await runSelfQueryMyAssignments({}, PUBLISHER_ACTOR, {}, fakeLifecycle);
   assert.equal(own.ok, true);
   assert.equal(own.data?.length, 1);
-  assert.equal(own.data?.[0].publisherId, 'pub-1');
+  assert.equal(own.data?.[0].publisher_id, 'pub-1');
 
   const cross = await runSelfQueryMyAssignments({ publisherId: 'pub-2' }, PUBLISHER_ACTOR, {}, fakeLifecycle);
   assert.equal(cross.ok, false);

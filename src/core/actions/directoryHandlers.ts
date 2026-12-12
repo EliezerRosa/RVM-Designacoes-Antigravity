@@ -346,7 +346,7 @@ export async function runDirectoryQueryPublisherProfile(
             const targetId = payload.publisherId?.trim();
             const targetName = payload.name?.trim().toLowerCase();
             const found = list.find(pub => {
-                if (targetId && String(pub.publisherId) === targetId) return true;
+                if (targetId && String(pub.id) === targetId) return true;
                 if (targetName && pub.name.trim().toLowerCase() === targetName) return true;
                 return false;
             }) ?? null;

@@ -423,7 +423,7 @@ export async function runSelfQueryMyAssignments(
       );
       const rows = Array.isArray(board?.rows) ? board.rows : [];
       const filtered = targetPublisherId
-        ? rows.filter(item => String(item.publisherId ?? '') === String(targetPublisherId))
+        ? rows.filter(item => String(item.publisher_id ?? '') === String(targetPublisherId))
         : [];
       return { ok: true, data: filtered };
     },
