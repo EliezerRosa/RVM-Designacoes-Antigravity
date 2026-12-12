@@ -532,3 +532,153 @@ export async function runAdminCanonical5WLog(
     options
   );
 }
+
+// ============================================================================
+// ONDA F4 — PONTE GRADUAL UI 1 (AÇÕES EXCLUSIVAS DA APOSTILA NO DAV)
+// ============================================================================
+
+export interface EnqueueLocalNeedsInput {
+  readonly theme: string;
+  readonly assigneeName: string;
+  readonly targetWeek?: string | null;
+}
+
+export interface EnqueueLocalNeedsResult {
+  readonly id: string;
+  readonly theme: string;
+  readonly assigneeName: string;
+  readonly orderPosition: number;
+  readonly targetWeek: string | null;
+  readonly createdAt: string;
+}
+
+export interface MidweekOperationsDataSource {
+  enqueueLocalNeeds(input: EnqueueLocalNeedsInput): Promise<EnqueueLocalNeedsResult>;
+  dispatchStatusPdf(): Promise<{ triggered: boolean; workflowId: string }>;
+  generateWeek?(input: { weekIds: string[]; dryRun?: boolean }): Promise<Record<string, unknown>>;
+  publishS89?(input: { weekId: string }): Promise<Record<string, unknown>>;
+  requestCsClearance?(input: { publisherIds: string[]; weekId?: string | null }): Promise<Record<string, unknown>>;
+}
+
+export const supabaseMidweekOperationsDataSource: MidweekOperationsDataSource = {
+  async enqueueLocalNeeds(input) {
+    const { data, error } = await supabase.rpc('midweek_enqueue_local_needs', {
+      p_theme: input.theme.trim(),
+      p_assignee_name: input.assigneeName.trim(),
+      p_target_week: input.targetWeek || null,
+    });
+    if (error) throw new Error(error.message);
+    const rec = (data ?? {}) as Record<string, unknown>;
+    return {
+      id: String(rec.id ?? ''),
+      theme: String(rec.theme ?? input.theme),
+      assigneeName: String(rec.assigneeName ?? input.assigneeName),
+      orderPosition: Number(rec.orderPosition ?? 0),
+      targetWeek: rec.targetWeek ? String(rec.targetWeek) : null,
+      createdAt: String(rec.createdAt ?? ''),
+    };
+  },
+
+  async dispatchStatusPdf() {
+    const { error } = await supabase.functions.invoke('trigger-github-workflow', {
+      body: { action: 'trigger', workflow_id: 'status-pdf-bot.yml' },
+    });
+    if (error) throw new Error(error.message);
+    return { triggered: true, workflowId: 'status-pdf-bot.yml' };
+  },
+};
+
+export async function runMidweekEnqueueLocalNeeds(
+  input: EnqueueLocalNeedsInput,
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: MidweekOperationsDataSource = supabaseMidweekOperationsDataSource
+) {
+  return executeAtomicAction(
+    'midweek.enqueueLocalNeeds',
+    input,
+    actor,
+    async (payload) => {
+      if (!payload.theme.trim() || !payload.assigneeName.trim()) {
+        return { ok: false, error: 'Tema e designado são obrigatórios para a fila de Necessidades Locais.' };
+      }
+      return { ok: true, data: await deps.enqueueLocalNeeds(payload) };
+    },
+    options
+  );
+}
+
+export async function runMidweekDispatchStatusPdf(
+  params: Record<string, never> = {},
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: MidweekOperationsDataSource = supabaseMidweekOperationsDataSource
+) {
+  return executeAtomicAction(
+    'midweek.dispatchStatusPdf',
+    params,
+    actor,
+    async () => ({ ok: true, data: await deps.dispatchStatusPdf() }),
+    options
+  );
+}
+
+export async function runMidweekGenerateWeek(
+  input: { weekIds: string[]; dryRun?: boolean },
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: MidweekOperationsDataSource = supabaseMidweekOperationsDataSource
+) {
+  return executeAtomicAction(
+    'midweek.generateWeek',
+    input,
+    actor,
+    async (payload) => {
+      if (!deps.generateWeek) {
+        return { ok: false, error: 'Executor de geração determinística (M-0…M-13) deve ser injetado pela UI 1.' };
+      }
+      return { ok: true, data: await deps.generateWeek(payload) };
+    },
+    options
+  );
+}
+
+export async function runMidweekPublishS89(
+  input: { weekId: string },
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: MidweekOperationsDataSource = supabaseMidweekOperationsDataSource
+) {
+  return executeAtomicAction(
+    'midweek.publishS89',
+    input,
+    actor,
+    async (payload) => {
+      if (!deps.publishS89) {
+        return { ok: false, error: 'Executor de publicação S-89/Z-API deve ser injetado pela UI 1.' };
+      }
+      return { ok: true, data: await deps.publishS89(payload) };
+    },
+    options
+  );
+}
+
+export async function runMidweekRequestCsClearance(
+  input: { publisherIds: string[]; weekId?: string | null },
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: MidweekOperationsDataSource = supabaseMidweekOperationsDataSource
+) {
+  return executeAtomicAction(
+    'midweek.requestCsClearance',
+    input,
+    actor,
+    async (payload) => {
+      if (!deps.requestCsClearance) {
+        return { ok: false, error: 'Executor de solicitação de liberação à CS (Fase 9) deve ser injetado pela UI 1.' };
+      }
+      return { ok: true, data: await deps.requestCsClearance(payload) };
+    },
+    options
+  );
+}

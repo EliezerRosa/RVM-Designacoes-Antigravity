@@ -17,6 +17,7 @@ const corsHeaders = {
 const REPO_OWNER = Deno.env.get('GITHUB_REPO_OWNER') ?? 'EliezerRosa';
 const REPO_NAME = Deno.env.get('GITHUB_REPO_NAME') ?? 'RVM-Designacoes-Antigravity';
 const DEFAULT_WORKFLOW_ID = 'playwright.yml';
+const ALLOWED_WORKFLOWS = new Set(['playwright.yml', 'status-pdf-bot.yml']);
 
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
@@ -35,9 +36,24 @@ serve(async (req) => {
       return new Response(JSON.stringify({ error: 'Unauthorized' }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 401 });
     }
 
+    // Hardening Onda F4: somente Administrador Técnico (`is_admin()`) pode acionar workflows GitHub
+    const { data: isAdmin, error: adminErr } = await supabase.rpc('is_admin');
+    if (adminErr || isAdmin !== true) {
+      return new Response(
+        JSON.stringify({ error: 'Forbidden: apenas o Administrador Técnico pode acionar workflows.' }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 403 }
+      );
+    }
+
     const bodyJson = await req.json();
     const { action, workflow_id, inputs } = bodyJson;
     const targetWorkflow = workflow_id || DEFAULT_WORKFLOW_ID;
+    if (!ALLOWED_WORKFLOWS.has(targetWorkflow)) {
+      return new Response(
+        JSON.stringify({ error: `Workflow não permitido: ${targetWorkflow}` }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 400 }
+      );
+    }
     const GITHUB_PAT = Deno.env.get('GITHUB_PAT');
 
     if (!GITHUB_PAT) {

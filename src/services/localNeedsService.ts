@@ -87,34 +87,29 @@ export const localNeedsService = {
     },
 
     /**
-     * Adiciona nova pré-designação à fila
+     * Adiciona nova pré-designação à fila via RPC soberana DAV (`midweek_enqueue_local_needs`)
      * @param targetWeek - WeekId específico (opcional). Se null, usa ordem da fila.
      */
     async addToQueue(theme: string, assigneeName: string, targetWeek?: string | null): Promise<LocalNeedsPreassignment> {
-        // Buscar próxima posição
-        const { data: lastItem } = await supabase
-            .from('local_needs_preassignments')
-            .select('order_position')
-            .is('assigned_to_part_id', null)
-            .order('order_position', { ascending: false })
-            .limit(1)
-            .maybeSingle();
-
-        const nextPosition = (lastItem?.order_position || 0) + 1;
-
-        const { data, error } = await supabase
-            .from('local_needs_preassignments')
-            .insert({
-                theme,
-                assignee_name: assigneeName,
-                order_position: nextPosition,
-                target_week: targetWeek || null,
-            })
-            .select()
-            .single();
+        const { data, error } = await supabase.rpc('midweek_enqueue_local_needs', {
+            p_theme: theme.trim(),
+            p_assignee_name: assigneeName.trim(),
+            p_target_week: targetWeek || null,
+        });
 
         if (error) throw new Error(`Erro ao adicionar à fila: ${error.message}`);
-        return mapDbToPreassignment(data);
+        const rec = (data ?? {}) as Record<string, unknown>;
+        return {
+            id: String(rec.id ?? ''),
+            theme: String(rec.theme ?? theme.trim()),
+            assigneeName: String(rec.assigneeName ?? assigneeName.trim()),
+            orderPosition: Number(rec.orderPosition ?? 0),
+            targetWeek: rec.targetWeek ? String(rec.targetWeek) : null,
+            assignedToPartId: rec.assignedToPartId ? String(rec.assignedToPartId) : null,
+            assignedAt: rec.assignedAt ? String(rec.assignedAt) : null,
+            createdAt: String(rec.createdAt ?? new Date().toISOString()),
+            updatedAt: String(rec.updatedAt ?? new Date().toISOString()),
+        };
     },
 
     /**

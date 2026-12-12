@@ -580,13 +580,20 @@ export function WorkbookManager({ publishers, isActive, initialPartId, focusPart
         
         try {
             setLoading(true);
-            const { error } = await supabase.functions.invoke('trigger-github-workflow', { 
-                body: { action: 'trigger', workflow_id: 'status-pdf-bot.yml' } 
-            });
-            if (error) throw error;
-            setSuccessMessage('Ação disparada! O robô do Status PDF começará a rodar em alguns instantes no servidor (via GitHub Actions).');
-        } catch (err: any) {
-            setError('Erro ao acionar Status PDF: ' + err.message);
+            const { runMidweekDispatchStatusPdf } = await import('../core/actions');
+            const res = await runMidweekDispatchStatusPdf(
+                {},
+                {
+                    isAdmin,
+                    actorPublisherId: profile?.publisher_id ?? null,
+                    capabilities: new Set(permissions.getCapabilities()),
+                },
+                { shell: 'classic_rvm', confirmed: true }
+            );
+            if (!res.ok) throw new Error(res.error || 'Falha ao disparar Status PDF.');
+            setSuccessMessage('Ação disparada via DAV! O robô do Status PDF começará a rodar em alguns instantes no servidor (via GitHub Actions).');
+        } catch (err: unknown) {
+            setError('Erro ao acionar Status PDF: ' + (err instanceof Error ? err.message : String(err)));
         } finally {
             setLoading(false);
         }

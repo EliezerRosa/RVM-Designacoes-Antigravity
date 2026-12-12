@@ -58,8 +58,8 @@ describe('Onda 4 — Integração UI 2 (Conversa RVM) & Portão DAV M3/M5', () =
     assert.equal(r3.intentId, 'ai-finops-summary');
   });
 
-  it('catálogo DAV alcança 110 ações e aplica trava V-6 (technical_admin) em ai.getFinOpsSummary, ai.setBudgetPolicy, governance.*SyncConfig e audit.getCanonical5WLog', async () => {
-    assert.equal(ATOMIC_ACTIONS.length, 110);
+  it('catálogo DAV alcança 115 ações e aplica trava V-6 (technical_admin) em ai.getFinOpsSummary, ai.setBudgetPolicy, governance.*SyncConfig, audit.getCanonical5WLog e midweek.dispatchStatusPdf', async () => {
+    assert.equal(ATOMIC_ACTIONS.length, 115);
 
     const nonTechOverseer = makeActor([
       'governance.ui.conversa',
@@ -89,6 +89,10 @@ describe('Onda 4 — Integração UI 2 (Conversa RVM) & Portão DAV M3/M5', () =
     );
     assert.equal(
       evaluateActionAccess('audit.getCanonical5WLog', nonTechOverseer, { shell: 'classic_rvm' }).allowed,
+      false
+    );
+    assert.equal(
+      evaluateActionAccess('midweek.dispatchStatusPdf', nonTechOverseer, { shell: 'classic_rvm' }).allowed,
       false
     );
 

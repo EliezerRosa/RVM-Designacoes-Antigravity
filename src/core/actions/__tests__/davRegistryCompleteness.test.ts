@@ -6,6 +6,8 @@ import {
   ATOMIC_ACTIONS,
   runAdminCanonical5WLog,
   runDirectoryQueryPublisherProfile,
+  runMidweekDispatchStatusPdf,
+  runMidweekEnqueueLocalNeeds,
   runSelfConfirmOrRefuseAssignment,
   runSelfQueryMyAssignments,
   type ActionActorContext,
@@ -137,4 +139,41 @@ test('runSelfQueryMyAssignments e runSelfConfirmOrRefuseAssignment enforçam esc
   );
   assert.equal(confirm.ok, true);
   assert.equal(confirm.data?.accepted, true);
+});
+
+test('Onda F4: runMidweekDispatchStatusPdf exige technical_admin + confirmação e runMidweekEnqueueLocalNeeds valida campos', async () => {
+  let triggered = false;
+  const fakeOps = {
+    async enqueueLocalNeeds(input: { theme: string; assigneeName: string; targetWeek?: string | null }) {
+      return {
+        id: 'nl-1',
+        theme: input.theme,
+        assigneeName: input.assigneeName,
+        orderPosition: 1,
+        targetWeek: input.targetWeek ?? null,
+        createdAt: '2026-12-12T10:00:00Z',
+      };
+    },
+    async dispatchStatusPdf() {
+      triggered = true;
+      return { triggered: true, workflowId: 'status-pdf-bot.yml' };
+    },
+  };
+
+  const deniedPdf = await runMidweekDispatchStatusPdf({}, PUBLISHER_ACTOR, { confirmed: true }, fakeOps);
+  assert.equal(deniedPdf.ok, false);
+  assert.equal(triggered, false);
+
+  const allowedPdf = await runMidweekDispatchStatusPdf({}, ADMIN_ACTOR, { confirmed: true }, fakeOps);
+  assert.equal(allowedPdf.ok, true);
+  assert.equal(triggered, true);
+
+  const nlOk = await runMidweekEnqueueLocalNeeds(
+    { theme: 'Cuidado com a família', assigneeName: 'Ancião Exemplo', targetWeek: '2026-12-21' },
+    ADMIN_ACTOR,
+    { confirmed: true },
+    fakeOps
+  );
+  assert.equal(nlOk.ok, true);
+  assert.equal(nlOk.data?.orderPosition, 1);
 });

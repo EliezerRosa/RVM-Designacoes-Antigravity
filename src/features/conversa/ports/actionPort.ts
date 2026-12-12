@@ -541,26 +541,29 @@ export const actionPort = {
     }
 
     try {
-      const nowIso = new Date().toISOString();
-      const { data, error } = await supabase
+      const { data: proposalRows, error: fetchErr } = await supabase
         .from('workbook_parts')
-        .update({
-          status: WorkbookStatus.DESIGNADA,
-          approved_by_id: approvedById || 'conversa-ia',
-          approved_at: nowIso,
-          status_changed_at: nowIso,
-          updated_at: nowIso,
-          needs_reassignment: false,
-        })
+        .select('id')
         .eq('week_id', weekId)
-        .eq('status', WorkbookStatus.PROPOSTA)
-        .select('id');
+        .eq('status', WorkbookStatus.PROPOSTA);
 
-      if (error) {
-        return { success: false, message: `Erro ao aprovar semana: ${error.message}`, actionType };
+      if (fetchErr) {
+        return { success: false, message: `Erro ao consultar propostas da semana: ${fetchErr.message}`, actionType };
       }
 
-      const count = Array.isArray(data) ? data.length : 0;
+      const ids = (Array.isArray(proposalRows) ? proposalRows : []).map((r) => String((r as { id: string }).id));
+      for (const id of ids) {
+        const { error: rpcErr } = await supabase.rpc('midweek_update_part_assignment', {
+          p_part_id: id,
+          p_status: WorkbookStatus.DESIGNADA,
+          p_clear_reassignment: true,
+        });
+        if (rpcErr) {
+          return { success: false, message: `Erro ao aprovar semana: ${rpcErr.message}`, actionType };
+        }
+      }
+
+      const count = ids.length;
       const weekBr = formatDateBr(weekId);
       return {
         success: true,
@@ -569,7 +572,7 @@ export const actionPort = {
             ? `Semana de ${weekBr} aprovada! ${count} parte(s) confirmadas para designação.`
             : `Nenhuma parte estava com status PROPOSTA na semana de ${weekBr}.`,
         actionType,
-        details: { weekId, approvedCount: count },
+        details: { weekId, approvedCount: count, approvedById: approvedById || 'conversa-ia' },
       };
     } catch (e: unknown) {
       return { success: false, message: `Falha na aprovação: ${getErrorMessage(e)}`, actionType };
@@ -654,24 +657,17 @@ export const actionPort = {
       });
 
       const previousName = targetPart.resolvedPublisherName || targetPart.rawPublisherName || null;
-      const nowIso = new Date().toISOString();
-      const { error: updError } = await supabase
-        .from('workbook_parts')
-        .update({
-          resolved_publisher_id: newPublisher.id,
-          resolved_publisher_name: newPublisher.name,
-          raw_publisher_name: newPublisher.name,
-          status: WorkbookStatus.DESIGNADA,
-          is_manual_override: true,
-          ...(isSubstitution && previousName
-            ? { is_substitution: true, substituted_publisher_name: previousName }
-            : {}),
-          status_changed_at: nowIso,
-          updated_at: nowIso,
-          needs_reassignment: false,
-          ...(targetPart.needsReassignment ? { reassignment_resolution: 'replaced' } : {}),
-        })
-        .eq('id', targetPart.id);
+      const { error: updError } = await supabase.rpc('midweek_update_part_assignment', {
+        p_part_id: targetPart.id,
+        p_publisher_id: newPublisher.id,
+        p_publisher_name: newPublisher.name,
+        p_status: WorkbookStatus.DESIGNADA,
+        p_is_manual_override: true,
+        p_is_substitution: Boolean(isSubstitution && previousName),
+        p_substituted_publisher_name: isSubstitution && previousName ? previousName : null,
+        p_clear_reassignment: true,
+        p_reassignment_resolution: targetPart.needsReassignment ? 'replaced' : null,
+      });
 
       if (updError) {
         return { success: false, message: `Erro ao atualizar designação: ${updError.message}`, actionType };
@@ -741,19 +737,12 @@ export const actionPort = {
         rows: captureUndoRows([rawRows[targetIndex]]),
       });
 
-      const nowIso = new Date().toISOString();
-      const { error: updError } = await supabase
-        .from('workbook_parts')
-        .update({
-          status: WorkbookStatus.PENDENTE,
-          resolved_publisher_id: null,
-          resolved_publisher_name: null,
-          raw_publisher_name: '',
-          rejected_reason: reason || 'Rejeitado via Conversa RVM',
-          status_changed_at: nowIso,
-          updated_at: nowIso,
-        })
-        .eq('id', targetPart.id);
+      const { error: updError } = await supabase.rpc('midweek_update_part_assignment', {
+        p_part_id: targetPart.id,
+        p_status: WorkbookStatus.PENDENTE,
+        p_rejected_reason: reason || 'Rejeitado via Conversa RVM',
+        p_clear_publisher: true,
+      });
 
       if (updError) {
         return { success: false, message: `Erro ao rejeitar proposta: ${updError.message}`, actionType };
@@ -875,23 +864,21 @@ export const actionPort = {
         });
       }
 
-      const nowIso = new Date().toISOString();
-      await Promise.all(
+      const results = await Promise.all(
         updates.map(({ id, pub }) =>
-          supabase
-            .from('workbook_parts')
-            .update({
-              resolved_publisher_id: pub.id,
-              resolved_publisher_name: pub.name,
-              raw_publisher_name: pub.name,
-              status: WorkbookStatus.PROPOSTA,
-              status_changed_at: nowIso,
-              updated_at: nowIso,
-              needs_reassignment: false,
-            })
-            .eq('id', id)
+          supabase.rpc('midweek_update_part_assignment', {
+            p_part_id: id,
+            p_publisher_id: pub.id,
+            p_publisher_name: pub.name,
+            p_status: WorkbookStatus.PROPOSTA,
+            p_clear_reassignment: true,
+          })
         )
       );
+      const firstErr = results.find((r) => r.error)?.error;
+      if (firstErr) {
+        return { success: false, message: `Erro ao gravar propostas da semana: ${firstErr.message}`, actionType };
+      }
 
       return {
         success: true,
@@ -940,24 +927,17 @@ export const actionPort = {
         rows: captureUndoRows(assigned),
       });
 
-      const nowIso = new Date().toISOString();
-      const { error: updError } = await supabase
-        .from('workbook_parts')
-        .update({
-          resolved_publisher_id: null,
-          resolved_publisher_name: null,
-          raw_publisher_name: '',
-          status: WorkbookStatus.PENDENTE,
-          approved_by_id: null,
-          approved_at: null,
-          is_manual_override: false,
-          status_changed_at: nowIso,
-          updated_at: nowIso,
-        })
-        .in(
-          'id',
-          assigned.map((r) => String(r.id))
-        );
+      const clearResults = await Promise.all(
+        assigned.map((r) =>
+          supabase.rpc('midweek_update_part_assignment', {
+            p_part_id: String(r.id),
+            p_status: WorkbookStatus.PENDENTE,
+            p_is_manual_override: false,
+            p_clear_publisher: true,
+          })
+        )
+      );
+      const updError = clearResults.find((r) => r.error)?.error;
 
       if (updError) {
         return { success: false, message: `Erro ao limpar semana: ${updError.message}`, actionType };
@@ -1015,19 +995,15 @@ export const actionPort = {
         rows: captureUndoRows(eligible),
       });
 
-      const nowIso = new Date().toISOString();
-      const { error: updError } = await supabase
-        .from('workbook_parts')
-        .update({
-          status: WorkbookStatus.CONCLUIDA,
-          completed_at: nowIso,
-          status_changed_at: nowIso,
-          updated_at: nowIso,
-        })
-        .in(
-          'id',
-          eligible.map((r) => String(r.id))
-        );
+      const completeResults = await Promise.all(
+        eligible.map((r) =>
+          supabase.rpc('midweek_update_part_assignment', {
+            p_part_id: String(r.id),
+            p_status: WorkbookStatus.CONCLUIDA,
+          })
+        )
+      );
+      const updError = completeResults.find((r) => r.error)?.error;
 
       if (updError) {
         return { success: false, message: `Erro ao concluir partes: ${updError.message}`, actionType };
@@ -1064,28 +1040,25 @@ export const actionPort = {
     }
 
     try {
-      const nowIso = new Date().toISOString();
-      await Promise.all(
+      const undoResults = await Promise.all(
         last.rows.map((snap) =>
-          supabase
-            .from('workbook_parts')
-            .update({
-              status: snap.status,
-              resolved_publisher_id: snap.resolved_publisher_id,
-              resolved_publisher_name: snap.resolved_publisher_name,
-              raw_publisher_name: snap.raw_publisher_name || '',
-              approved_by_id: snap.approved_by_id,
-              approved_at: snap.approved_at,
-              completed_at: snap.completed_at,
-              rejected_reason: snap.rejected_reason,
-              is_manual_override: snap.is_manual_override,
-              is_substitution: snap.is_substitution,
-              substituted_publisher_name: snap.substituted_publisher_name,
-              updated_at: nowIso,
-            })
-            .eq('id', snap.id)
+          supabase.rpc('midweek_update_part_assignment', {
+            p_part_id: snap.id,
+            p_publisher_id: snap.resolved_publisher_id,
+            p_publisher_name: snap.resolved_publisher_name ?? snap.raw_publisher_name ?? '',
+            p_status: snap.status,
+            p_is_manual_override: snap.is_manual_override,
+            p_is_substitution: snap.is_substitution,
+            p_substituted_publisher_name: snap.substituted_publisher_name,
+            p_rejected_reason: snap.rejected_reason,
+            p_clear_publisher: !snap.resolved_publisher_id && !snap.resolved_publisher_name && !snap.raw_publisher_name,
+          })
         )
       );
+      const undoErr = undoResults.find((r) => r.error)?.error;
+      if (undoErr) {
+        return { success: false, message: `Falha ao desfazer ação: ${undoErr.message}`, actionType };
+      }
 
       return {
         success: true,
