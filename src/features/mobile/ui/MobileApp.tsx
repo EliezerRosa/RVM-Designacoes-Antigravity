@@ -59,11 +59,16 @@ export function MobileApp() {
 
   // 1. Carregar permissões e capabilities efetivas
   useEffect(() => {
+    if (!profile?.id) {
+      setGate(null);
+      setLoadingGate(false);
+      return;
+    }
     let cancelled = false;
     const load = async () => {
       setLoadingGate(true);
       try {
-        const resolved = await loadPermissions(profile?.role ?? null, actorPublisherId);
+        const resolved = await loadPermissions(profile.id, profile.role, actorPublisherId);
         if (!cancelled) {
           setGate(createPermissionGate(resolved));
         }
@@ -77,7 +82,7 @@ export function MobileApp() {
     return () => {
       cancelled = true;
     };
-  }, [actorPublisherId, profile?.role]);
+  }, [actorPublisherId, profile?.id, profile?.role]);
 
   // 2. Hidratar layout JSON salvo do usuário
   useEffect(() => {
