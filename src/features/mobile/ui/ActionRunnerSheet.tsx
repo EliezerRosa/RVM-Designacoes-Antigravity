@@ -989,7 +989,7 @@ export function ActionRunnerSheet({
         setFeedback({
           ok: res.ok,
           text: res.ok
-            ? `Acesso à UI "${targetShell}" ${grantUi ? 'concedido' : 'revogado'} (trava V-6).`
+            ? `Acesso à interface "${targetShell}" ${grantUi ? 'concedido' : 'revogado'} com sucesso.`
             : res.error || 'Falha na concessão técnica.',
         });
       } else if (
@@ -1163,7 +1163,7 @@ export function ActionRunnerSheet({
         );
         setFeedback({
           ok: res.ok,
-          text: res.ok ? 'Ausência removida via DAV.' : res.error || 'Falha ao remover ausência.',
+          text: res.ok ? 'Ausência removida com sucesso.' : res.error || 'Falha ao remover ausência.',
         });
         if (res.ok) onDataMutated?.();
       } else if (spec.actionId === 'self.confirmOrRefuseAssignment') {
@@ -1181,8 +1181,8 @@ export function ActionRunnerSheet({
           ok: res.ok,
           text: res.ok
             ? confirmDecision === 'confirmed'
-              ? 'Designação confirmada com sucesso via DAV.'
-              : 'Impossibilidade registrada via DAV.'
+              ? 'Designação confirmada com sucesso.'
+              : 'Impossibilidade registrada com sucesso.'
             : res.error || 'Falha ao registrar confirmação.',
         });
         if (res.ok) onDataMutated?.();
@@ -1201,8 +1201,8 @@ export function ActionRunnerSheet({
           ok: res.ok,
           text: res.ok
             ? slotAccept
-              ? 'Escala de Apoio confirmada via DAV.'
-              : 'Impedimento da escala de Apoio registrado via DAV.'
+              ? 'Escala de Apoio confirmada com sucesso.'
+              : 'Impedimento da escala de Apoio registrado.'
             : res.error || 'Falha ao confirmar escala de Apoio.',
         });
         if (res.ok) onDataMutated?.();
@@ -1220,7 +1220,7 @@ export function ActionRunnerSheet({
         );
         setFeedback({
           ok: res.ok,
-          text: res.ok ? 'Disponibilidade de Testemunho Público atualizada via DAV.' : res.error || 'Falha ao atualizar disponibilidade.',
+          text: res.ok ? 'Disponibilidade de Testemunho Público atualizada.' : res.error || 'Falha ao atualizar disponibilidade.',
         });
         if (res.ok) onDataMutated?.();
       } else if (spec.actionId === 'announcement.upsert') {
@@ -1290,7 +1290,7 @@ export function ActionRunnerSheet({
       } else {
         setFeedback({
           ok: false,
-          text: `Micro-função "${spec.actionId}" pronta no catálogo DAV; utilize a UI 2 Conversa ou aguarde o micro-formulário dedicado.`,
+          text: `Ação "${spec.actionId}" disponível — utilize a interface Conversa ou aguarde o formulário dedicado.`,
         });
       }
       setConfirmStep(false);
@@ -1319,7 +1319,7 @@ export function ActionRunnerSheet({
         <div style={{ minWidth: 0, flex: 1 }}>
           <div style={{ fontSize: 13.5, fontWeight: 700 }}>{app.name}</div>
           <div style={{ fontSize: 10.5, color: 'var(--mob-muted)' }}>
-            {spec ? `DAV · ${spec.actionId}` : app.description || 'Micro-função RVM'}
+            {app.description || (spec ? spec.title : 'Ação do RVM')}
           </div>
         </div>
       </div>
@@ -1358,7 +1358,7 @@ export function ActionRunnerSheet({
                 Exibir partes herdadas do Presidente
               </label>
             ) : null}
-            {busy ? <p style={{ fontSize: 12.5, color: 'var(--mob-muted)' }}>Consultando Portão DAV…</p> : null}
+            {busy ? <p style={{ fontSize: 12.5, color: 'var(--mob-muted)' }}>Carregando informações…</p> : null}
             {feedback ? (
               <div className={feedback.ok ? 'rvm-alert-ok' : 'rvm-alert-err'}>{feedback.text}</div>
             ) : null}
@@ -1563,7 +1563,7 @@ export function ActionRunnerSheet({
                     <input value={targetPubId} onChange={(e) => setTargetPubId(e.target.value)} placeholder="Ex.: 23" />
                   </div>
                   <div className="rvm-field">
-                    <label>Interface (Nível 1 · Trava V-6)</label>
+                    <label>Interface de acesso</label>
                     <select value={targetShell} onChange={(e) => setTargetShell(e.target.value as UiShellKey)}>
                       <option value="mobile">UI 3 · Celular Android</option>
                       <option value="conversa">UI 2 · Conversa RVM</option>

@@ -1,3 +1,5 @@
+@import '../../../styles/tokens.css';
+
 /**
  * Estilos e Tokens Isolados — Conversa RVM
  * Design leve, 1 coluna (máx 720px), tipografia 18px idoso-friendly,
@@ -5,24 +7,24 @@
  */
 
 :root {
-  --cv-bg: #f8fafc;
-  --cv-surface: #ffffff;
-  --cv-surface-subtle: #f1f5f9;
-  --cv-border: #e2e8f0;
-  --cv-text: #0f172a;
-  --cv-text-muted: #64748b;
-  --cv-primary: #2563eb;
-  --cv-primary-hover: #1d4ed8;
-  --cv-primary-light: #eff6ff;
-  --cv-success: #16a34a;
-  --cv-success-light: #f0fdf4;
-  --cv-warning: #ea580c;
-  --cv-warning-light: #fff7ed;
-  --cv-danger: #dc2626;
-  --cv-radius: 12px;
-  --cv-font: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --cv-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.06);
-  --cv-shadow-md: 0 4px 12px rgba(0, 0, 0, 0.08);
+  --cv-bg: var(--rvm-bg-soft);
+  --cv-surface: var(--rvm-surface);
+  --cv-surface-subtle: var(--rvm-surface-subtle);
+  --cv-border: var(--rvm-border);
+  --cv-text: var(--rvm-ink);
+  --cv-text-muted: var(--rvm-ink-muted);
+  --cv-primary: var(--rvm-primary);
+  --cv-primary-hover: var(--rvm-primary-hover);
+  --cv-primary-light: var(--rvm-primary-soft);
+  --cv-success: var(--rvm-success-alt);
+  --cv-success-light: var(--rvm-success-soft);
+  --cv-warning: var(--rvm-warning-alt);
+  --cv-warning-light: var(--rvm-warning-soft);
+  --cv-danger: var(--rvm-danger);
+  --cv-radius: var(--rvm-radius-lg);
+  --cv-font: var(--rvm-font-sans);
+  --cv-shadow-sm: var(--rvm-shadow-sm);
+  --cv-shadow-md: var(--rvm-shadow-md);
 }
 
 @media (prefers-color-scheme: dark) {

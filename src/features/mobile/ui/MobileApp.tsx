@@ -241,7 +241,7 @@ export function MobileApp() {
         <div className="rvm-lock-card">
           <strong style={{ fontSize: 16 }}>Carregando RVM Mobile…</strong>
           <p style={{ fontSize: 13, color: 'var(--mob-muted)' }}>
-            Verificando permissões no Portão DAV (Nível 1 & Nível 2).
+            Verificando suas permissões de acesso…
           </p>
         </div>
       </div>

@@ -1,0 +1,134 @@
+/* ============================================================================
+ * RVM Designações — Design Tokens Compartilhados (Multi-UI: UI 1, UI 2, UI 3, UI 4)
+ * Onda U1 (Plano 2): Tipografia, escala 4/8/16/24px, paleta neutra de alto
+ * contraste, estados semânticos, raios, sombras e foco acessível.
+ * ============================================================================ */
+
+:root {
+  /* Tipografia */
+  --rvm-font-sans: Inter, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --rvm-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --rvm-text-xs: 0.75rem;    /* 12px */
+  --rvm-text-sm: 0.875rem;   /* 14px */
+  --rvm-text-base: 1rem;     /* 16px */
+  --rvm-text-lg: 1.125rem;   /* 18px */
+  --rvm-text-xl: 1.25rem;    /* 20px */
+  --rvm-text-2xl: 1.5rem;    /* 24px */
+
+  --rvm-leading-tight: 1.25;
+  --rvm-leading-normal: 1.5;
+  --rvm-leading-relaxed: 1.65;
+
+  /* Escala de espaçamento (4 / 8 / 12 / 16 / 20 / 24 / 32px) */
+  --rvm-space-1: 4px;
+  --rvm-space-2: 8px;
+  --rvm-space-3: 12px;
+  --rvm-space-4: 16px;
+  --rvm-space-5: 20px;
+  --rvm-space-6: 24px;
+  --rvm-space-8: 32px;
+
+  /* Raios de borda */
+  --rvm-radius-sm: 6px;
+  --rvm-radius-md: 10px;
+  --rvm-radius-lg: 12px;
+  --rvm-radius-xl: 16px;
+  --rvm-radius-full: 9999px;
+
+  /* Paleta neutra de alto contraste (Modo Claro) */
+  --rvm-bg: #f4f6f9;
+  --rvm-bg-soft: #f8fafc;
+  --rvm-surface: #ffffff;
+  --rvm-surface-subtle: #f1f5f9;
+  --rvm-surface-hover: #e2e8f0;
+  --rvm-border: #e2e8f0;
+  --rvm-border-strong: #cbd5e1;
+  --rvm-ink: #0f172a;
+  --rvm-ink-muted: #64748b;
+  --rvm-ink-subtle: #475569;
+
+  /* Estados semânticos */
+  --rvm-primary: #2563eb;
+  --rvm-primary-hover: #1d4ed8;
+  --rvm-primary-soft: #eff6ff;
+  --rvm-primary-fg: #ffffff;
+
+  --rvm-success: #059669;
+  --rvm-success-alt: #16a34a;
+  --rvm-success-soft: #f0fdf4;
+
+  --rvm-warning: #d97706;
+  --rvm-warning-alt: #ea580c;
+  --rvm-warning-soft: #fff7ed;
+
+  --rvm-danger: #dc2626;
+  --rvm-danger-soft: #fef2f2;
+
+  --rvm-info: #0284c7;
+  --rvm-info-soft: #f0f9ff;
+
+  /* Sombras & foco acessível */
+  --rvm-shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --rvm-shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.08);
+  --rvm-shadow-md: 0 4px 12px rgba(15, 23, 42, 0.1);
+  --rvm-shadow-lg: 0 10px 28px rgba(15, 23, 42, 0.14);
+  --rvm-focus-ring: 0 0 0 3px rgba(37, 99, 235, 0.28);
+
+  /* Transições */
+  --rvm-transition-fast: 150ms ease;
+  --rvm-transition-base: 220ms ease;
+}
+
+/* Modo escuro explícito (UI 4 via data-theme="dark") */
+:root[data-theme='dark'] {
+  --rvm-bg: #0b1120;
+  --rvm-bg-soft: #090d16;
+  --rvm-surface: #111827;
+  --rvm-surface-subtle: #1e293b;
+  --rvm-surface-hover: #334155;
+  --rvm-border: #1f2937;
+  --rvm-border-strong: #334155;
+  --rvm-ink: #f1f5f9;
+  --rvm-ink-muted: #94a3b8;
+  --rvm-ink-subtle: #cbd5e1;
+
+  --rvm-primary: #3b82f6;
+  --rvm-primary-hover: #2563eb;
+  --rvm-primary-soft: rgba(37, 99, 235, 0.22);
+
+  --rvm-success: #22c55e;
+  --rvm-success-alt: #22c55e;
+  --rvm-success-soft: #143823;
+
+  --rvm-warning: #f59e0b;
+  --rvm-warning-alt: #f97316;
+  --rvm-warning-soft: #3d2311;
+
+  --rvm-danger: #ef4444;
+  --rvm-danger-soft: #3f1515;
+
+  --rvm-info: #38bdf8;
+  --rvm-info-soft: #0c2d48;
+
+  --rvm-focus-ring: 0 0 0 3px rgba(59, 130, 246, 0.38);
+}
+
+/* Modo escuro automático do sistema (respeita override explícito light) */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --rvm-bg-soft: #090d16;
+    --rvm-surface-subtle: #1e293b;
+    --rvm-border: #334155;
+    --rvm-ink: #f8fafc;
+    --rvm-ink-muted: #94a3b8;
+    --rvm-primary: #3b82f6;
+    --rvm-primary-hover: #60a5fa;
+    --rvm-primary-soft: #1e3a5f;
+    --rvm-success-alt: #22c55e;
+    --rvm-success-soft: #143823;
+    --rvm-warning-alt: #f97316;
+    --rvm-warning-soft: #3d2311;
+    --rvm-danger: #ef4444;
+  }
+}

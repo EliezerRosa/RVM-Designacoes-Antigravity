@@ -1,3 +1,5 @@
+@import '../../../styles/tokens.css';
+
 /* ============================================================================
  * UI 3 — Celular Android (UIX Launcher Dirigida por JSON)
  * CSS estritamente escopado sob .rvm-mobile-* (zero conflito com UI 1 / UI 2).
@@ -24,7 +26,7 @@
   --mob-cal-lilac: #c9a0de;
   --mob-cal-blue: #4aa3e8;
   --mob-cal-gold: #e6b84c;
-  --mob-danger: #ef4444;
+  --mob-danger: var(--rvm-danger);
   --mob-radius-icon: 1.05rem;
 }
 
@@ -40,7 +42,7 @@ body,
   height: 100dvh;
   background: var(--mob-bg);
   color: var(--mob-fg);
-  font-family: 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+  font-family: var(--rvm-font-sans);
   -webkit-font-smoothing: antialiased;
 }
 

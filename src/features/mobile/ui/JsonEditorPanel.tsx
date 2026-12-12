@@ -73,7 +73,7 @@ export function JsonEditorPanel({
           <strong style={{ fontSize: 13.5 }}>Entrada JSON · UI 3 Launcher</strong>
           <p style={{ margin: '4px 0 0', fontSize: 11.5, color: 'var(--mob-muted)' }}>
             Cole o manifesto JSON ou solte um arquivo <code>.json</code>. Micro-funções sem
-            permissão são filtradas automaticamente pelo Portão DAV.
+            permissão são filtradas automaticamente pelo controle de acesso.
           </p>
         </div>
         {onClose ? (
