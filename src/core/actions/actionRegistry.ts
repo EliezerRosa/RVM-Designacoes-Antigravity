@@ -1739,6 +1739,21 @@ export const ATOMIC_ACTIONS: readonly AtomicActionSpec[] = [
         },
     },
     {
+        actionId: 'audit.getCanonical5WLog',
+        title: 'Consultar Log Canônico 5 W\'s do Administrador Técnico (mensageria, interações e ocorrências técnicas)',
+        domain: 'governance',
+        kind: 'query',
+        requiredCapability: 'governance.integrations',
+        scopeRule: 'technical_admin',
+        risk: 'low',
+        requiresConfirmation: false,
+        rpcName: 'admin_get_canonical_5w_log',
+        uiExposure: {
+            shells: ['classic_rvm', 'desktop_suite'],
+            ui4Module: 'settings',
+        },
+    },
+    {
         actionId: 'coAccess.listCodes',
         title: 'Listar códigos de acesso somente-leitura do Superintendente de Circuito (SC)',
         domain: 'directory',

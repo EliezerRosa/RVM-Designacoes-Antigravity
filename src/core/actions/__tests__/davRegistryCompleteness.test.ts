@@ -1,0 +1,140 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  ATOMIC_ACTIONS,
+  runAdminCanonical5WLog,
+  runDirectoryQueryPublisherProfile,
+  runSelfConfirmOrRefuseAssignment,
+  runSelfQueryMyAssignments,
+  type ActionActorContext,
+} from '../index';
+import type { DirectoryDataSource, UnifiedPublisherRecord } from '../../directory';
+import type { LifecycleDataSource } from '../../lifecycle';
+import type { TransversalDataSource } from '../../messaging';
+
+const ADMIN_ACTOR: ActionActorContext = {
+  isAdmin: true,
+  actorPublisherId: 'pub-admin',
+  capabilities: new Set(['governance.ui.classic', 'congregation.view_all', 'congregation.admin']),
+};
+
+const PUBLISHER_ACTOR: ActionActorContext = {
+  isAdmin: false,
+  actorPublisherId: 'pub-1',
+  capabilities: new Set(['governance.ui.classic']),
+};
+
+test('DAV 100% executável: todo actionId em ATOMIC_ACTIONS possui handler em *Handlers.ts', () => {
+  const actionsDir = path.resolve(process.cwd(), 'src', 'core', 'actions');
+  const handlerFiles = fs.readdirSync(actionsDir).filter(f => f.endsWith('Handlers.ts'));
+  const allHandlerCode = handlerFiles
+    .map(f => fs.readFileSync(path.join(actionsDir, f), 'utf8'))
+    .join('\n');
+
+  const uncovered = ATOMIC_ACTIONS
+    .map(spec => spec.actionId)
+    .filter(id => !allHandlerCode.includes(`'${id}'`) && !allHandlerCode.includes(`"${id}"`));
+
+  assert.deepEqual(
+    uncovered,
+    [],
+    `Ações declaradas em ATOMIC_ACTIONS sem runner em *Handlers.ts: ${uncovered.join(', ')}`
+  );
+  assert.ok(ATOMIC_ACTIONS.length >= 110, `Esperava >= 110 ações DAV, encontrou ${ATOMIC_ACTIONS.length}`);
+});
+
+test('runAdminCanonical5WLog bloqueia não-admin (fail-closed) e executa para Admin técnico', async () => {
+  let rpcCalled = false;
+  const fakeDeps = {
+    async getAdminCanonical5WLogRpc(params) {
+      rpcCalled = true;
+      return {
+        daysBack: params.daysBack ?? 14,
+        viewMode: params.viewMode ?? 'all',
+        total: 1,
+        limit: params.limit ?? 100,
+        offset: params.offset ?? 0,
+        returned: 1,
+        summaryByCategory: { ERRO_TECNICO: 1 },
+        summaryBySeverity: { error: 1 },
+        items: [],
+      };
+    },
+  } as unknown as TransversalDataSource;
+
+  const denied = await runAdminCanonical5WLog({ daysBack: 7 }, PUBLISHER_ACTOR, {}, fakeDeps);
+  assert.equal(denied.ok, false);
+  assert.equal(rpcCalled, false, 'Não-admin não pode alcançar a RPC do Log Canônico 5W');
+
+  const allowed = await runAdminCanonical5WLog(
+    { daysBack: 7, viewMode: 'technical', severity: 'errors_only' },
+    ADMIN_ACTOR,
+    {},
+    fakeDeps
+  );
+  assert.equal(allowed.ok, true);
+  assert.equal(rpcCalled, true);
+  assert.equal(allowed.data?.total, 1);
+  assert.equal(allowed.data?.viewMode, 'technical');
+});
+
+test('runDirectoryQueryPublisherProfile encontra perfil por publisherId ou nome', async () => {
+  const sample = [
+    { publisherId: 'pub-1', name: 'Carlos Alberto' },
+    { publisherId: 'pub-2', name: 'Maria Helena' },
+  ] as unknown as UnifiedPublisherRecord[];
+  const fakeDir = {
+    async listUnifiedPublishers() {
+      return sample;
+    },
+  } as unknown as DirectoryDataSource;
+
+  const byId = await runDirectoryQueryPublisherProfile({ publisherId: 'pub-2' }, ADMIN_ACTOR, {}, fakeDir);
+  assert.equal(byId.ok, true);
+  assert.equal(byId.data?.name, 'Maria Helena');
+
+  const byName = await runDirectoryQueryPublisherProfile({ name: 'carlos alberto' }, ADMIN_ACTOR, {}, fakeDir);
+  assert.equal(byName.ok, true);
+  assert.equal(byName.data?.publisherId, 'pub-1');
+});
+
+test('runSelfQueryMyAssignments e runSelfConfirmOrRefuseAssignment enforçam escopo self_only', async () => {
+  const fakeLifecycle = {
+    async getWeekBoard() {
+      return {
+        weekId: '2026-12-14',
+        scope: 'self_only',
+        total: 2,
+        counts: {},
+        rows: [
+          { partId: 'p1', publisherId: 'pub-1', weekId: '2026-12-14' },
+          { partId: 'p2', publisherId: 'pub-2', weekId: '2026-12-14' },
+        ],
+      };
+    },
+  } as unknown as LifecycleDataSource;
+
+  const own = await runSelfQueryMyAssignments({}, PUBLISHER_ACTOR, {}, fakeLifecycle);
+  assert.equal(own.ok, true);
+  assert.equal(own.data?.length, 1);
+  assert.equal(own.data?.[0].publisherId, 'pub-1');
+
+  const cross = await runSelfQueryMyAssignments({ publisherId: 'pub-2' }, PUBLISHER_ACTOR, {}, fakeLifecycle);
+  assert.equal(cross.ok, false);
+  assert.equal(cross.deniedAtLevel, 'scope');
+
+  const confirm = await runSelfConfirmOrRefuseAssignment(
+    { token: 'tok-ok', response: 'confirmed' },
+    PUBLISHER_ACTOR,
+    { confirmed: true },
+    {
+      async submitConfirmationResponse(p) {
+        return { accepted: true, response: p.response };
+      },
+    }
+  );
+  assert.equal(confirm.ok, true);
+  assert.equal(confirm.data?.accepted, true);
+});

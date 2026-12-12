@@ -3,6 +3,7 @@
  * & Mensageria/FinOps IA M5 (`src/core/actions/lifecycleMessagingHandlers.ts`).
  */
 
+import { supabase } from '../../lib/supabase';
 import {
   explainAssignmentPart,
   getMidweekProgramSheet,
@@ -21,6 +22,7 @@ import {
   archiveAnnouncement,
   createCoAccessCode,
   enqueueUnifiedMessage,
+  getAdminCanonical5WLog,
   getAiFinOpsSummary,
   getCongregationActivityLog,
   getSyncGovernanceConfig,
@@ -39,6 +41,7 @@ import {
   type ActivityLogCategory,
   type AnnouncementCategory,
   type AnnouncementUpsertInput,
+  type Canonical5WLogParams,
   type EnqueueMessageInput,
   type MessageChannel,
   type MessagingDataSource,
@@ -394,6 +397,138 @@ export async function runGovernanceSetSyncConfig(
     input,
     actor,
     async (payload) => ({ ok: true, data: await setSyncGovernanceConfig(payload, deps) }),
+    options
+  );
+}
+
+// ============================================================================
+// ONDA F0 — SANEAMENTO DAV (100% COBERTURA) & LOG CANÔNICO 5 W's ADMIN
+// ============================================================================
+
+export async function runSelfQueryMyAssignments(
+  params: { publisherId?: string; weekId?: string | null; limit?: number } = {},
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: LifecycleDataSource = supabaseLifecycleDataSource
+) {
+  const targetPublisherId = params.publisherId ?? actor.actorPublisherId ?? null;
+  return executeAtomicAction(
+    'self.queryMyAssignments',
+    params,
+    actor,
+    async (payload) => {
+      const board = await getWeekAssignmentBoard(
+        { weekId: payload.weekId ?? null, limit: payload.limit ?? 100 },
+        deps
+      );
+      const rows = Array.isArray(board?.rows) ? board.rows : [];
+      const filtered = targetPublisherId
+        ? rows.filter(item => String(item.publisherId ?? '') === String(targetPublisherId))
+        : [];
+      return { ok: true, data: filtered };
+    },
+    {
+      ...options,
+      target: options.target || { targetPublisherId },
+    }
+  );
+}
+
+export interface SelfConfirmationDataSource {
+  submitConfirmationResponse(params: {
+    token: string;
+    response: 'confirmed' | 'refused';
+    reason?: string | null;
+  }): Promise<Record<string, unknown>>;
+}
+
+export const supabaseSelfConfirmationDataSource: SelfConfirmationDataSource = {
+  async submitConfirmationResponse(params) {
+    const { data, error } = await supabase.rpc('submit_confirmation_portal_response', {
+      p_token: params.token,
+      p_response: params.response,
+      p_reason: params.reason ?? null,
+    });
+    if (error) throw new Error(error.message);
+    return (data ?? {}) as Record<string, unknown>;
+  },
+};
+
+export async function runSelfConfirmOrRefuseAssignment(
+  params: {
+    token: string;
+    response: 'confirmed' | 'refused';
+    reason?: string | null;
+    publisherId?: string | null;
+  },
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: SelfConfirmationDataSource = supabaseSelfConfirmationDataSource
+) {
+  const targetPublisherId = params.publisherId ?? actor.actorPublisherId ?? null;
+  return executeAtomicAction(
+    'self.confirmOrRefuseAssignment',
+    params,
+    actor,
+    async (payload) => {
+      if (!payload.token.trim()) {
+        return { ok: false, error: 'Token de confirmação é obrigatório.' };
+      }
+      const res = await deps.submitConfirmationResponse({
+        token: payload.token.trim(),
+        response: payload.response,
+        reason: payload.reason ?? null,
+      });
+      return { ok: true, data: res };
+    },
+    {
+      ...options,
+      target: options.target || { targetPublisherId },
+    }
+  );
+}
+
+export async function runMidweekQueryWeek(
+  params: { weekId?: string | null } = {},
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: LifecycleDataSource = supabaseLifecycleDataSource
+) {
+  return executeAtomicAction(
+    'midweek.queryWeek',
+    params,
+    actor,
+    async (payload) => ({ ok: true, data: await getMidweekProgramSheet({ weekId: payload.weekId ?? null }, deps) }),
+    options
+  );
+}
+
+export async function runMidweekManageWeek(
+  input: ReassignMidweekPartInput,
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: LifecycleDataSource = supabaseLifecycleDataSource
+) {
+  return executeAtomicAction(
+    'midweek.manageWeek',
+    input,
+    actor,
+    async (payload) => ({ ok: true, data: await reassignMidweekPart(payload, deps) }),
+    options
+  );
+}
+
+export async function runAdminCanonical5WLog(
+  params: Canonical5WLogParams = {},
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: TransversalDataSource = supabaseTransversalDataSource
+) {
+  return executeAtomicAction(
+    'audit.getCanonical5WLog',
+    params,
+    actor,
+    async (payload) => ({ ok: true, data: await getAdminCanonical5WLog(payload, deps) }),
     options
   );
 }

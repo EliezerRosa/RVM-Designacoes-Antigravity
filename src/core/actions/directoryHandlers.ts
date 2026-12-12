@@ -330,3 +330,31 @@ export async function runDirectorySetPublisherTags(
         }
     );
 }
+
+export async function runDirectoryQueryPublisherProfile(
+    params: { publisherId?: string; name?: string },
+    actor: ActionActorContext,
+    options: ActionExecutionOptions = {},
+    deps: DirectoryDataSource = supabaseDirectoryDataSource
+): Promise<ActionExecutionResult<UnifiedPublisherRecord | null>> {
+    return executeAtomicAction(
+        'directory.queryPublisherProfile',
+        params,
+        actor,
+        async (payload) => {
+            const list = await deps.listUnifiedPublishers();
+            const targetId = payload.publisherId?.trim();
+            const targetName = payload.name?.trim().toLowerCase();
+            const found = list.find(pub => {
+                if (targetId && String(pub.publisherId) === targetId) return true;
+                if (targetName && pub.name.trim().toLowerCase() === targetName) return true;
+                return false;
+            }) ?? null;
+            return { ok: true, data: found };
+        },
+        {
+            ...options,
+            target: options.target || { targetPublisherId: params.publisherId ?? null },
+        }
+    );
+}

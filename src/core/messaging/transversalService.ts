@@ -12,6 +12,8 @@ import type {
   AnnouncementCategory,
   AnnouncementListResult,
   AnnouncementUpsertInput,
+  Canonical5WLogParams,
+  Canonical5WLogResult,
   CoAccessCodeRecord,
   CoAccessCreatedCode,
   CoAccessSnapshot,
@@ -120,6 +122,24 @@ export async function getCongregationActivityLog(
     daysBack,
     category: params.category ?? null,
     limit,
+  });
+}
+
+export async function getAdminCanonical5WLog(
+  params: Canonical5WLogParams = {},
+  deps: TransversalDataSource = supabaseTransversalDataSource
+): Promise<Canonical5WLogResult> {
+  if (!deps.getAdminCanonical5WLogRpc) {
+    throw new Error('Fonte de dados não suporta getAdminCanonical5WLogRpc.');
+  }
+  const daysBack = Math.min(365, Math.max(1, Number(params.daysBack ?? 14)));
+  const limit = Math.min(500, Math.max(10, Number(params.limit ?? 100)));
+  const offset = Math.max(0, Number(params.offset ?? 0));
+  return deps.getAdminCanonical5WLogRpc({
+    ...params,
+    daysBack,
+    limit,
+    offset,
   });
 }
 

@@ -164,6 +164,23 @@ describe("deterministic-gate (Fase 0 / Opção Z)", () => {
     assert.equal(resSame.ok, true);
   });
 
+  it("2f: emite alerta de drift UI 4 quando src/core, src/contracts ou src/types.ts são alterados", () => {
+    const resCore = evaluateChanges({
+      addedByFile: makeMap({}),
+      changedFiles: ["src/core/actions/actionRegistry.ts"],
+      readFileAtTarget: () => "",
+    });
+    assert.equal(resCore.ok, true);
+    assert.ok(resCore.warnings.some((w) => w.ruleId === "UI4_CORE_DRIFT_REMINDER"));
+
+    const resTestOnly = evaluateChanges({
+      addedByFile: makeMap({}),
+      changedFiles: ["src/core/actions/__tests__/davRegistryCompleteness.test.ts"],
+      readFileAtTarget: () => "",
+    });
+    assert.equal(resTestOnly.warnings.some((w) => w.ruleId === "UI4_CORE_DRIFT_REMINDER"), false);
+  });
+
   it("parseUnifiedDiff extrai corretamente números de linha adicionados", () => {
     const diff = [
       "diff --git a/src/a.ts b/src/a.ts",

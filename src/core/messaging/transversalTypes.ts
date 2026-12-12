@@ -84,6 +84,53 @@ export interface ActivityLogResult {
   readonly items: readonly ActivityLogItem[];
 }
 
+export type Canonical5WLogViewMode = 'all' | 'human' | 'messaging' | 'technical';
+export type Canonical5WLogSeverity = 'info' | 'warn' | 'error' | 'critical';
+
+export interface Canonical5WLogParams {
+  readonly daysBack?: number;
+  readonly viewMode?: Canonical5WLogViewMode;
+  readonly category?: string | null;
+  readonly severity?: Canonical5WLogSeverity | 'errors_only' | null;
+  readonly channel?: string | null;
+  readonly search?: string | null;
+  readonly limit?: number;
+  readonly offset?: number;
+}
+
+export interface Canonical5WLogItem {
+  readonly id: string;
+  readonly occurredAt: string;
+  readonly occurredAtBrt: string;
+  readonly whoActor: string;
+  readonly whoActorRole: string;
+  readonly whoTarget: string;
+  readonly category: string;
+  readonly actionCode: string;
+  readonly whatSummary: string;
+  readonly status: string;
+  readonly severity: Canonical5WLogSeverity;
+  readonly whereChannel: string;
+  readonly whereEntityType: string;
+  readonly whereEntityId: string | null;
+  readonly weekId: string | null;
+  readonly sourceTable: string;
+  readonly whyReason: string;
+  readonly technicalDetails: Readonly<Record<string, unknown>>;
+}
+
+export interface Canonical5WLogResult {
+  readonly daysBack: number;
+  readonly viewMode: Canonical5WLogViewMode;
+  readonly total: number;
+  readonly limit: number;
+  readonly offset: number;
+  readonly returned: number;
+  readonly summaryByCategory: Readonly<Record<string, number>>;
+  readonly summaryBySeverity: Readonly<Record<string, number>>;
+  readonly items: readonly Canonical5WLogItem[];
+}
+
 export type CoAccessCodeStatus = 'active' | 'expired' | 'revoked';
 
 export interface CoAccessCodeRecord {
@@ -212,6 +259,7 @@ export interface TransversalDataSource {
     category?: ActivityLogCategory | null;
     limit?: number;
   }): Promise<ActivityLogResult>;
+  getAdminCanonical5WLogRpc?(params: Canonical5WLogParams): Promise<Canonical5WLogResult>;
   listCoAccessCodesRpc(): Promise<CoAccessCodeRecord[]>;
   createCoAccessCodeRpc(params: {
     label: string;

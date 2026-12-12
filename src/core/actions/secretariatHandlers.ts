@@ -337,3 +337,41 @@ export async function runReportQueueMissingReminders(
         }
     );
 }
+
+export async function runSelfRegisterAbsence(
+    input: Omit<PublisherAbsenceInput, 'publisherId'> & { readonly publisherId?: string },
+    actor: ActionActorContext,
+    options: ActionExecutionOptions = {},
+    deps: SecretariatDataSource = supabaseSecretariatDataSource
+) {
+    const resolvedPublisherId = input.publisherId ?? actor.actorPublisherId ?? '';
+    return executeAtomicAction(
+        'self.registerAbsence',
+        { ...input, publisherId: resolvedPublisherId },
+        actor,
+        async (payload) => upsertPublisherAbsence(payload, deps),
+        {
+            ...options,
+            target: options.target || { targetPublisherId: resolvedPublisherId || null },
+        }
+    );
+}
+
+export async function runReportViewGroup(
+    params: { referenceYear: number; referenceMonth: number; fieldGroupId?: string | null },
+    actor: ActionActorContext,
+    options: ActionExecutionOptions = {},
+    deps: SecretariatDataSource = supabaseSecretariatDataSource
+) {
+    const targetGroupId = params.fieldGroupId ?? actor.actorFieldGroupId ?? null;
+    return executeAtomicAction(
+        'reports.viewGroup',
+        { ...params, fieldGroupId: targetGroupId },
+        actor,
+        async (payload) => listMonthS4Reports(payload, deps),
+        {
+            ...options,
+            target: options.target || { targetFieldGroupId: targetGroupId },
+        }
+    );
+}

@@ -31,6 +31,10 @@ const ENGINE_SERVICES = [
   "src/services/generationService.ts",
 ];
 
+// Arquivos sincronizados para a UI 4 via `desktop-ui/scripts/sync-rvm-core.mjs` (Onda F0 — Etapa 2f)
+const UI4_SYNCED_CORE_PATTERN =
+  /^(?:src\/core\/|src\/contracts\/canonicalPublisherContract\.ts$|src\/types\.ts$|src\/observability\/)/;
+
 const INTENT_FILES_PATTERN = /(?:^|\/)(?:[^/]+\.intent\.md|memories\/regras-intencao\.md)$/;
 
 const DOC_PII_EXTS = new Set([".md", ".txt", ".html", ".htm", ".csv"]);
@@ -444,6 +448,20 @@ export function evaluateChanges({
         });
       }
     }
+  }
+
+  // --- ETAPA 2f: Alerta de drift entre núcleo neutro `@rvm/core` e UI 4 (`desktop-ui`) ---
+  const touchedCoreForUi4 = changedFiles.filter(
+    (f) => UI4_SYNCED_CORE_PATTERN.test(f) && !isTestFile(f)
+  );
+  if (touchedCoreForUi4.length > 0) {
+    warnings.push({
+      stage: "2f",
+      ruleId: "UI4_CORE_DRIFT_REMINDER",
+      message:
+        `Núcleo compartilhado @rvm/core alterado (${touchedCoreForUi4.slice(0, 4).join(", ")}${touchedCoreForUi4.length > 4 ? ` +${touchedCoreForUi4.length - 4}` : ""}). ` +
+        `Sincronize a UI 4 executando: node desktop-ui/scripts/sync-rvm-core.mjs`,
+    });
   }
 
   return {

@@ -10,6 +10,10 @@ import type {
   AnnouncementCategory,
   AnnouncementListResult,
   AnnouncementUpsertInput,
+  Canonical5WLogItem,
+  Canonical5WLogParams,
+  Canonical5WLogResult,
+  Canonical5WLogViewMode,
   CoAccessCodeRecord,
   CoAccessSnapshot,
   TransversalDataSource,
@@ -91,6 +95,38 @@ export const supabaseTransversalDataSource: TransversalDataSource = {
       total: Number(rec.total ?? 0),
       byCategory: (rec.byCategory ?? {}) as Record<string, number>,
       items: Array.isArray(rec.items) ? (rec.items as ActivityLogResult['items']) : [],
+    };
+  },
+
+  async getAdminCanonical5WLogRpc(params: Canonical5WLogParams): Promise<Canonical5WLogResult> {
+    const { data, error } = await supabase.rpc('admin_get_canonical_5w_log', {
+      p_days_back: params.daysBack ?? 14,
+      p_view_mode: params.viewMode ?? 'all',
+      p_category: params.category || null,
+      p_severity: params.severity || null,
+      p_channel: params.channel || null,
+      p_search: params.search?.trim() || null,
+      p_limit: params.limit ?? 100,
+      p_offset: params.offset ?? 0,
+    });
+    if (error) throw new Error(error.message);
+    const rec = (data ?? {}) as Record<string, unknown>;
+    const rawViewMode = String(rec.viewMode ?? params.viewMode ?? 'all');
+    const viewMode: Canonical5WLogViewMode =
+      rawViewMode === 'human' || rawViewMode === 'messaging' || rawViewMode === 'technical'
+        ? rawViewMode
+        : 'all';
+    const items = Array.isArray(rec.items) ? (rec.items as Canonical5WLogItem[]) : [];
+    return {
+      daysBack: Number(rec.daysBack ?? params.daysBack ?? 14),
+      viewMode,
+      total: Number(rec.total ?? 0),
+      limit: Number(rec.limit ?? params.limit ?? 100),
+      offset: Number(rec.offset ?? params.offset ?? 0),
+      returned: Number(rec.returned ?? items.length),
+      summaryByCategory: (rec.summaryByCategory ?? {}) as Record<string, number>,
+      summaryBySeverity: (rec.summaryBySeverity ?? {}) as Record<string, number>,
+      items,
     };
   },
 
