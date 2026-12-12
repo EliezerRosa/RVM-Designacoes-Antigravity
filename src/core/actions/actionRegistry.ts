@@ -1749,7 +1749,7 @@ export const ATOMIC_ACTIONS: readonly AtomicActionSpec[] = [
         requiresConfirmation: false,
         rpcName: 'admin_get_canonical_5w_log',
         uiExposure: {
-            shells: ['classic_rvm', 'mobile', 'desktop_suite'],
+            shells: ['classic_rvm', 'conversa', 'mobile', 'desktop_suite'],
             ui3MiniApp: 'governance_console',
             ui4Module: 'settings',
         },

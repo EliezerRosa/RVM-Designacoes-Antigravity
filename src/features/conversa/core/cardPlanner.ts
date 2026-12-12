@@ -34,6 +34,18 @@ import {
   getStateDisplayMeta,
   type AssignmentDerivedState,
 } from '../../../core/lifecycle';
+import {
+  runActivityListCongregationLog,
+  runAdminCanonical5WLog,
+  runAnnouncementList,
+  runCongregationGetSettings,
+  runDirectoryListFieldGroups,
+  runEventsListCongregationEvents,
+  runPwListLocations,
+  runPwListShifts,
+  runReportGetS10Analysis,
+  runWeekendListSpeakers,
+} from '../../../core/actions';
 import { resolveDefaultPendingReportPeriod, type MeetingAttendanceType } from '../../../core/secretariat';
 import type { SupportScheduleTypeCode } from '../../../core/schedules';
 import type { UiShellKey } from '../../../core/directory/capabilityResolver';
@@ -83,6 +95,18 @@ export interface CardPlannerPorts {
   documents?: Pick<typeof documentPort, 'getS140ChronologicalList' | 'getS89ChronologicalList'> &
     Partial<Pick<typeof documentPort, 'getS4ChronologicalList' | 'getS1ChronologicalList'>>;
   directory?: Partial<DirectoryPortInterface>;
+  waveF3?: {
+    listAnnouncements?: typeof runAnnouncementList;
+    listEvents?: typeof runEventsListCongregationEvents;
+    listPwShifts?: typeof runPwListShifts;
+    listPwLocations?: typeof runPwListLocations;
+    listSpeakers?: typeof runWeekendListSpeakers;
+    listFieldGroups?: typeof runDirectoryListFieldGroups;
+    getCongregationSettings?: typeof runCongregationGetSettings;
+    getS10Analysis?: typeof runReportGetS10Analysis;
+    listActivityLog?: typeof runActivityListCongregationLog;
+    getCanonical5WLog?: typeof runAdminCanonical5WLog;
+  };
   secretariat?: Partial<SecretariatPortInterface>;
   schedules?: Partial<SchedulesPortInterface>;
   territories?: Partial<TerritoriesPortInterface>;
@@ -2919,6 +2943,363 @@ export async function planTurn(
               badge: `$${Number(row.costUsd).toFixed(4)}`,
             })),
           ],
+        },
+      },
+      updatedContext,
+      spokenText: text,
+    };
+  }
+
+  // --- ONDA F3: 10 NOVAS INTENÇÕES L0 ($0) SOBRE DAV ---
+  if (nlu.intentId === 'announcement-list') {
+    const actor = buildActorContextFromGate(gate, userContext.publisherId);
+    const fn = ports.waveF3?.listAnnouncements || runAnnouncementList;
+    const res = await fn({ includeArchived: false }, actor, { shell: 'conversa' });
+    if (!res.ok || !res.data) {
+      const text = res.error || 'Não foi possível consultar o Quadro de Anúncios.';
+      return { message: { id: messageId, sender: 'assistant', text, timestamp: now, intentId: nlu.intentId }, updatedContext, spokenText: text };
+    }
+    const rows = res.data.rows;
+    const text = rows.length === 0
+      ? 'Não há anúncios ativos no Quadro de Anúncios da congregação.'
+      : `Encontrei ${rows.length} anúncio(s) ativo(s) no Quadro de Anúncios.`;
+    return {
+      message: {
+        id: messageId,
+        sender: 'assistant',
+        text,
+        timestamp: now,
+        intentId: nlu.intentId,
+        cardType: 'micro-panel',
+        cardData: {
+          type: 'info-list',
+          title: 'Quadro de Anúncios',
+          description: text,
+          items: rows.slice(0, 15).map((a) => ({
+            id: a.id,
+            title: `${a.pinned ? '📌 ' : ''}${a.title}`,
+            subtitle: `${a.body.slice(0, 110)}${a.expiresAt ? ` · até ${a.expiresAt}` : ''}`,
+            badge: a.category,
+          })),
+        },
+      },
+      updatedContext,
+      spokenText: text,
+    };
+  }
+
+  if (nlu.intentId === 'events-list') {
+    const actor = buildActorContextFromGate(gate, userContext.publisherId);
+    const fn = ports.waveF3?.listEvents || runEventsListCongregationEvents;
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const futureDate = new Date(Date.now() + 180 * 86400000).toISOString().slice(0, 10);
+    const res = await fn({ startDate: todayIso, endDate: futureDate }, actor, { shell: 'conversa' });
+    if (!res.ok || !res.data) {
+      const text = res.error || 'Não foi possível consultar os eventos especiais.';
+      return { message: { id: messageId, sender: 'assistant', text, timestamp: now, intentId: nlu.intentId }, updatedContext, spokenText: text };
+    }
+    const text = res.data.length === 0
+      ? 'Nenhum evento especial agendado para os próximos 6 meses.'
+      : `Encontrei ${res.data.length} evento(s) especial(is) agendado(s).`;
+    return {
+      message: {
+        id: messageId,
+        sender: 'assistant',
+        text,
+        timestamp: now,
+        intentId: nlu.intentId,
+        cardType: 'micro-panel',
+        cardData: {
+          type: 'info-list',
+          title: 'Eventos Especiais da Congregação',
+          description: text,
+          items: res.data.slice(0, 15).map((ev) => ({
+            id: ev.id,
+            title: ev.title,
+            subtitle: `${formatDateBr(ev.startDate)}${ev.endDate !== ev.startDate ? ` a ${formatDateBr(ev.endDate)}` : ''}${ev.notes ? ` · ${ev.notes}` : ''}`,
+            badge: ev.eventType,
+          })),
+        },
+      },
+      updatedContext,
+      spokenText: text,
+    };
+  }
+
+  if (nlu.intentId === 'pw-list-shifts') {
+    const actor = buildActorContextFromGate(gate, userContext.publisherId);
+    const fn = ports.waveF3?.listPwShifts || runPwListShifts;
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const endIso = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+    const res = await fn({ startDate: todayIso, endDate: endIso }, actor, { shell: 'conversa' });
+    if (!res.ok || !res.data) {
+      const text = res.error || 'Não foi possível consultar os turnos do Testemunho Público.';
+      return { message: { id: messageId, sender: 'assistant', text, timestamp: now, intentId: nlu.intentId }, updatedContext, spokenText: text };
+    }
+    const text = res.data.length === 0
+      ? 'Nenhum turno de Testemunho Público encontrado nos próximos 30 dias.'
+      : `Encontrei ${res.data.length} turno(s) de Testemunho Público nos próximos 30 dias.`;
+    return {
+      message: {
+        id: messageId,
+        sender: 'assistant',
+        text,
+        timestamp: now,
+        intentId: nlu.intentId,
+        cardType: 'micro-panel',
+        cardData: {
+          type: 'info-list',
+          title: 'Turnos de Testemunho Público',
+          description: text,
+          items: res.data.slice(0, 20).map((sh) => ({
+            id: sh.id,
+            title: `${formatDateBr(sh.shiftDate)} · ${sh.locationName || sh.locationCode}`,
+            subtitle: `${sh.startTime.slice(0, 5)}–${sh.endTime.slice(0, 5)} · ${sh.publishers.map((p) => p.name).join(', ') || 'Sem designados'}`,
+            badge: sh.status,
+          })),
+        },
+      },
+      updatedContext,
+      spokenText: text,
+    };
+  }
+
+  if (nlu.intentId === 'pw-list-locations') {
+    const actor = buildActorContextFromGate(gate, userContext.publisherId);
+    const fn = ports.waveF3?.listPwLocations || runPwListLocations;
+    const res = await fn(actor, { shell: 'conversa' });
+    if (!res.ok || !res.data) {
+      const text = res.error || 'Não foi possível consultar os pontos de carrinho.';
+      return { message: { id: messageId, sender: 'assistant', text, timestamp: now, intentId: nlu.intentId }, updatedContext, spokenText: text };
+    }
+    const text = `Encontrei ${res.data.length} ponto(s) de Testemunho Público cadastrado(s).`;
+    return {
+      message: {
+        id: messageId,
+        sender: 'assistant',
+        text,
+        timestamp: now,
+        intentId: nlu.intentId,
+        cardType: 'micro-panel',
+        cardData: {
+          type: 'info-list',
+          title: 'Pontos de Testemunho Público',
+          description: text,
+          items: res.data.map((loc) => ({
+            id: loc.id,
+            title: loc.name,
+            subtitle: `${loc.code}${loc.address ? ` · ${loc.address}` : ''}`,
+            badge: loc.isActive ? 'Ativo' : 'Inativo',
+          })),
+        },
+      },
+      updatedContext,
+      spokenText: text,
+    };
+  }
+
+  if (nlu.intentId === 'weekend-list-speakers') {
+    const actor = buildActorContextFromGate(gate, userContext.publisherId);
+    const fn = ports.waveF3?.listSpeakers || runWeekendListSpeakers;
+    const res = await fn({ includeVisiting: true }, actor, { shell: 'conversa' });
+    if (!res.ok || !res.data) {
+      const text = res.error || 'Sem permissão para consultar o catálogo de oradores.';
+      return { message: { id: messageId, sender: 'assistant', text, timestamp: now, intentId: nlu.intentId }, updatedContext, spokenText: text };
+    }
+    const text = `Catálogo com ${res.data.length} orador(es) de Discurso Público.`;
+    return {
+      message: {
+        id: messageId,
+        sender: 'assistant',
+        text,
+        timestamp: now,
+        intentId: nlu.intentId,
+        cardType: 'micro-panel',
+        cardData: {
+          type: 'info-list',
+          title: 'Oradores de Discurso Público',
+          description: text,
+          items: res.data.slice(0, 25).map((sp) => ({
+            id: sp.id,
+            title: sp.name,
+            subtitle: `${sp.congregationName || 'Local'}${sp.outlineNumbers.length ? ` · Esboços: ${sp.outlineNumbers.slice(0, 6).join(', ')}` : ''}`,
+            badge: sp.isVisiting ? 'Visitante' : 'Local',
+          })),
+        },
+      },
+      updatedContext,
+      spokenText: text,
+    };
+  }
+
+  if (nlu.intentId === 'directory-list-field-groups') {
+    const actor = buildActorContextFromGate(gate, userContext.publisherId);
+    const fn = ports.waveF3?.listFieldGroups || runDirectoryListFieldGroups;
+    const res = await fn({}, actor, { shell: 'conversa' });
+    if (!res.ok || !res.data) {
+      const text = res.error || 'Sem permissão para listar grupos de campo.';
+      return { message: { id: messageId, sender: 'assistant', text, timestamp: now, intentId: nlu.intentId }, updatedContext, spokenText: text };
+    }
+    const text = `A congregação possui ${res.data.length} grupo(s) de campo cadastrado(s).`;
+    return {
+      message: {
+        id: messageId,
+        sender: 'assistant',
+        text,
+        timestamp: now,
+        intentId: nlu.intentId,
+        cardType: 'micro-panel',
+        cardData: {
+          type: 'info-list',
+          title: 'Grupos de Campo',
+          description: text,
+          items: res.data.map((g) => ({
+            id: g.id,
+            title: g.name,
+            subtitle: `Dirigente: ${g.overseerName || '—'} · Ajudante: ${g.assistantName || '—'}`,
+            badge: `${g.memberCount} pub.`,
+          })),
+        },
+      },
+      updatedContext,
+      spokenText: text,
+    };
+  }
+
+  if (nlu.intentId === 'congregation-settings') {
+    const actor = buildActorContextFromGate(gate, userContext.publisherId);
+    const fn = ports.waveF3?.getCongregationSettings || runCongregationGetSettings;
+    const res = await fn({}, actor, { shell: 'conversa' });
+    if (!res.ok || !res.data) {
+      const text = res.error || 'Não foi possível consultar os dados da congregação.';
+      return { message: { id: messageId, sender: 'assistant', text, timestamp: now, intentId: nlu.intentId }, updatedContext, spokenText: text };
+    }
+    const c = res.data;
+    const text = `${c.name}: Meio de Semana às ${c.midweekTime.slice(0, 5)} (dia ${c.midweekDow}) · Fim de Semana às ${c.weekendTime.slice(0, 5)} (dia ${c.weekendDow}).`;
+    return {
+      message: {
+        id: messageId,
+        sender: 'assistant',
+        text,
+        timestamp: now,
+        intentId: nlu.intentId,
+        cardType: 'micro-panel',
+        cardData: {
+          type: 'info-list',
+          title: c.name,
+          description: text,
+          items: [
+            { id: 'cong', title: c.name, subtitle: `Nº ${c.congregationNumber || '—'} · Fuso ${c.timezone}`, badge: `${c.schoolSize} sala(s)` },
+            { id: 'midweek', title: 'Meio de Semana (RVM)', subtitle: `Dia ${c.midweekDow} às ${c.midweekTime.slice(0, 5)}`, badge: 'RVM' },
+            { id: 'weekend', title: 'Fim de Semana', subtitle: `Dia ${c.weekendDow} às ${c.weekendTime.slice(0, 5)}`, badge: 'FDS' },
+          ],
+        },
+      },
+      updatedContext,
+      spokenText: text,
+    };
+  }
+
+  if (nlu.intentId === 'report-s10-analysis') {
+    const actor = buildActorContextFromGate(gate, userContext.publisherId);
+    const fn = ports.waveF3?.getS10Analysis || runReportGetS10Analysis;
+    const res = await fn({}, actor, { shell: 'conversa' });
+    if (!res.ok || !res.data) {
+      const text = res.error || 'Sem permissão para consultar a Análise Anual S-10.';
+      return { message: { id: messageId, sender: 'assistant', text, timestamp: now, intentId: nlu.intentId }, updatedContext, spokenText: text };
+    }
+    const s = res.data;
+    const text = `Análise S-10 (${s.serviceYear}): ${s.activePublishers} publicadores ativos · ${s.regularPioneersCount} pioneiros regulares · ${s.irregularPublishers.length} irregular(es).`;
+    return {
+      message: {
+        id: messageId,
+        sender: 'assistant',
+        text,
+        timestamp: now,
+        intentId: nlu.intentId,
+        cardType: 'micro-panel',
+        cardData: {
+          type: 'info-list',
+          title: `Análise Anual S-10 (${s.serviceYear})`,
+          description: text,
+          items: [
+            { id: 'summary', title: `${s.activePublishers} publicadores ativos`, subtitle: `${s.regularPioneersCount} pioneiros regulares`, badge: `S-10` },
+            ...s.irregularPublishers.slice(0, 15).map((p, idx) => ({
+              id: `irr-${idx}`,
+              title: p.name,
+              subtitle: `${p.fieldGroupName || 'Sem grupo'} · ${p.monthsPreachedLast6}/6 meses`,
+              badge: p.status,
+            })),
+          ],
+        },
+      },
+      updatedContext,
+      spokenText: text,
+    };
+  }
+
+  if (nlu.intentId === 'activity-congregation-log') {
+    const actor = buildActorContextFromGate(gate, userContext.publisherId);
+    const fn = ports.waveF3?.listActivityLog || runActivityListCongregationLog;
+    const res = await fn({ daysBack: 14, limit: 25 }, actor, { shell: 'conversa' });
+    if (!res.ok || !res.data) {
+      const text = res.error || 'Sem permissão para consultar o Log Consolidado de Atividade.';
+      return { message: { id: messageId, sender: 'assistant', text, timestamp: now, intentId: nlu.intentId }, updatedContext, spokenText: text };
+    }
+    const text = `Log de Atividade (14 dias): ${res.data.total} registro(s) encontrado(s).`;
+    return {
+      message: {
+        id: messageId,
+        sender: 'assistant',
+        text,
+        timestamp: now,
+        intentId: nlu.intentId,
+        cardType: 'micro-panel',
+        cardData: {
+          type: 'info-list',
+          title: 'Log Consolidado de Atividade (14d)',
+          description: text,
+          items: res.data.items.slice(0, 20).map((it) => ({
+            id: it.id,
+            title: `[${it.category}] ${it.actorLabel}`,
+            subtitle: `${it.occurredAt.slice(0, 16).replace('T', ' ')} · ${it.summary}`,
+            badge: it.status,
+          })),
+        },
+      },
+      updatedContext,
+      spokenText: text,
+    };
+  }
+
+  if (nlu.intentId === 'admin-canonical-5w-log') {
+    const actor = buildActorContextFromGate(gate, userContext.publisherId);
+    const fn = ports.waveF3?.getCanonical5WLog || runAdminCanonical5WLog;
+    const res = await fn({ daysBack: 7, limit: 25 }, actor, { shell: 'conversa' });
+    if (!res.ok || !res.data) {
+      const text = res.error || 'Acesso restrito ao Log Canônico 5 W\'s (Administrador Técnico).';
+      return { message: { id: messageId, sender: 'assistant', text, timestamp: now, intentId: nlu.intentId }, updatedContext, spokenText: text };
+    }
+    const errs = (res.data.summaryBySeverity.error || 0) + (res.data.summaryBySeverity.critical || 0);
+    const text = `Log Canônico 5 W's (7 dias): ${res.data.total} evento(s) · ${errs} erro(s)/crítico(s).`;
+    return {
+      message: {
+        id: messageId,
+        sender: 'assistant',
+        text,
+        timestamp: now,
+        intentId: nlu.intentId,
+        cardType: 'micro-panel',
+        cardData: {
+          type: 'info-list',
+          title: 'Log Canônico 5 W\'s (Admin · 7d)',
+          description: text,
+          items: res.data.items.slice(0, 20).map((it) => ({
+            id: it.id,
+            title: `[${it.category}] ${it.whoActor} → ${it.whoTarget}`,
+            subtitle: `${it.occurredAtBrt} · ${it.whatSummary} (${it.whyReason})`,
+            badge: it.severity.toUpperCase(),
+          })),
         },
       },
       updatedContext,

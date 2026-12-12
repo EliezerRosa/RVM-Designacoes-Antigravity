@@ -569,6 +569,10 @@ export function parseL0Grammar(rawText: string): L0ParseResult {
       rawText,
     };
   }
+  if (/\b(catalogo\s+de\s+oradores?|listar\s+oradores?|quais\s+oradores?|oradores?\s+(?:de\s+discurso\s+publico|cadastrados?))\b/.test(norm)) {
+    delete slots.personName;
+    return { intentId: 'weekend-list-speakers', slots, confidence: 0.97, resolvedBy: 'l0-grammar', rawText };
+  }
   if (/\b(fim\s+de\s+semana|discurso\s+publico|leitor\s+(?:de\s+)?(?:a\s+)?sentinela|orador\s+publico|reuniao\s+publica)\b/.test(norm)) {
     return {
       intentId: 'schedules-list-weekend',
@@ -617,6 +621,44 @@ export function parseL0Grammar(rawText: string): L0ParseResult {
   }
   if (/\b(quadro\s+(?:de\s+|dos\s+)?7\s+estados|7\s+estados\s+das?\s+designac|estados?\s+derivados?|conflitos?\s+e\s+estados?\s+da\s+semana)\b/.test(norm)) {
     return { intentId: 'assignment-week-board', slots, confidence: 0.96, resolvedBy: 'l0-grammar', rawText };
+  }
+
+  // 1i. Onda F3 — Consultas Cotidianas & Auditoria 5W (L0 $0 — Portão DAV)
+  if (/\b(log\s+canonico(?:\s+5\s*w'?s?)?|erros?\s+tecnicos?\s+(?:recentes?|no\s+log)|auditoria\s+5\s*w)\b/.test(norm)) {
+    delete slots.personName;
+    return { intentId: 'admin-canonical-5w-log', slots, confidence: 0.97, resolvedBy: 'l0-grammar', rawText };
+  }
+  if (/\b(log\s+(?:consolidado\s+)?de\s+atividade(?:s)?|atividades?\s+recentes?\s+da\s+congregacao)\b/.test(norm)) {
+    delete slots.personName;
+    return { intentId: 'activity-congregation-log', slots, confidence: 0.96, resolvedBy: 'l0-grammar', rawText };
+  }
+  if (/\b(analise\s+s\s*-?\s*10|relatorio\s+anual\s+s\s*-?\s*10|ver\s+s\s*-?\s*10|consultar\s+s\s*-?\s*10|\bs\s*-?\s*10\b)\b/.test(norm)) {
+    delete slots.personName;
+    return { intentId: 'report-s10-analysis', slots, confidence: 0.96, resolvedBy: 'l0-grammar', rawText };
+  }
+  if (/\b(mural\s+de\s+avisos?|ver\s+(?:os\s+)?(?:anuncios?|avisos?)\s+da\s+congregacao|quais\s+(?:sao\s+)?(?:os\s+)?(?:anuncios?|avisos?)\s+(?:da\s+congregacao|recentes?)|anuncios?\s+(?:da\s+congregacao|recentes?)|avisos?\s+da\s+congregacao)\b/.test(norm)) {
+    delete slots.personName;
+    return { intentId: 'announcement-list', slots, confidence: 0.96, resolvedBy: 'l0-grammar', rawText };
+  }
+  if (/\b(proximos?\s+eventos?(?:\s+especiais?)?|eventos?\s+especiais?\s+(?:da\s+congregacao|proximos?)|quando\s+e\s+a\s+(?:assembleia|visita\s+do\s+superintendente|celebracao))\b/.test(norm)) {
+    delete slots.personName;
+    return { intentId: 'events-list', slots, confidence: 0.96, resolvedBy: 'l0-grammar', rawText };
+  }
+  if (/\b(pontos?\s+(?:de\s+|do\s+)?(?:carrinho|testemunho\s+publico)|locais?\s+(?:de\s+|do\s+)?(?:carrinho|testemunho\s+publico)|onde\s+ficam\s+os\s+carrinhos?)\b/.test(norm)) {
+    delete slots.personName;
+    return { intentId: 'pw-list-locations', slots, confidence: 0.96, resolvedBy: 'l0-grammar', rawText };
+  }
+  if (/\b(turnos?\s+(?:de\s+|do\s+)?testemunho\s+publico|escala\s+(?:do\s+|dos\s+)?carrinhos?|ver\s+testemunho\s+publico|testemunho\s+publico)\b/.test(norm)) {
+    delete slots.personName;
+    return { intentId: 'pw-list-shifts', slots, confidence: 0.95, resolvedBy: 'l0-grammar', rawText };
+  }
+  if (/\b(listar\s+(?:os\s+)?grupos?\s+de\s+campo|quais\s+(?:sao\s+)?(?:os\s+)?grupos?\s+de\s+campo|quem\s+dirige\s+(?:cada\s+|os\s+)?grupos?\s+de\s+campo|grupos?\s+de\s+campo)\b/.test(norm)) {
+    delete slots.personName;
+    return { intentId: 'directory-list-field-groups', slots, confidence: 0.95, resolvedBy: 'l0-grammar', rawText };
+  }
+  if (/\b(horarios?\s+das?\s+reunioes?(?:\s+da\s+congregacao)?|dados?\s+da\s+congregacao|configuracoes?\s+da\s+congregacao)\b/.test(norm)) {
+    delete slots.personName;
+    return { intentId: 'congregation-settings', slots, confidence: 0.96, resolvedBy: 'l0-grammar', rawText };
   }
 
   // 2. Confirmar / Recusar própria designação (antes de Ausência para frases específicas de parte/designação)

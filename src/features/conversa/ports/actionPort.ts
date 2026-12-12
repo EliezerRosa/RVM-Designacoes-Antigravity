@@ -10,6 +10,7 @@
  */
 
 import { supabase } from '../../../lib/supabase';
+import { localNeedsService } from '../../../services/localNeedsService';
 import { EnumFuncao, HistoryStatus, WorkbookStatus, type HistoryRecord, type Publisher } from '../../../types';
 import type { AgentActionType } from '../../../services/agentActionService';
 import { api } from '../../../services/api';
@@ -1108,29 +1109,17 @@ export const actionPort = {
     }
 
     try {
-      const { data: existing } = await supabase
-        .from('local_needs_preassignments')
-        .select('order_position')
-        .order('order_position', { ascending: false })
-        .limit(1);
-
-      const maxOrder = Array.isArray(existing) && existing.length > 0 ? Number((existing[0] as { order_position?: number }).order_position || 0) : 0;
-      const { error } = await supabase.from('local_needs_preassignments').insert({
-        theme: theme.trim(),
-        assignee_name: assigneeName.trim(),
-        order_position: maxOrder + 1,
-        target_week: targetWeek || null,
-      });
-
-      if (error) {
-        return { success: false, message: `Erro ao inserir na Fila NL: ${error.message}`, actionType };
-      }
+      const created = await localNeedsService.addToQueue(
+        theme.trim(),
+        assigneeName.trim(),
+        targetWeek || null
+      );
 
       return {
         success: true,
-        message: `Tema "${theme.trim()}" com ${assigneeName.trim()} adicionado à fila de Necessidades Locais na posição #${maxOrder + 1}.`,
+        message: `Tema "${created.theme}" com ${created.assigneeName} adicionado à fila de Necessidades Locais na posição #${created.orderPosition}.`,
         actionType,
-        details: { position: maxOrder + 1 },
+        details: { position: created.orderPosition },
       };
     } catch (e: unknown) {
       return { success: false, message: `Falha ao gerenciar Fila NL: ${getErrorMessage(e)}`, actionType };
