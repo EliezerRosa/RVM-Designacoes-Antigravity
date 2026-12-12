@@ -9,24 +9,44 @@
 import { useEffect, useState } from 'react';
 import {
   getAtomicActionSpec,
+  runAbsenceDelete,
   runAbsenceUpsert,
+  runActivityListCongregationLog,
+  runAdminCanonical5WLog,
   runAiGetFinOpsSummary,
   runAiSetBudgetPolicy,
+  runAnnouncementList,
+  runAnnouncementUpsert,
   runAssignmentGetWeekBoard,
   runAttendanceGetS88Summary,
   runAttendanceRecordMeeting,
   runCalendarExportIcs,
+  runCongregationGetSettings,
+  runDirectoryListFieldGroups,
   runDirectoryListUnified,
   runDirectorySetFieldGroup,
   runDirectoryUpsertEmergencyContact,
+  runEventsListCongregationEvents,
   runGovernanceListUiAccess,
   runGovernanceSetUiAccess,
   runMessagingGetTimeline,
+  runMidweekGetProgramSheet,
+  runMidweekGetRotationAuditMatrix,
+  runMidweekQueryWeek,
   runPwAssignShift,
+  runPwListLocations,
+  runPwListShifts,
+  runPwSetAvailability,
   runReportCloseMonth,
+  runReportGetS10Analysis,
+  runReportGetS21Card,
   runReportListMissing,
+  runReportListMonthReports,
+  runReportQueueMissingReminders,
   runReportSubmitS4,
+  runSelfConfirmOrRefuseAssignment,
   runSupportAssignSlot,
+  runSupportConfirmSlot,
   runSupportListSlots,
   runTerritoryApproveRequest,
   runTerritoryCheckout,
@@ -38,16 +58,18 @@ import {
   runTerritoryRequest,
   runTerritoryReturn,
   runWeekendListPrograms,
+  runWeekendListSpeakers,
   runWeekendUpsertProgram,
   type ActionActorContext,
 } from '../../../core/actions';
+import type { AnnouncementAudience, AnnouncementCategory } from '../../../core/messaging';
+import type { PwPeriod, SupportScheduleTypeCode } from '../../../core/schedules';
 import {
   filterWeekBoardRows,
   getStateDisplayMeta,
   type AssignmentDerivedState,
   type WeekAssignmentBoard,
 } from '../../../core/lifecycle';
-import type { SupportScheduleTypeCode } from '../../../core/schedules';
 import {
   resolveDefaultPendingReportPeriod,
   type MeetingAttendanceType,
@@ -201,6 +223,21 @@ export function ActionRunnerSheet({
   const [dncReason, setDncReason] = useState('');
   const [dncFlag, setDncFlag] = useState(true);
   const [s13Export, setS13Export] = useState<{ filename: string; csvContent: string } | null>(null);
+
+  // Estados Onda F2 (Pacote Móvel Completo UI 3)
+  const [absenceIdToDelete, setAbsenceIdToDelete] = useState('');
+  const [confirmToken, setConfirmToken] = useState('');
+  const [confirmDecision, setConfirmDecision] = useState<'confirmed' | 'refused'>('confirmed');
+  const [slotIdToConfirm, setSlotIdToConfirm] = useState('');
+  const [slotAccept, setSlotAccept] = useState(true);
+  const [pwWeekday, setPwWeekday] = useState('6');
+  const [pwPeriod, setPwPeriod] = useState<PwPeriod>('morning');
+  const [pwAvailable, setPwAvailable] = useState(true);
+  const [annTitle, setAnnTitle] = useState('');
+  const [annBody, setAnnBody] = useState('');
+  const [annCategory, setAnnCategory] = useState<AnnouncementCategory>('general');
+  const [annAudience, setAnnAudience] = useState<AnnouncementAudience>('all');
+  const [annPinned, setAnnPinned] = useState(false);
 
   // Estados Onda 4 (M3 — Quadro 7 estados + M5 — Política de Orçamento / Kill-Switch FinOps IA)
   const [weekBoardRaw, setWeekBoardRaw] = useState<WeekAssignmentBoard | null>(null);
@@ -590,6 +627,243 @@ export function ActionRunnerSheet({
               );
             }
           }
+        } else if (spec.actionId === 'announcement.list') {
+          const res = await runAnnouncementList({ includeArchived: false }, actor, { shell: 'mobile' });
+          if (!cancelled) {
+            if (!res.ok || !res.data) setFeedback({ ok: false, text: res.error || 'Falha ao consultar anúncios.' });
+            else {
+              setQueryRows(
+                res.data.rows.slice(0, 25).map((a) => ({
+                  title: `${a.pinned ? '📌 ' : ''}${a.title}`,
+                  subtitle: `${a.body.slice(0, 90)}${a.expiresAt ? ` · até ${a.expiresAt}` : ''}`,
+                  badge: a.category,
+                }))
+              );
+            }
+          }
+        } else if (spec.actionId === 'events.listCongregationEvents') {
+          const res = await runEventsListCongregationEvents(
+            { startDate: todayIso, endDate: addDaysIso(todayIso, 180) },
+            actor,
+            { shell: 'mobile' }
+          );
+          if (!cancelled) {
+            if (!res.ok || !res.data) setFeedback({ ok: false, text: res.error || 'Falha ao consultar eventos.' });
+            else {
+              setQueryRows(
+                res.data.slice(0, 25).map((ev) => ({
+                  title: ev.title,
+                  subtitle: `${ev.startDate}${ev.endDate !== ev.startDate ? ` a ${ev.endDate}` : ''}${ev.notes ? ` · ${ev.notes}` : ''}`,
+                  badge: ev.eventType,
+                }))
+              );
+            }
+          }
+        } else if (spec.actionId === 'pw.listShifts') {
+          const res = await runPwListShifts(
+            { startDate: todayIso, endDate: addDaysIso(todayIso, 30) },
+            actor,
+            { shell: 'mobile' }
+          );
+          if (!cancelled) {
+            if (!res.ok || !res.data) setFeedback({ ok: false, text: res.error || 'Falha ao consultar turnos TP.' });
+            else {
+              setQueryRows(
+                res.data.slice(0, 30).map((sh) => ({
+                  title: `${sh.shiftDate} · ${sh.locationName || sh.locationCode}`,
+                  subtitle: `${sh.startTime.slice(0, 5)}–${sh.endTime.slice(0, 5)} · ${sh.publishers.map((p) => p.name).join(', ') || 'Sem designados'}`,
+                  badge: sh.status,
+                }))
+              );
+            }
+          }
+        } else if (spec.actionId === 'pw.listLocations') {
+          const res = await runPwListLocations(actor, { shell: 'mobile' });
+          if (!cancelled) {
+            if (!res.ok || !res.data) setFeedback({ ok: false, text: res.error || 'Falha ao consultar pontos TP.' });
+            else {
+              setQueryRows(
+                res.data.map((loc) => ({
+                  title: loc.name,
+                  subtitle: `${loc.code}${loc.address ? ` · ${loc.address}` : ''}`,
+                  badge: loc.isActive ? 'Ativo' : 'Inativo',
+                }))
+              );
+            }
+          }
+        } else if (spec.actionId === 'weekend.listSpeakers') {
+          const res = await runWeekendListSpeakers({ includeVisiting: true }, actor, { shell: 'mobile' });
+          if (!cancelled) {
+            if (!res.ok || !res.data) setFeedback({ ok: false, text: res.error || 'Sem permissão para catálogo de oradores.' });
+            else {
+              setQueryRows(
+                res.data.slice(0, 30).map((sp) => ({
+                  title: sp.name,
+                  subtitle: `${sp.congregationName || 'Local'}${sp.outlineNumbers.length ? ` · Esboços: ${sp.outlineNumbers.slice(0, 6).join(', ')}` : ''}`,
+                  badge: sp.isVisiting ? 'Visitante' : 'Local',
+                }))
+              );
+            }
+          }
+        } else if (spec.actionId === 'midweek.queryWeek' || spec.actionId === 'midweek.getProgramSheet') {
+          const res = spec.actionId === 'midweek.queryWeek'
+            ? await runMidweekQueryWeek({}, actor, { shell: 'mobile' })
+            : await runMidweekGetProgramSheet({}, actor, { shell: 'mobile' });
+          if (!cancelled) {
+            if (!res.ok || !res.data) setFeedback({ ok: false, text: res.error || 'Falha ao consultar programação RVM.' });
+            else {
+              setFeedback({
+                ok: true,
+                text: `Semana ${res.data.weekDisplay || res.data.weekId} · ${res.data.parts.length} parte(s).`,
+              });
+              setQueryRows(
+                res.data.parts.slice(0, 30).map((p) => ({
+                  title: `${p.tipoParte || p.partTitle}`,
+                  subtitle: `${p.publisherName || 'A designar'} · ${p.funcao || 'Titular'}`,
+                  badge: p.derivedState,
+                }))
+              );
+            }
+          }
+        } else if (spec.actionId === 'midweek.getRotationAuditMatrix') {
+          const res = await runMidweekGetRotationAuditMatrix({ monthsBack: 6 }, actor, { shell: 'mobile' });
+          if (!cancelled) {
+            if (!res.ok || !res.data) setFeedback({ ok: false, text: res.error || 'Falha ao consultar matriz de rotação.' });
+            else {
+              setFeedback({
+                ok: true,
+                text: `Auditoria ${res.data.monthsBack} meses · ${res.data.rows.length} publicador(es).`,
+              });
+              setQueryRows(
+                res.data.rows.slice(0, 25).map((r) => ({
+                  title: r.publisherName,
+                  subtitle: `Total: ${r.totalParts} · Última: ${r.lastPartDate || '—'}`,
+                  badge: r.condition,
+                }))
+              );
+            }
+          }
+        } else if (spec.actionId === 'report.listMonthReports') {
+          const res = await runReportListMonthReports(
+            { referenceYear: Number(refYear), referenceMonth: Number(refMonth) },
+            actor,
+            { shell: 'mobile' }
+          );
+          if (!cancelled) {
+            if (!res.ok || !res.data) setFeedback({ ok: false, text: res.error || 'Sem permissão para listar S-4 do mês.' });
+            else {
+              setFeedback({
+                ok: true,
+                text: `${res.data.s1Summary.totalReports}/${res.data.rows.length} relatórios S-4 em ${refMonth.padStart(2, '0')}/${refYear}.`,
+              });
+              setQueryRows(
+                res.data.rows.slice(0, 30).map((r) => ({
+                  title: r.publisher_name,
+                  subtitle: `${r.submitted ? (r.has_preached ? 'Pregou' : 'Não pregou') : 'Pendente'}${r.hours ? ` · ${r.hours}h` : ''}${r.bible_studies ? ` · ${r.bible_studies} est.` : ''}`,
+                  badge: r.submitted ? 'OK' : 'Falta',
+                }))
+              );
+            }
+          }
+        } else if (spec.actionId === 'report.getS21Card') {
+          const res = await runReportGetS21Card(
+            { publisherId: targetPubId.trim() || actor.actorPublisherId || '' },
+            actor,
+            { shell: 'mobile' }
+          );
+          if (!cancelled) {
+            if (!res.ok || !res.data) setFeedback({ ok: false, text: res.error || 'Sem permissão para Cartão S-21.' });
+            else {
+              setFeedback({
+                ok: true,
+                text: `S-21 de ${res.data.publisher.name} · Ano ${res.data.serviceYear} · ${res.data.totals.monthsPreached} mês(es) ativos · ${res.data.totals.totalHours}h.`,
+              });
+              setQueryRows(
+                res.data.months.map((m) => ({
+                  title: `${String(m.reference_month).padStart(2, '0')}/${m.reference_year}`,
+                  subtitle: `${m.has_preached ? 'Pregou' : 'Sem atividade'}${m.hours ? ` · ${m.hours}h` : ''}${m.bible_studies ? ` · ${m.bible_studies} est.` : ''}`,
+                  badge: m.submitted ? 'Enviado' : '—',
+                }))
+              );
+            }
+          }
+        } else if (spec.actionId === 'report.getS10Analysis') {
+          const res = await runReportGetS10Analysis({}, actor, { shell: 'mobile' });
+          if (!cancelled) {
+            if (!res.ok || !res.data) setFeedback({ ok: false, text: res.error || 'Sem permissão para Análise S-10.' });
+            else {
+              setFeedback({
+                ok: true,
+                text: `S-10 Ano ${res.data.serviceYear}: ${res.data.activePublishers} ativos · ${res.data.regularPioneersCount} PR · ${res.data.irregularPublishers.length} irregulares.`,
+              });
+              setQueryRows(
+                res.data.irregularPublishers.slice(0, 20).map((p) => ({
+                  title: p.name,
+                  subtitle: `${p.fieldGroupName || 'Sem grupo'} · ${p.monthsPreachedLast6}/6 meses`,
+                  badge: p.status,
+                }))
+              );
+            }
+          }
+        } else if (spec.actionId === 'directory.listFieldGroups') {
+          const res = await runDirectoryListFieldGroups({}, actor, { shell: 'mobile' });
+          if (!cancelled) {
+            if (!res.ok || !res.data) setFeedback({ ok: false, text: res.error || 'Sem permissão para grupos de campo.' });
+            else {
+              setQueryRows(
+                res.data.map((g) => ({
+                  title: g.name,
+                  subtitle: `Dirigente: ${g.overseerName || '—'} · Ajudante: ${g.assistantName || '—'}`,
+                  badge: `${g.memberCount} pub.`,
+                }))
+              );
+            }
+          }
+        } else if (spec.actionId === 'congregation.getSettings') {
+          const res = await runCongregationGetSettings({}, actor, { shell: 'mobile' });
+          if (!cancelled) {
+            if (!res.ok || !res.data) setFeedback({ ok: false, text: res.error || 'Falha ao consultar dados da congregação.' });
+            else {
+              const c = res.data;
+              setQueryRows([
+                { title: c.name, subtitle: `Nº ${c.congregationNumber || '—'} · Fuso ${c.timezone}`, badge: `${c.schoolSize} sala(s)` },
+                { title: 'Meio de Semana', subtitle: `Dia ${c.midweekDow} às ${c.midweekTime.slice(0, 5)}`, badge: 'RVM' },
+                { title: 'Fim de Semana', subtitle: `Dia ${c.weekendDow} às ${c.weekendTime.slice(0, 5)}`, badge: 'FDS' },
+              ]);
+            }
+          }
+        } else if (spec.actionId === 'audit.getCanonical5WLog') {
+          const res = await runAdminCanonical5WLog({ daysBack: 7, limit: 30 }, actor, { shell: 'mobile' });
+          if (!cancelled) {
+            if (!res.ok || !res.data) setFeedback({ ok: false, text: res.error || 'Exclusivo do Administrador Técnico.' });
+            else {
+              setFeedback({
+                ok: true,
+                text: `Log Canônico 5 W's (7d): ${res.data.total} eventos · ${(res.data.summaryBySeverity.error || 0) + (res.data.summaryBySeverity.critical || 0)} erro(s).`,
+              });
+              setQueryRows(
+                res.data.items.map((it) => ({
+                  title: `[${it.category}] ${it.whoActor} → ${it.whoTarget}`,
+                  subtitle: `${it.occurredAtBrt} · ${it.whatSummary} (${it.whyReason})`,
+                  badge: it.severity.toUpperCase(),
+                }))
+              );
+            }
+          }
+        } else if (spec.actionId === 'activity.listCongregationLog') {
+          const res = await runActivityListCongregationLog({ daysBack: 14, limit: 30 }, actor, { shell: 'mobile' });
+          if (!cancelled) {
+            if (!res.ok || !res.data) setFeedback({ ok: false, text: res.error || 'Sem permissão para Log de Atividade.' });
+            else {
+              setQueryRows(
+                res.data.items.map((it) => ({
+                  title: `[${it.category}] ${it.actorLabel}`,
+                  subtitle: `${it.occurredAt.slice(0, 16).replace('T', ' ')} · ${it.summary}`,
+                  badge: it.status,
+                }))
+              );
+            }
+          }
         }
       } finally {
         if (!cancelled) setBusy(false);
@@ -878,6 +1152,122 @@ export function ActionRunnerSheet({
               : res.error || 'Falha ao decidir pedido.',
         });
         if (res.ok) onDataMutated?.();
+      } else if (spec.actionId === 'absence.delete') {
+        const res = await runAbsenceDelete(
+          {
+            absenceId: absenceIdToDelete.trim(),
+            publisherId: actor.actorPublisherId || targetPubId || undefined,
+          },
+          actor,
+          { shell: 'mobile', confirmed: true }
+        );
+        setFeedback({
+          ok: res.ok,
+          text: res.ok ? 'Ausência removida via DAV.' : res.error || 'Falha ao remover ausência.',
+        });
+        if (res.ok) onDataMutated?.();
+      } else if (spec.actionId === 'self.confirmOrRefuseAssignment') {
+        const res = await runSelfConfirmOrRefuseAssignment(
+          {
+            token: confirmToken.trim(),
+            response: confirmDecision,
+            reason: confirmDecision === 'refused' ? reason.trim() || null : null,
+            publisherId: actor.actorPublisherId,
+          },
+          actor,
+          { shell: 'mobile', confirmed: true }
+        );
+        setFeedback({
+          ok: res.ok,
+          text: res.ok
+            ? confirmDecision === 'confirmed'
+              ? 'Designação confirmada com sucesso via DAV.'
+              : 'Impossibilidade registrada via DAV.'
+            : res.error || 'Falha ao registrar confirmação.',
+        });
+        if (res.ok) onDataMutated?.();
+      } else if (spec.actionId === 'support.confirmSlot') {
+        const res = await runSupportConfirmSlot(
+          {
+            slotId: slotIdToConfirm.trim(),
+            accept: slotAccept,
+            notes: slotNotes.trim() || undefined,
+            assigneePublisherId: actor.actorPublisherId,
+          },
+          actor,
+          { shell: 'mobile', confirmed: true }
+        );
+        setFeedback({
+          ok: res.ok,
+          text: res.ok
+            ? slotAccept
+              ? 'Escala de Apoio confirmada via DAV.'
+              : 'Impedimento da escala de Apoio registrado via DAV.'
+            : res.error || 'Falha ao confirmar escala de Apoio.',
+        });
+        if (res.ok) onDataMutated?.();
+      } else if (spec.actionId === 'pw.setAvailability') {
+        const res = await runPwSetAvailability(
+          {
+            publisherId: actor.actorPublisherId || targetPubId.trim(),
+            weekday: Number(pwWeekday),
+            period: pwPeriod,
+            isAvailable: pwAvailable,
+            notes: slotNotes.trim() || undefined,
+          },
+          actor,
+          { shell: 'mobile', confirmed: true }
+        );
+        setFeedback({
+          ok: res.ok,
+          text: res.ok ? 'Disponibilidade de Testemunho Público atualizada via DAV.' : res.error || 'Falha ao atualizar disponibilidade.',
+        });
+        if (res.ok) onDataMutated?.();
+      } else if (spec.actionId === 'announcement.upsert') {
+        const res = await runAnnouncementUpsert(
+          {
+            title: annTitle.trim(),
+            body: annBody.trim(),
+            category: annCategory,
+            audience: annAudience,
+            pinned: annPinned,
+          },
+          actor,
+          { shell: 'mobile', confirmed: true }
+        );
+        setFeedback({
+          ok: res.ok,
+          text: res.ok ? `Aviso "${annTitle.trim()}" publicado no Quadro de Anúncios.` : res.error || 'Falha ao publicar aviso.',
+        });
+        if (res.ok) onDataMutated?.();
+      } else if (spec.actionId === 'report.queueMissingReminders') {
+        const missingRes = await runReportListMissing(
+          { referenceYear: Number(refYear), referenceMonth: Number(refMonth) },
+          actor,
+          { shell: 'mobile' }
+        );
+        const ids = missingRes.ok && missingRes.data
+          ? missingRes.data.missingPublishers.map((p) => p.publisherId)
+          : [];
+        if (ids.length === 0) {
+          setFeedback({ ok: true, text: 'Nenhum publicador faltante para lembrar neste mês.' });
+        } else {
+          const res = await runReportQueueMissingReminders(
+            {
+              referenceYear: Number(refYear),
+              referenceMonth: Number(refMonth),
+              publisherIds: ids,
+            },
+            actor,
+            { shell: 'mobile', confirmed: true }
+          );
+          setFeedback({
+            ok: res.ok,
+            text: res.ok
+              ? `Lembretes S-4 enfileirados para ${ids.length} publicador(es) faltante(s).`
+              : res.error || 'Falha ao enfileirar lembretes S-4.',
+          });
+        }
       } else if (spec.actionId === 'ai.setBudgetPolicy') {
         const res = await runAiSetBudgetPolicy(
           {
@@ -1421,6 +1811,150 @@ export function ActionRunnerSheet({
                     Aprovar (desmarque para rejeitar)
                   </label>
                 </>
+              )}
+
+              {spec?.actionId === 'absence.delete' && (
+                <div className="rvm-field">
+                  <label>ID da Ausência a Remover</label>
+                  <input
+                    value={absenceIdToDelete}
+                    onChange={(e) => setAbsenceIdToDelete(e.target.value)}
+                    placeholder="UUID da ausência"
+                  />
+                </div>
+              )}
+
+              {spec?.actionId === 'self.confirmOrRefuseAssignment' && (
+                <>
+                  <div className="rvm-field">
+                    <label>Token do Convite S-89</label>
+                    <input
+                      value={confirmToken}
+                      onChange={(e) => setConfirmToken(e.target.value)}
+                      placeholder="Cole o token do link S-89"
+                    />
+                  </div>
+                  <div className="rvm-field">
+                    <label>Resposta</label>
+                    <select
+                      value={confirmDecision}
+                      onChange={(e) => setConfirmDecision(e.target.value as 'confirmed' | 'refused')}
+                    >
+                      <option value="confirmed">Confirmar presença</option>
+                      <option value="refused">Informar impossibilidade</option>
+                    </select>
+                  </div>
+                  {confirmDecision === 'refused' && (
+                    <div className="rvm-field">
+                      <label>Motivo (opcional)</label>
+                      <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Ex.: Viagem, saúde..." />
+                    </div>
+                  )}
+                </>
+              )}
+
+              {spec?.actionId === 'support.confirmSlot' && (
+                <>
+                  <div className="rvm-field">
+                    <label>ID da Escala de Apoio</label>
+                    <input
+                      value={slotIdToConfirm}
+                      onChange={(e) => setSlotIdToConfirm(e.target.value)}
+                      placeholder="UUID da escala"
+                    />
+                  </div>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, marginBottom: 8 }}>
+                    <input type="checkbox" checked={slotAccept} onChange={(e) => setSlotAccept(e.target.checked)} />
+                    Confirmar (desmarque para informar impedimento)
+                  </label>
+                  <div className="rvm-field">
+                    <label>Observação (opcional)</label>
+                    <input value={slotNotes} onChange={(e) => setSlotNotes(e.target.value)} placeholder="Observação..." />
+                  </div>
+                </>
+              )}
+
+              {spec?.actionId === 'pw.setAvailability' && (
+                <>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                    <div className="rvm-field">
+                      <label>Dia da Semana</label>
+                      <select value={pwWeekday} onChange={(e) => setPwWeekday(e.target.value)}>
+                        <option value="1">Segunda</option>
+                        <option value="2">Terça</option>
+                        <option value="3">Quarta</option>
+                        <option value="4">Quinta</option>
+                        <option value="5">Sexta</option>
+                        <option value="6">Sábado</option>
+                        <option value="0">Domingo</option>
+                      </select>
+                    </div>
+                    <div className="rvm-field">
+                      <label>Período</label>
+                      <select value={pwPeriod} onChange={(e) => setPwPeriod(e.target.value as PwPeriod)}>
+                        <option value="morning">Manhã</option>
+                        <option value="afternoon">Tarde</option>
+                        <option value="evening">Noite</option>
+                      </select>
+                    </div>
+                  </div>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, marginBottom: 8 }}>
+                    <input type="checkbox" checked={pwAvailable} onChange={(e) => setPwAvailable(e.target.checked)} />
+                    Disponível neste turno
+                  </label>
+                </>
+              )}
+
+              {spec?.actionId === 'announcement.upsert' && (
+                <>
+                  <div className="rvm-field">
+                    <label>Título do Aviso</label>
+                    <input value={annTitle} onChange={(e) => setAnnTitle(e.target.value)} placeholder="Título claro do aviso" />
+                  </div>
+                  <div className="rvm-field">
+                    <label>Mensagem</label>
+                    <input value={annBody} onChange={(e) => setAnnBody(e.target.value)} placeholder="Detalhes do aviso..." />
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                    <div className="rvm-field">
+                      <label>Categoria</label>
+                      <select value={annCategory} onChange={(e) => setAnnCategory(e.target.value as AnnouncementCategory)}>
+                        <option value="general">Geral</option>
+                        <option value="meetings">Reuniões</option>
+                        <option value="field_service">Campo</option>
+                        <option value="assembly">Assembleia</option>
+                        <option value="maintenance">Manutenção</option>
+                        <option value="elders">Anciãos</option>
+                      </select>
+                    </div>
+                    <div className="rvm-field">
+                      <label>Público</label>
+                      <select value={annAudience} onChange={(e) => setAnnAudience(e.target.value as AnnouncementAudience)}>
+                        <option value="all">Todos</option>
+                        <option value="publishers">Publicadores</option>
+                        <option value="elders_ms">Anciãos e SM</option>
+                        <option value="elders">Somente Anciãos</option>
+                      </select>
+                    </div>
+                  </div>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, marginBottom: 8 }}>
+                    <input type="checkbox" checked={annPinned} onChange={(e) => setAnnPinned(e.target.checked)} />
+                    Fixar no topo do quadro
+                  </label>
+                </>
+              )}
+
+              {spec?.actionId === 'report.queueMissingReminders' && (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                  <div className="rvm-field">
+                    <label>Ano</label>
+                    <input type="number" value={refYear} onChange={(e) => setRefYear(e.target.value)} />
+                  </div>
+                  <div className="rvm-field">
+                    <label>Mês (1–12)</label>
+                    <input type="number" min={1} max={12} value={refMonth} onChange={(e) => setRefMonth(e.target.value)} />
+                  </div>
+                </div>
               )}
 
               {spec?.actionId === 'ai.setBudgetPolicy' && (

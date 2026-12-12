@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { CanonicalCapabilityKey } from '../../../contracts/canonicalPublisherContract';
-import type { ActionActorContext } from '../../../core/actions';
+import { ATOMIC_ACTIONS, type ActionActorContext } from '../../../core/actions';
 import {
   applyLauncherDrop,
   createDefaultRvmLauncherConfig,
@@ -193,5 +193,35 @@ describe('Onda 1 · Bloco 1C — UI 3 Launcher Android Dirigida por JSON', () =>
     assert.ok(withAttendanceAndAv.addedAppIds.includes('support-list'));
     assert.ok(withAttendanceAndAv.addedAppIds.includes('weekend-list'));
     assert.equal(withAttendanceAndAv.addedAppIds.includes('weekend-manage'), false);
+  });
+
+  it('Onda F2: pacote móvel expõe >= 57 ações DAV válidas, libera cotidiano ao publicador e restringe Log 5W ao Admin', () => {
+    const def = createDefaultRvmLauncherConfig();
+    const validIds = new Set(ATOMIC_ACTIONS.map((a) => a.actionId));
+    const davApps = def.apps.filter((a) => Boolean(a.actionId));
+    const uniqueDavIds = new Set(davApps.map((a) => a.actionId!));
+
+    for (const id of uniqueDavIds) {
+      assert.ok(validIds.has(id), `actionId desconhecido no manifest UI 3: "${id}"`);
+    }
+    assert.ok(uniqueDavIds.size >= 57, `Esperava >= 57 ações DAV no pacote móvel, encontrou ${uniqueDavIds.size}`);
+
+    // Publicador comum vê Anúncios, Confirmar Apoio e Disp. TP; NÃO vê Log 5 W's nem Novo Aviso
+    const regularPub = reconcileLauncherWithCapabilities(
+      def,
+      makeActor({ capabilities: new Set<CanonicalCapabilityKey>(['governance.ui.mobile']) })
+    );
+    const pubIds = new Set(regularPub.config.apps.map((a) => a.id));
+    assert.equal(pubIds.has('announcement-list'), true);
+    assert.equal(pubIds.has('support-confirm'), true);
+    assert.equal(pubIds.has('pw-availability'), true);
+    assert.equal(pubIds.has('gov-canonical-5w'), false);
+    assert.equal(pubIds.has('announcement-upsert'), false);
+
+    // Admin Técnico vê Log Canônico 5 W's
+    const adminRec = reconcileLauncherWithCapabilities(def, makeActor({ isAdmin: true }));
+    const adminIds = new Set(adminRec.config.apps.map((a) => a.id));
+    assert.equal(adminIds.has('gov-canonical-5w'), true);
+    assert.equal(adminIds.has('gov-activity-log'), true);
   });
 });
