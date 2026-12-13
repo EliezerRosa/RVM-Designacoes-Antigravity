@@ -592,11 +592,12 @@ export const supabaseSchedulesDataSource: SchedulesDataSource = {
   },
 
   async getMyCalendarFeedRpc(params): Promise<CalendarFeedResult> {
-    const { data, error } = await supabase.rpc('calendar_get_my_feed', {
+    const rpcArgs: Record<string, string> = {
       p_publisher_id: params.publisherId,
-      p_start_date: params.startDate ?? null,
-      p_end_date: params.endDate ?? null,
-    });
+    };
+    if (params.startDate) rpcArgs.p_start_date = params.startDate;
+    if (params.endDate) rpcArgs.p_end_date = params.endDate;
+    const { data, error } = await supabase.rpc('calendar_get_my_feed', rpcArgs);
     if (error) throw new Error(error.message);
     const r = asRec(data);
     const rawItems = Array.isArray(r.items) ? r.items : [];
