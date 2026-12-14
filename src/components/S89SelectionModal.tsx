@@ -6,6 +6,11 @@ import { copyS89ToClipboard, generateS89PngBase64 } from '../services/s89Generat
 import html2canvas from 'html2canvas';
 
 import { communicationService } from '../services/communicationService';
+import {
+    clearMeetingScheduleCache,
+    loadMeetingScheduleBundle,
+    resolveMidweekMeetingInfo,
+} from '../services/meetingScheduleService';
 import { zapiOrchestrator } from '../services/zapiOrchestrator';
 import { buildDesignatableCards, resolveS89CardParams } from '../services/weekPublishService';
 import { api } from '../services/api';
@@ -65,6 +70,7 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
     const [substitutionIds, setSubstitutionIds] = useState<Set<string>>(new Set());
     /** Override do dia da reunião (apenas para a mensagem). 0=dom..6=sáb. Default=4 (qui). */
     const [meetingDayOfWeek, setMeetingDayOfWeek] = useState<number>(DEFAULT_MEETING_DAY_OF_WEEK);
+    const [defaultWeekMeetingDow, setDefaultWeekMeetingDow] = useState<number>(DEFAULT_MEETING_DAY_OF_WEEK);
     const {
         notifications: profileChangeNotifications,
         dismiss: dismissProfileNotification,
@@ -107,19 +113,28 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
         }
     }, [isOpen, weekId, weekParts, publishers]);
 
-    // Carregar dia da reunião persistido para a semana atual.
+    // Carregar dia da reunião efetivo para a semana atual (exceção → rodízio anual → vigente → fallback).
     useEffect(() => {
         if (!isOpen || !weekId) return;
         let canceled = false;
 
         const loadMeetingDayOfWeek = async () => {
             try {
-                const map = await api.getSetting<Record<string, number>>(S89_MEETING_DAY_SETTING_KEY, {});
-                const resolved = normalizeMeetingDayOfWeek(map[weekId]);
-                if (!canceled) setMeetingDayOfWeek(resolved);
+                const { overrides, schedule } = await loadMeetingScheduleBundle(true);
+                const baselineInfo = resolveMidweekMeetingInfo(weekId, {}, schedule);
+                const effectiveInfo = resolveMidweekMeetingInfo(weekId, overrides, schedule);
+                const baselineDow = baselineInfo ? baselineInfo.dayOfWeek : DEFAULT_MEETING_DAY_OF_WEEK;
+                const resolvedDow = effectiveInfo ? effectiveInfo.dayOfWeek : baselineDow;
+                if (!canceled) {
+                    setDefaultWeekMeetingDow(baselineDow);
+                    setMeetingDayOfWeek(resolvedDow);
+                }
             } catch (error) {
-                console.warn('[S89Modal] Falha ao carregar dia da reuniao persistido:', error);
-                if (!canceled) setMeetingDayOfWeek(DEFAULT_MEETING_DAY_OF_WEEK);
+                console.warn('[S89Modal] Falha ao carregar dia da reuniao efetivo:', error);
+                if (!canceled) {
+                    setDefaultWeekMeetingDow(DEFAULT_MEETING_DAY_OF_WEEK);
+                    setMeetingDayOfWeek(DEFAULT_MEETING_DAY_OF_WEEK);
+                }
             }
         };
 
@@ -133,13 +148,16 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
 
         try {
             const map = await api.getSetting<Record<string, number>>(S89_MEETING_DAY_SETTING_KEY, {});
-            const current = normalizeMeetingDayOfWeek(map[weekId]);
-            if (current === normalizedDay) return;
-
-            await api.setSetting(S89_MEETING_DAY_SETTING_KEY, {
-                ...map,
-                [weekId]: normalizedDay,
-            });
+            const nextMap = { ...map };
+            if (normalizedDay === defaultWeekMeetingDow) {
+                if (!(weekId in nextMap)) return;
+                delete nextMap[weekId];
+            } else {
+                if (nextMap[weekId] === normalizedDay) return;
+                nextMap[weekId] = normalizedDay;
+            }
+            await api.setSetting(S89_MEETING_DAY_SETTING_KEY, nextMap);
+            clearMeetingScheduleCache();
         } catch (error) {
             console.warn('[S89Modal] Falha ao salvar dia da reuniao persistido:', error);
         }
@@ -1036,13 +1054,13 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
                             onChange={e => handleMeetingDayChange(parseInt(e.target.value, 10))}
                             style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid #D97706', fontSize: 13 }}
                         >
-                            <option value={0}>Domingo</option>
-                            <option value={1}>Segunda-feira</option>
-                            <option value={2}>Terça-feira</option>
-                            <option value={3}>Quarta-feira</option>
-                            <option value={4}>Quinta-feira (padrão)</option>
-                            <option value={5}>Sexta-feira</option>
-                            <option value={6}>Sábado</option>
+                            <option value={0}>Domingo{defaultWeekMeetingDow === 0 ? ' (padrão da semana)' : ''}</option>
+                            <option value={1}>Segunda-feira{defaultWeekMeetingDow === 1 ? ' (padrão da semana)' : ''}</option>
+                            <option value={2}>Terça-feira{defaultWeekMeetingDow === 2 ? ' (padrão da semana)' : ''}</option>
+                            <option value={3}>Quarta-feira{defaultWeekMeetingDow === 3 ? ' (padrão da semana)' : ''}</option>
+                            <option value={4}>Quinta-feira{defaultWeekMeetingDow === 4 ? ' (padrão da semana)' : ''}</option>
+                            <option value={5}>Sexta-feira{defaultWeekMeetingDow === 5 ? ' (padrão da semana)' : ''}</option>
+                            <option value={6}>Sábado{defaultWeekMeetingDow === 6 ? ' (padrão da semana)' : ''}</option>
                         </select>
                         <span style={{ fontSize: 11, color: '#92400E', fontStyle: 'italic' }}>
                             (Salvo por semana; reflete em todas as mensagens, formulário S-89 e textos de data)

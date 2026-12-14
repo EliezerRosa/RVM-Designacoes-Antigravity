@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
     resolveMidweekMeetingInfo,
+    resolveWeekendMeetingInfo,
     getJwOrgMeetingReference,
     type CongregationMeetingScheduleConfig,
 } from './meetingScheduleService';
@@ -69,4 +70,46 @@ test('meetingScheduleService - referência informativa JW.org inclui número da 
     assert.equal(ref.congregationNumber, '93880');
     assert.ok(ref.label.includes('93880'));
     assert.ok(ref.url.startsWith('https://apps.jw.org/ui/T/meeting-search.html'));
+});
+
+test('meetingScheduleService - fim de semana respeita effectiveFrom 2027-01-06 (03/01 Domingo -> 09/01 Sábado)', () => {
+    const cfg20270106: CongregationMeetingScheduleConfig = {
+        ...congConfig,
+        rotations: [
+            {
+                effectiveFrom: '2027-01-06',
+                midweekDow: 3,
+                midweekTime: '19:30',
+                weekendDow: 6,
+                weekendTime: '19:00',
+                note: 'Rodízio anual 2027 (início 06/01/2027)',
+            },
+        ],
+    };
+
+    // Virada 28/12/2026 - 03/01/2027: ambos ainda no regime 2026
+    const turnMid = resolveMidweekMeetingInfo('2026-12-28', {}, cfg20270106);
+    assert.equal(turnMid?.isoDate, '2026-12-31');
+    assert.equal(turnMid?.dayOfWeek, 4);
+    assert.equal(turnMid?.source, 'current');
+
+    const turnWkd = resolveWeekendMeetingInfo('2026-12-28', cfg20270106);
+    assert.equal(turnWkd?.isoDate, '2027-01-03');
+    assert.equal(turnWkd?.isoDow, 7);
+    assert.equal(turnWkd?.dayName, 'domingo');
+    assert.equal(turnWkd?.time, '18:00');
+    assert.equal(turnWkd?.source, 'current');
+
+    // Primeira semana plena de 2027 (04/01 - 10/01): ambos viram para Quarta e Sábado
+    const firstMid = resolveMidweekMeetingInfo('2027-01-04', {}, cfg20270106);
+    assert.equal(firstMid?.isoDate, '2027-01-06');
+    assert.equal(firstMid?.dayOfWeek, 3);
+    assert.equal(firstMid?.source, 'rotation');
+
+    const firstWkd = resolveWeekendMeetingInfo('2027-01-04', cfg20270106);
+    assert.equal(firstWkd?.isoDate, '2027-01-09');
+    assert.equal(firstWkd?.isoDow, 6);
+    assert.equal(firstWkd?.dayName, 'sábado');
+    assert.equal(firstWkd?.time, '19:00');
+    assert.equal(firstWkd?.source, 'rotation');
 });

@@ -21,6 +21,10 @@ import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
 import { api } from '../services/api';
 import { getWeekMondayId } from '../services/eligibilityService';
+import {
+    resolveMidweekMeetingInfo,
+    type CongregationMeetingScheduleConfig,
+} from '../services/meetingScheduleService';
 import { findPublisherImpediments, type ImpedimentEntry } from '../services/publisherImpedimentService';
 import { workbookManagementService } from '../services/workbookManagementService';
 import { PublisherImpedimentModal } from './PublisherImpedimentModal';
@@ -143,7 +147,8 @@ export function PublisherAvailabilityPortal({ token }: PublisherAvailabilityPort
     const [status, setStatus] = useState<'validating' | 'unauthorized' | 'ready' | 'saving' | 'saved'>('validating');
     const [publisher, setPublisher] = useState<Publisher | null>(null);
     const [weekStates, setWeekStates] = useState<Map<string, WeekState>>(new Map());
-    const [meetingDayOfWeek, setMeetingDayOfWeek] = useState<number>(4); // 4 = quinta-feira (padrão)
+    const [meetingDayMap, setMeetingDayMap] = useState<Record<string, number>>({});
+    const [meetingSchedule, setMeetingSchedule] = useState<CongregationMeetingScheduleConfig | null>(null);
 
     // Impediment modal state
     const [pendingImpediments, setPendingImpediments] = useState<{
@@ -179,6 +184,7 @@ export function PublisherAvailabilityPortal({ token }: PublisherAvailabilityPort
                     publisher_name?: string;
                     availability?: Publisher['availability'];
                     meeting_day_by_week?: Record<string, number>;
+                    meeting_schedule?: CongregationMeetingScheduleConfig | null;
                     reason?: string;
                 };
 
@@ -231,14 +237,9 @@ export function PublisherAvailabilityPortal({ token }: PublisherAvailabilityPort
                 setWeekStates(initial);
                 setStatus('ready');
 
-                // Dia da reunião: usa mapa vindo da RPC
-                const dayMap = authResult.meeting_day_by_week || {};
-                const values = Object.values(dayMap).filter(v => typeof v === 'number' && v >= 0 && v <= 6);
-                if (values.length > 0) {
-                    const upcomingWeekId = weeks.find(w => dayMap[w.weekId] !== undefined)?.weekId;
-                    const day = upcomingWeekId ? dayMap[upcomingWeekId] : values[values.length - 1];
-                    setMeetingDayOfWeek(day);
-                }
+                // Hierarquia de dia da reunião por semana (exceção → rodízio anual → vigente → fallback quinta)
+                setMeetingDayMap(authResult.meeting_day_by_week || {});
+                setMeetingSchedule(authResult.meeting_schedule || null);
             } catch (err) {
                 console.error('[AvailabilityPortal] Load error:', err);
                 setStatus('unauthorized');
@@ -503,14 +504,11 @@ export function PublisherAvailabilityPortal({ token }: PublisherAvailabilityPort
                                         Semana de {formatPtBR(weekId)} a {formatPtBR(endDate)}
                                     </span>
                                     {(() => {
-                                        const DIAS = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
                                         const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
-                                        const [y, m, d] = weekId.split('-').map(Number);
-                                        const base = new Date(y, m - 1, d);
-                                        const diff = (meetingDayOfWeek - base.getDay() + 7) % 7;
-                                        const meet = new Date(base);
-                                        meet.setDate(base.getDate() + diff);
-                                        const label = `${DIAS[meet.getDay()]}, ${meet.getDate()} de ${MESES[meet.getMonth()]}`;
+                                        const resolved = resolveMidweekMeetingInfo(weekId, meetingDayMap, meetingSchedule);
+                                        if (!resolved) return null;
+                                        const [, mStr, dStr] = resolved.isoDate.split('-');
+                                        const label = `${resolved.dayName}, ${Number(dStr)} de ${MESES[Number(mStr) - 1] || ''}`;
                                         return (
                                             <span style={{ color: '#94A3B8', fontSize: '11px' }}>{label}</span>
                                         );

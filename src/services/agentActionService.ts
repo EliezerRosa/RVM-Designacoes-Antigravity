@@ -25,6 +25,7 @@ import { permissionPolicyService } from './permissionPolicyService';
 import { isManuallyAssignable } from '../constants/s140Template';
 import { collectPublisherKnownNames, normalizePublisherLookupKey } from '../contracts/canonicalPublisherContract';
 import { hasMeetingOccurred, toLocalISODate } from '../utils/dateUtils';
+import { resolveEffectiveMidweekDow } from './meetingScheduleService';
 import { api } from './api';
 import { supabase } from '../lib/supabase';
 
@@ -777,8 +778,7 @@ export const agentActionService = {
                         };
                     }
 
-                    const meetingDays = await api.getSetting<Record<string, number>>('s89_meeting_day_by_week', {});
-                    const meetingDay = meetingDays[completePartCheck.weekId] ?? 4;
+                    const meetingDay = await resolveEffectiveMidweekDow(completePartCheck.weekId);
                     if (!hasMeetingOccurred(completePartCheck.weekId, meetingDay)) {
                         return {
                             success: false,

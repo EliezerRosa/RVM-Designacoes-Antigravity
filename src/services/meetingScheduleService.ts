@@ -226,6 +226,93 @@ export function resolveMidweekMeetingInfo(
     };
 }
 
+export interface ResolvedWeekendMeeting {
+    weekId: string;
+    dayOfWeek: number;    // 0=Dom, 6=Sáb (JS getDay)
+    isoDow: number;       // 6=Sáb, 7=Dom
+    time: string;         // "18:00" | "19:00"
+    isoDate: string;      // YYYY-MM-DD
+    brDate: string;       // DD/MM/YYYY
+    dayName: string;      // "domingo" | "sábado"
+    fullLabel: string;    // "sábado, 09/01/2027"
+    source: 'rotation' | 'current' | 'default';
+    rotationNote?: string;
+}
+
+export function normalizeWeekendIsoDow(value?: unknown): number | null {
+    const n = typeof value === 'number' ? value : Number(value);
+    if (n === 0 || n === 7) return 7; // Domingo
+    if (n === 6) return 6;            // Sábado
+    return null;
+}
+
+/**
+ * Resolve de forma determinística a data efetiva da reunião de fim de semana
+ * (ex.: Domingo 03/01/2027 antes de 2027-01-06 vs Sábado 09/01/2027 a partir de 2027-01-06).
+ */
+export function resolveWeekendMeetingInfo(
+    weekId: string,
+    schedule?: CongregationMeetingScheduleConfig | null,
+): ResolvedWeekendMeeting | null {
+    const base = parseIsoDateUtc(weekId);
+    if (!base) return null;
+
+    let isoDow = DEFAULT_WEEKEND_DOW;
+    let time = DEFAULT_WEEKEND_TIME;
+    let source: ResolvedWeekendMeeting['source'] = 'default';
+    let rotationNote: string | undefined;
+
+    if (schedule) {
+        const rotations = Array.isArray(schedule.rotations) ? [...schedule.rotations] : [];
+        const sorted = rotations
+            .filter(r => Boolean(parseIsoDateUtc(r?.effectiveFrom)))
+            .sort((a, b) => String(b.effectiveFrom).localeCompare(String(a.effectiveFrom)));
+
+        let matchedRotation = false;
+        for (const rot of sorted) {
+            const rotIsoDow = normalizeWeekendIsoDow(rot.weekendDow) ?? DEFAULT_WEEKEND_DOW;
+            const rotJsDow = rotIsoDow === 7 ? 0 : rotIsoDow;
+            const candDate = computeMeetingDateInWeek(weekId, rotJsDow);
+            const candIso = candDate ? toIsoUtc(candDate) : weekId;
+            if (candIso >= rot.effectiveFrom) {
+                isoDow = rotIsoDow;
+                time = normalizeTimeHHMM(rot.weekendTime, DEFAULT_WEEKEND_TIME);
+                source = 'rotation';
+                rotationNote = rot.note;
+                matchedRotation = true;
+                break;
+            }
+        }
+
+        if (!matchedRotation && schedule.current) {
+            isoDow = normalizeWeekendIsoDow(schedule.current.weekendDow) ?? DEFAULT_WEEKEND_DOW;
+            time = normalizeTimeHHMM(schedule.current.weekendTime, DEFAULT_WEEKEND_TIME);
+            source = 'current';
+        }
+    }
+
+    const jsDow = isoDow === 7 ? 0 : isoDow;
+    const meetingDate = computeMeetingDateInWeek(weekId, jsDow) || base;
+    const isoDate = toIsoUtc(meetingDate);
+    const dd = String(meetingDate.getUTCDate()).padStart(2, '0');
+    const mm = String(meetingDate.getUTCMonth() + 1).padStart(2, '0');
+    const yyyy = String(meetingDate.getUTCFullYear());
+    const dayName = DIAS_PT[meetingDate.getUTCDay()] || 'domingo';
+
+    return {
+        weekId,
+        dayOfWeek: jsDow,
+        isoDow,
+        time,
+        isoDate,
+        brDate: `${dd}/${mm}/${yyyy}`,
+        dayName,
+        fullLabel: `${dayName}, ${dd}/${mm}/${yyyy}`,
+        source,
+        rotationNote,
+    };
+}
+
 /**
  * Link informativo opcional para conferência do horário publicado no JW.org
  * ("Encontre uma Reunião"), referenciando o número da congregação.

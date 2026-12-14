@@ -6,6 +6,7 @@
 
 import { supabase } from '../lib/supabase';
 import { fetchAllRows } from './supabasePagination';
+import { loadMeetingScheduleBundle, resolveMidweekMeetingInfo } from './meetingScheduleService';
 import type { WorkbookPart, WorkbookBatch, Publisher } from '../types';
 import { WorkbookStatus } from '../types';
 import type { RealtimeChannel } from '@supabase/supabase-js';
@@ -1124,43 +1125,16 @@ export const workbookService = {
             return 0;
         }
 
-        // Carregar mapa de dia da reunião por semana (gravado pelo modal S-89).
-        // Formato: { [weekId: YYYY-MM-DD]: dayOfWeek (0=dom … 6=sáb), default=4=quinta }
-        const DEFAULT_MEETING_DOW = 4;
-        let meetingDayMap: Record<string, number> = {};
-        try {
-            const { data: settingRow } = await supabase
-                .from('app_settings')
-                .select('value')
-                .eq('key', 's89_meeting_day_by_week')
-                .maybeSingle();
-            if (settingRow?.value && typeof settingRow.value === 'object') {
-                meetingDayMap = settingRow.value as Record<string, number>;
-            }
-        } catch {
-            // Falha ao carregar setting: usa default para todas as semanas
-        }
+        // Carregar hierarquia canônica (exceção semanal → rodízio anual → horário vigente → fallback quinta).
+        const { overrides: meetingDayMap, schedule: meetingSchedule } = await loadMeetingScheduleBundle();
 
-        // Manter apenas partes cuja reunião já ocorreu (meetingDate <= today).
-        // meetingDate = segunda-feira da semana + dias até o dia configurado no S-89 modal.
+        // Manter apenas partes cuja reunião já ocorreu (meetingDate < today).
         const partIds = candidateParts
             .filter(p => {
                 const weekId = p.date; // date === weekId === segunda-feira da semana
-                const rawDow = meetingDayMap[weekId];
-                const dow = typeof rawDow === 'number' && rawDow >= 0 && rawDow <= 6
-                    ? rawDow
-                    : DEFAULT_MEETING_DOW;
-                // Calcular data real da reunião a partir da segunda-feira
-                const [y, m, d] = weekId.split('-').map(Number);
-                const monday = new Date(y, m - 1, d); // midnight local
-                const daysToMeeting = (dow - monday.getDay() + 7) % 7;
-                monday.setDate(monday.getDate() + daysToMeeting);
-                const meetingDateStr = [
-                    monday.getFullYear(),
-                    String(monday.getMonth() + 1).padStart(2, '0'),
-                    String(monday.getDate()).padStart(2, '0'),
-                ].join('-');
-                return meetingDateStr < today;
+                const info = resolveMidweekMeetingInfo(weekId, meetingDayMap, meetingSchedule);
+                if (!info) return false;
+                return info.isoDate < today;
             })
             .map(p => p.id);
 

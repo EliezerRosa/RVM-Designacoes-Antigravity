@@ -21,9 +21,9 @@ import { zapiOrchestrator } from './zapiOrchestrator';
 import { generateS89PngBase64 } from './s89Generator';
 import { api } from './api';
 import { supabase } from '../lib/supabase';
+import { resolveEffectiveMidweekDow } from './meetingScheduleService';
 
 const WEEK_PUBLISHED_KEY = 'week_published';
-const S89_MEETING_DAY_SETTING_KEY = 's89_meeting_day_by_week';
 const DEFAULT_MEETING_DAY_OF_WEEK = 4;
 
 export interface PublishResult {
@@ -242,8 +242,7 @@ export function resolveS89CardParams(part: WorkbookPart, weekParts: WorkbookPart
 
 async function getMeetingDayOfWeek(weekId: string): Promise<number> {
     try {
-        const map = await api.getSetting<Record<string, number>>(S89_MEETING_DAY_SETTING_KEY, {});
-        return normalizeMeetingDayOfWeek(map[weekId]);
+        return await resolveEffectiveMidweekDow(weekId);
     } catch {
         return DEFAULT_MEETING_DAY_OF_WEEK;
     }

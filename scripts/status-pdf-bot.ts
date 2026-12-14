@@ -1,6 +1,12 @@
 import { createClient } from '@supabase/supabase-js';
 import puppeteer from 'puppeteer';
 import {
+  CONGREGATION_MEETING_SCHEDULE_KEY,
+  S89_MEETING_DAY_SETTING_KEY,
+  resolveMidweekMeetingInfo,
+  type CongregationMeetingScheduleConfig,
+} from '../src/services/meetingScheduleService';
+import {
   captureBotException,
   flushBotSentry,
   initBotSentry,
@@ -101,20 +107,19 @@ async function main() {
   console.log("Iniciando Status PDF Bot...");
   const now = new Date();
   
-  // 1. Carregar configuração de reunião e Semanas Publicadas (O filtro mestre)
-  const { data: mdData } = await supabase.from('app_settings').select('value').eq('key', 'meeting_days').maybeSingle();
-  const meetingDays = (mdData?.value as Record<string, number>) || {};
+  // 1. Carregar configuração canônica de reunião (exceção → rodízio anual → vigente → fallback) e Semanas Publicadas
+  const { data: schedRows } = await supabase
+    .from('app_settings')
+    .select('key, value')
+    .in('key', [S89_MEETING_DAY_SETTING_KEY, CONGREGATION_MEETING_SCHEDULE_KEY]);
+  const meetingDays = ((schedRows || []).find(r => r.key === S89_MEETING_DAY_SETTING_KEY)?.value as Record<string, number>) || {};
+  const meetingSchedule = ((schedRows || []).find(r => r.key === CONGREGATION_MEETING_SCHEDULE_KEY)?.value as CongregationMeetingScheduleConfig) || null;
 
   function calculateMeetingDate(wId: string): Date | null {
-      const dp = wId.split('-');
-      if (dp.length !== 3) return null;
-      const baseDate = new Date(parseInt(dp[0]), parseInt(dp[1]) - 1, parseInt(dp[2]));
-      const dow = meetingDays[wId] ?? 4; // fallback quinta-feira
-      const daysToMeeting = (dow - baseDate.getDay() + 7) % 7;
-      const meetingDate = new Date(baseDate);
-      meetingDate.setDate(meetingDate.getDate() + daysToMeeting);
-      // Set to end of day to include the day of the meeting
-      meetingDate.setHours(23, 59, 59, 999);
+      const resolved = resolveMidweekMeetingInfo(wId, meetingDays, meetingSchedule);
+      if (!resolved) return null;
+      const [y, m, d] = resolved.isoDate.split('-').map(Number);
+      const meetingDate = new Date(y, m - 1, d, 23, 59, 59, 999);
       return meetingDate;
   }
 
