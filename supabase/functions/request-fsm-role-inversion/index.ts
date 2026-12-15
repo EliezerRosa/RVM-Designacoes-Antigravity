@@ -516,6 +516,27 @@ serve(async (req) => {
     publisher_id: partnerId,
   });
 
+  // 8B. Log Canônico 5 W's (`activity_logs` -> `admin_get_canonical_5w_log`)
+  try {
+    const channelLabel =
+      shell === "conversa"
+        ? "UI 2 (Conversa)"
+        : shell === "mobile"
+        ? "UI 3 (Mobile)"
+        : shell === "classic_rvm"
+        ? "UI 1 (Clássico)"
+        : "UI 4 (Desktop)";
+    await supabase.from("activity_logs").insert({
+      type: "FSM_INVERSION_REQUESTED",
+      publisher_name: forwardedByLeadership ? callerDisplayName : titularName,
+      part_id: String(targetPart.id),
+      status: "PENDING",
+      details: `Pedido de inversão FSM (Titular → Ajudante) via ${channelLabel} em "${tipoParte}" (${meetingLabel}): ${titularName} → ${partnerName} (aguarda confirmação do parceiro).`,
+    });
+  } catch (actErr) {
+    console.warn("[request-fsm-role-inversion] Falha não-bloqueante ao gravar activity_logs:", actErr);
+  }
+
   // 9. Recibo ao Titular no WhatsApp reforçando que aguarda confirmação do parceiro
   const titularCleanPhone = cleanPhone(titularData.phone || titularData.contact_phone);
   if (titularCleanPhone.length >= 10) {

@@ -1489,6 +1489,13 @@ async function processWebhookPayload(body: any) {
                     author_label: String(rpcRes.new_titular_name),
                     author_email: null,
                   });
+                  await supabase.from("activity_logs").insert({
+                    type: "FSM_INVERSION_ACCEPTED",
+                    publisher_name: String(rpcRes.new_titular_name),
+                    part_id: String(rpcRes.titular_part_id),
+                    status: "ACCEPTED",
+                    details: `Inversão FSM aceita pelo parceiro via WhatsApp em "${partLabel}" (${meetingLabel}): ${rpcRes.new_titular_name} assumiu Titular e ${rpcRes.new_assistant_name} assumiu Ajudante.`,
+                  });
                 } catch (auditErr) {
                   console.warn("[zapi-smart-webhook] Falha não-bloqueante ao auditar inversão aceita:", auditErr);
                 }
@@ -1556,6 +1563,16 @@ async function processWebhookPayload(body: any) {
                   })
                   .eq("id", invReq.id)
                   .eq("status", "pending");
+
+                try {
+                  await supabase.from("activity_logs").insert({
+                    type: "FSM_INVERSION_DECLINED",
+                    publisher_name: String(invReq.partner_publisher_name),
+                    part_id: String(invReq.titular_part_id),
+                    status: "DECLINED",
+                    details: `Inversão FSM recusada ("Manter como está") pelo parceiro ${invReq.partner_publisher_name} via WhatsApp em "${partLabel}" (${meetingLabel}); papéis originais mantidos.`,
+                  });
+                } catch { /* non-blocking */ }
 
                 // 1. Retorno cordial ao parceiro
                 outboundReply =

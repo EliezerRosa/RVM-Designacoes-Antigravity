@@ -407,6 +407,14 @@ serve(async (req) => {
         author_label: String(rpcRes.new_titular_name),
         author_email: user.email || null,
       });
+
+      await supabase.from("activity_logs").insert({
+        type: "FSM_INVERSION_ACCEPTED",
+        publisher_name: String(rpcRes.new_titular_name),
+        part_id: String(rpcRes.titular_part_id),
+        status: "ACCEPTED",
+        details: `Inversão FSM aceita pelo parceiro via ${channelLabel} em "${partLabel}" (${meetingLabel}): ${rpcRes.new_titular_name} assumiu Titular e ${rpcRes.new_assistant_name} assumiu Ajudante.`,
+      });
     } catch (auditErr) {
       console.warn("[respond-fsm-role-inversion] Falha não-bloqueante ao auditar aceite:", auditErr);
     }
@@ -495,6 +503,19 @@ serve(async (req) => {
       status: invReq.status,
       error: `Esta solicitação de inversão (${partLabel} · ${meetingLabel}) já foi encerrada anteriormente.`,
     });
+  }
+
+  // Log Canônico 5 W's (`activity_logs` -> `admin_get_canonical_5w_log`)
+  try {
+    await supabase.from("activity_logs").insert({
+      type: "FSM_INVERSION_DECLINED",
+      publisher_name: String(invReq.partner_publisher_name),
+      part_id: String(invReq.titular_part_id),
+      status: "DECLINED",
+      details: `Inversão FSM recusada ("Manter como está") pelo parceiro ${invReq.partner_publisher_name} via ${channelLabel} em "${partLabel}" (${meetingLabel}); papéis originais mantidos (${invReq.requester_publisher_name} Titular / ${invReq.partner_publisher_name} Ajudante).`,
+    });
+  } catch (actErr) {
+    console.warn("[respond-fsm-role-inversion] Falha não-bloqueante ao gravar activity_logs (decline):", actErr);
   }
 
   // 1. Retorno cordial no WhatsApp ao parceiro
