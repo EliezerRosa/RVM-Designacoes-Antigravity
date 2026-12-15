@@ -558,6 +558,7 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
             // Texto e link de disponibilidade pessoal (mesma fonte da verdade)
             let rawMessage = editingMessages[part.id];
             let availabilityUrl: string | undefined = undefined;
+            let canInvertTitularToHelper = false;
             try {
                 const prep = await communicationService.prepareS89Message(
                     part as any, publishers, weekParts,
@@ -568,6 +569,7 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
                     setEditingMessages(prev => ({ ...prev, [part.id]: prep.content }));
                 }
                 availabilityUrl = prep.availabilityUrl;
+                canInvertTitularToHelper = Boolean(prep.canInvertTitularToHelper);
             } catch (err) {
                 console.warn('[S89Modal/zapi] Falha ao gerar mensagem/link:', err);
             }
@@ -589,7 +591,16 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
 
             // Envio individual (manual): sem idempotência — pode reenviar.
             const foundPub = publishers.find(p => p.name === publisherName);
-            const result = await zapiOrchestrator.sendS89Direct(part.id, String(phone), cleanMessage, imageBase64, undefined, availabilityUrl, foundPub?.id);
+            const result = await zapiOrchestrator.sendS89Direct(
+                part.id,
+                String(phone),
+                cleanMessage,
+                imageBase64,
+                undefined,
+                availabilityUrl,
+                foundPub?.id,
+                { canInvertTitularToHelper }
+            );
 
             await communicationService.logNotification({
                 type: 'S89',

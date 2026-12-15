@@ -646,11 +646,28 @@ async function processWebhookPayload(body: any) {
     // VIA A: Botão Clicado ou Opção de Lista Selecionada
     let leadershipDecisionKind: "removed" | "privilege" = "removed";
     let targetIncidentId: string | null = null;
+    let targetInversionRequestId: string | null = null;
+    let targetPreferencePubId: string | null = null;
     if (buttonId) {
       matchedBy = listRowId ? "LIST_OPTION" : "BUTTON";
       const bIdUpper = String(buttonId).toUpperCase().trim();
       const splitBtn = String(buttonId).split(":");
-      if (bIdUpper.startsWith("TROCAR_EXCLUIDO_SIM:") || bIdUpper.startsWith("TROCAR_PRIVILEGIO_SIM:")) {
+      if (bIdUpper.startsWith("INVERTER_TITULAR_AJUDANTE:")) {
+        detectedIntent = "INVERTER_TITULAR_AJUDANTE";
+        targetPartId = splitBtn[1]?.trim() || null;
+      } else if (bIdUpper.startsWith("ACEITAR_INVERSAO:")) {
+        detectedIntent = "ACEITAR_INVERSAO";
+        targetInversionRequestId = splitBtn[1]?.trim() || null;
+      } else if (bIdUpper.startsWith("RECUSAR_INVERSAO:")) {
+        detectedIntent = "RECUSAR_INVERSAO";
+        targetInversionRequestId = splitBtn[1]?.trim() || null;
+      } else if (bIdUpper.startsWith("REVERTER_NAO_PARTICIPAR:")) {
+        detectedIntent = "REVERTER_NAO_PARTICIPAR";
+        targetPreferencePubId = splitBtn[1]?.trim() || null;
+      } else if (bIdUpper.startsWith("REVERTER_SO_AJUDANTE:")) {
+        detectedIntent = "REVERTER_SO_AJUDANTE";
+        targetPreferencePubId = splitBtn[1]?.trim() || null;
+      } else if (bIdUpper.startsWith("TROCAR_EXCLUIDO_SIM:") || bIdUpper.startsWith("TROCAR_PRIVILEGIO_SIM:")) {
         detectedIntent = "APROVAR_TROCA_EXCLUIDO";
         leadershipDecisionKind = bIdUpper.startsWith("TROCAR_PRIVILEGIO_") ? "privilege" : "removed";
         targetPartId = splitBtn[1]?.trim() || null;
@@ -804,7 +821,13 @@ async function processWebhookPayload(body: any) {
       }
     }
 
-    if (!targetPartId && recentDispatch?.part_id) {
+    const isNonPartExplicitIntent =
+      detectedIntent === "ACEITAR_INVERSAO" ||
+      detectedIntent === "RECUSAR_INVERSAO" ||
+      detectedIntent === "REVERTER_NAO_PARTICIPAR" ||
+      detectedIntent === "REVERTER_SO_AJUDANTE";
+
+    if (!targetPartId && !isNonPartExplicitIntent && recentDispatch?.part_id) {
       const candidatePartId = recentDispatch.part_id.replace(/-(titular|ajudante)$/i, "");
       // Verifica se a designação associada ao dispatch ainda está pendente de resposta (ENVIADA)
       const { data: partCheck } = await supabase
@@ -1183,6 +1206,536 @@ async function processWebhookPayload(body: any) {
             senderPhone,
             `ℹ️ *Decisão registrada*\n\n*${pubName}* decidiu *manter desta vez* a designação de *${currentAssignee}* em *${tipoParte}*${partDateStr} (${whenBr}).`
           );
+        }
+      }
+    }
+
+    // CENÁRIO 0B: INVERSÃO BILATERAL FSM (SENTIDO ÚNICO: TITULAR → AJUDANTE) — SOLICITAÇÃO DO TITULAR
+    else if (detectedIntent === "INVERTER_TITULAR_AJUDANTE") {
+      if (!targetPart) {
+        actionTaken = "IGNORED_PART_NOT_FOUND";
+      } else if (targetPart.status === "CONCLUIDA" || targetPart.status === "CANCELADA" || targetPart.status === "REJEITADA" || targetPart.status === "EM_SUBSTITUICAO") {
+        actionTaken = "ALREADY_PROCESSED";
+        outboundReply = `ℹ️ ${greeting}, ${honorific} *${pubName}*. Esta designação não está mais disponível para inversão de papéis.`;
+        await dispatchTextMessage(replyPhone, outboundReply);
+      } else if (targetPart.funcao !== "Titular") {
+        actionTaken = "IGNORED_NOT_TITULAR";
+        outboundReply = `ℹ️ ${greeting}, ${honorific} *${pubName}*. A opção de inverter papéis é válida apenas no sentido *Titular → Ajudante*.`;
+        await dispatchTextMessage(replyPhone, outboundReply);
+      } else if (targetPart.resolved_publisher_id && String(targetPart.resolved_publisher_id) !== String(publisherData?.id)) {
+        actionTaken = "ALREADY_REASSIGNED";
+        outboundReply = `⚠️ ${greeting}, ${honorific} *${pubName}*. Esta designação já foi atualizada para outro publicador.`;
+        await dispatchTextMessage(replyPhone, outboundReply);
+      } else if (!isDemonstrationPartRow(targetPart)) {
+        actionTaken = "IGNORED_NOT_DEMONSTRATION";
+        outboundReply = `ℹ️ ${greeting}, ${honorific} *${pubName}*. A inversão de papéis aplica-se apenas a demonstrações com parceiro na seção Faça Seu Melhor no Ministério.`;
+        await dispatchTextMessage(replyPhone, outboundReply);
+      } else {
+        const assistantPart = await findPairedAssistantPart(targetPart);
+        const partnerRow = assistantPart && allPubs
+          ? (
+            (assistantPart.resolved_publisher_id
+              ? allPubs.find((p: any) => String(p.id) === String(assistantPart.resolved_publisher_id))
+              : undefined) ||
+            allPubs.find((p: any) =>
+              String(p.data?.name || "").trim().toLowerCase() ===
+              String(assistantPart.resolved_publisher_name || assistantPart.raw_publisher_name || "").trim().toLowerCase()
+            )
+          )
+          : undefined;
+
+        const partnerId = partnerRow ? String(partnerRow.id) : String(assistantPart?.resolved_publisher_id || "");
+        const partnerName = String(partnerRow?.data?.name || assistantPart?.resolved_publisher_name || assistantPart?.raw_publisher_name || "").trim();
+        const partnerPhone = String(partnerRow?.data?.phone || partnerRow?.data?.contact_phone || "").trim();
+        const partnerCleanPhone = partnerPhone.replace(/\D/g, "");
+        const partnerData = partnerRow?.data || {};
+        const partnerHonorific = getHonorific(partnerData.gender || "brother");
+
+        const partnerEligibleForInversion =
+          Boolean(assistantPart && partnerId && partnerName && partnerCleanPhone.length >= 10) &&
+          partnerId !== String(publisherData.id) &&
+          partnerData.isServing !== false &&
+          partnerData.isHelperOnly !== true &&
+          partnerData.isNotQualified !== true &&
+          partnerData.requestedNoParticipation !== true;
+
+        if (!assistantPart || !partnerEligibleForInversion) {
+          actionTaken = "FSM_INVERSION_PARTNER_UNAVAILABLE";
+          outboundReply = `ℹ️ ${greeting}, ${honorific} *${pubName}*. No momento não foi possível encaminhar a inversão automática porque o parceiro desta demonstração não está disponível para atuar como Titular ou não possui telefone cadastrado. Caso precise de ajuste, fale diretamente com o irmão responsável pela reunião. 🙏`;
+          await dispatchTextMessage(replyPhone, outboundReply);
+        } else {
+          const tipoParte = targetPart.part_title || targetPart.tipo_parte || "Demonstração";
+          const meetingLabel = (await resolveEffectiveMeetingDateLabel(targetPart.week_id, targetPart.date)) || targetPart.date || "";
+          const nowInvIso = new Date().toISOString();
+
+          // REGRA TEMPORÁRIA (1-SHOT): ativada imediatamente no pedido do Titular,
+          // INDEPENDENTEMENTE de o parceiro aceitar ou recusar. Vale apenas para a próxima 1 demonstração.
+          try {
+            const { data: freshReqPub } = await supabase
+              .from("publishers")
+              .select("id, data")
+              .eq("id", publisherData.id)
+              .maybeSingle();
+            if (freshReqPub?.data) {
+              await supabase
+                .from("publishers")
+                .update({
+                  data: {
+                    ...freshReqPub.data,
+                    fsmNextAsHelperOnce: {
+                      active: true,
+                      sourceWeekId: String(targetPart.week_id),
+                      sourcePartId: String(targetPart.id),
+                      requestedAt: nowInvIso,
+                    },
+                  },
+                })
+                .eq("id", freshReqPub.id);
+            }
+          } catch (flagErr) {
+            console.error("[zapi-smart-webhook] Falha ao gravar fsmNextAsHelperOnce:", flagErr);
+          }
+
+          // Verifica se já existe pedido pendente para esta mesma parte/dupla
+          const { data: existingPending } = await supabase
+            .from("fsm_role_inversion_requests")
+            .select("*")
+            .eq("titular_part_id", targetPart.id)
+            .eq("requester_publisher_id", String(publisherData.id))
+            .eq("partner_publisher_id", partnerId)
+            .eq("status", "pending")
+            .order("requested_at", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+
+          if (existingPending) {
+            const minsAgo = (Date.now() - new Date(existingPending.requested_at || 0).getTime()) / (1000 * 60);
+            if (minsAgo < 5) {
+              actionTaken = "IGNORED_RECENT_DUPLICATE";
+            } else {
+              actionTaken = "FSM_INVERSION_ALREADY_PENDING";
+              outboundReply = `ℹ️ ${greeting}, ${honorific} *${pubName}*. Já encaminhamos seu pedido de inversão de *${tipoParte}* (${meetingLabel}) para *${partnerName}* e estamos aguardando a resposta. Caso prefira manter como está, nada será alterado. 🙏`;
+              await dispatchTextMessage(replyPhone, outboundReply);
+            }
+          } else {
+            const { data: insertedReq, error: insErr } = await supabase
+              .from("fsm_role_inversion_requests")
+              .insert({
+                week_id: String(targetPart.week_id),
+                titular_part_id: targetPart.id,
+                assistant_part_id: assistantPart.id,
+                requester_publisher_id: String(publisherData.id),
+                requester_publisher_name: pubName,
+                partner_publisher_id: partnerId,
+                partner_publisher_name: partnerName,
+                part_title: tipoParte,
+                status: "pending",
+                requested_at: nowInvIso,
+              })
+              .select("*")
+              .single();
+
+            if (insErr || !insertedReq) {
+              console.error("[zapi-smart-webhook] Erro ao inserir fsm_role_inversion_requests:", insErr);
+              actionTaken = "FSM_INVERSION_DB_ERROR";
+              outboundReply = `⚠️ ${greeting}, ${honorific} *${pubName}*. Não foi possível registrar o pedido de inversão no momento. Tente novamente em instantes ou avise o responsável pela reunião.`;
+              await dispatchTextMessage(replyPhone, outboundReply);
+            } else {
+              const partnerMsg =
+                `🔄 *Pedido de Inversão de Papéis — Faça Seu Melhor no Ministério*\n\n` +
+                `${greeting}, ${partnerHonorific} *${partnerName}*! 🙏\n\n` +
+                `*${pubName}* (designado(a) como *Titular* da parte *${tipoParte}* na reunião de *${meetingLabel}*) perguntou se haveria possibilidade de vocês *inverterem os papéis* nesta apresentação:\n\n` +
+                `• *Novo Titular:* ${partnerName}\n` +
+                `• *Novo Ajudante:* ${pubName}\n\n` +
+                `Você fica totalmente à vontade para decidir: caso prefira manter como está, basta tocar em *"❌ Manter como está"* e nada será alterado.\n\n` +
+                `O que prefere fazer?`;
+
+              const partnerSend = await dispatchButtonActions(partnerPhone, partnerMsg, [
+                { id: `ACEITAR_INVERSAO:${insertedReq.id}`, type: "REPLY", label: "✅ Aceitar inversão" },
+                { id: `RECUSAR_INVERSAO:${insertedReq.id}`, type: "REPLY", label: "❌ Manter como está" },
+              ]);
+
+              if (!partnerSend.ok) {
+                await dispatchTextMessage(partnerPhone, partnerMsg);
+              } else if (partnerSend.messageId) {
+                await supabase
+                  .from("fsm_role_inversion_requests")
+                  .update({ partner_dispatch_message_id: partnerSend.messageId })
+                  .eq("id", insertedReq.id);
+              }
+
+              await supabase.from("zapi_dispatch_log").insert({
+                part_id: String(assistantPart.id),
+                dispatch_type: "PEDIDO_INVERSAO_FSM",
+                recipient_phone: partnerCleanPhone,
+                status: partnerSend.ok ? "SUCCESS" : "ERROR",
+                message_id: partnerSend.messageId || null,
+                publisher_id: partnerId,
+              });
+
+              outboundReply =
+                `🔄 *Pedido de Inversão Enviado!*\n\n` +
+                `${greeting}, ${honorific} *${pubName}*! Encaminhamos a sua solicitação para *${partnerName}* sobre a parte *${tipoParte}* (reunião de *${meetingLabel}*).\n\n` +
+                `⚠️ *Lembrete:* A inversão depende da aceitação de *${partnerName}*. Caso não aceite, os papéis permanecem exatamente como foram designados e avisaremos você em seguida. 🙏`;
+              await dispatchTextMessage(replyPhone, outboundReply);
+              actionTaken = "FSM_INVERSION_REQUESTED";
+            }
+          }
+        }
+      }
+    }
+
+    // CENÁRIO 0C: INVERSÃO BILATERAL FSM — RESPOSTA DO PARCEIRO (ACEITAR / RECUSAR)
+    else if (detectedIntent === "ACEITAR_INVERSAO" || detectedIntent === "RECUSAR_INVERSAO") {
+      if (!targetInversionRequestId) {
+        actionTaken = "IGNORED_INVERSION_ID_MISSING";
+      } else {
+        const { data: invReq } = await supabase
+          .from("fsm_role_inversion_requests")
+          .select("*")
+          .eq("id", targetInversionRequestId)
+          .maybeSingle();
+
+        if (!invReq) {
+          actionTaken = "IGNORED_INVERSION_NOT_FOUND";
+          outboundReply = `ℹ️ ${greeting}, ${honorific} *${pubName}*. Não localizamos este pedido de inversão (ele pode ter sido cancelado ou já encerrado).`;
+          await dispatchTextMessage(replyPhone, outboundReply);
+        } else {
+          // Refina publisherData para celulares compartilhados
+          const exactPartner = possiblePublishers.find(
+            (p) => String(p.id) === String(invReq.partner_publisher_id)
+          );
+          if (!exactPartner) {
+            actionTaken = "IGNORED_UNAUTHORIZED_PARTNER";
+          } else {
+            publisherData = exactPartner;
+            pubName = exactPartner.name;
+            const partnerReplyPhone = exactPartner.phone || replyPhone;
+            const partnerHonorific = getHonorific(exactPartner.gender || "brother");
+
+            const requesterRow = (allPubs || []).find((p: any) => String(p.id) === String(invReq.requester_publisher_id));
+            const requesterPhone = String(requesterRow?.data?.phone || requesterRow?.data?.contact_phone || "").trim();
+            const requesterHonorific = getHonorific(requesterRow?.data?.gender || "brother");
+
+            const { data: titPartSnap } = await supabase
+              .from("workbook_parts")
+              .select("id, week_id, date, status, part_title, tipo_parte")
+              .eq("id", invReq.titular_part_id)
+              .maybeSingle();
+            const meetingLabel =
+              (await resolveEffectiveMeetingDateLabel(invReq.week_id, titPartSnap?.date)) ||
+              titPartSnap?.date ||
+              invReq.week_id;
+            const partLabel = invReq.part_title || titPartSnap?.part_title || titPartSnap?.tipo_parte || "Demonstração";
+
+            if (detectedIntent === "ACEITAR_INVERSAO") {
+              const { data: rpcRes, error: rpcErr } = await supabase.rpc("accept_fsm_role_inversion", {
+                p_request_id: invReq.id,
+                p_partner_publisher_id: String(exactPartner.id),
+              });
+
+              if (rpcErr || !rpcRes) {
+                console.error("[zapi-smart-webhook] Erro na RPC accept_fsm_role_inversion:", rpcErr);
+                actionTaken = "FSM_INVERSION_RPC_ERROR";
+                outboundReply = `⚠️ ${greeting}, ${partnerHonorific} *${pubName}*. Ocorreu um erro técnico ao confirmar a inversão. Por favor, avise o responsável pela reunião.`;
+                await dispatchTextMessage(partnerReplyPhone, outboundReply);
+              } else if (rpcRes.code === "ALREADY_DECIDED") {
+                actionTaken = "ALREADY_PROCESSED";
+                const statusTxt =
+                  rpcRes.status === "accepted"
+                    ? "já havia sido confirmada anteriormente"
+                    : rpcRes.status === "declined"
+                    ? "já havia sido encerrada mantendo os papéis originais"
+                    : "já havia sido encerrada anteriormente";
+                outboundReply = `ℹ️ ${greeting}, ${partnerHonorific} *${pubName}*. A solicitação de inversão de *${partLabel}* (${meetingLabel}) ${statusTxt}. 🙏`;
+                await dispatchTextMessage(partnerReplyPhone, outboundReply);
+              } else if (!rpcRes.ok) {
+                actionTaken = `FSM_INVERSION_REJECTED_${String(rpcRes.code || "INVALID")}`;
+                outboundReply = `ℹ️ ${greeting}, ${partnerHonorific} *${pubName}*. Esta designação (*${partLabel}*, ${meetingLabel}) sofreu alteração no programa antes da confirmação, portanto a inversão não pôde ser aplicada. 🙏`;
+                await dispatchTextMessage(partnerReplyPhone, outboundReply);
+              } else {
+                const nowAccIso = new Date().toISOString();
+                // Registra confirmações oficiais para ambos os slots invertidos
+                try {
+                  await supabase.from("confirmation_portal_responses").insert([
+                    {
+                      part_id: String(rpcRes.titular_part_id),
+                      publisher_id: String(rpcRes.new_titular_id),
+                      response: "confirmed",
+                      part_status_after: "DESIGNADA",
+                      trust_level: "zapi",
+                      created_at: nowAccIso,
+                    },
+                    {
+                      part_id: String(rpcRes.assistant_part_id),
+                      publisher_id: String(rpcRes.new_assistant_id),
+                      response: "confirmed",
+                      part_status_after: "DESIGNADA",
+                      trust_level: "zapi",
+                      created_at: nowAccIso,
+                    },
+                  ]);
+                  await supabase.from("confirmation_change_notifications").insert({
+                    part_id: String(rpcRes.titular_part_id),
+                    publisher_id: String(rpcRes.new_titular_id),
+                    publisher_name: String(rpcRes.new_titular_name),
+                    severity: "info",
+                    summary: `Inversão FSM aceita em "${partLabel}" (${meetingLabel}): ${rpcRes.new_titular_name} assumiu Titular e ${rpcRes.new_assistant_name} assumiu Ajudante.`,
+                    response: "confirmed",
+                    reason: "Inversão Titular → Ajudante aceita pelo parceiro via WhatsApp",
+                    affected_part_ids: [String(rpcRes.titular_part_id), String(rpcRes.assistant_part_id)],
+                    affected_part_count: 2,
+                    source: "whatsapp_webhook",
+                    author_label: String(rpcRes.new_titular_name),
+                    author_email: null,
+                  });
+                } catch (auditErr) {
+                  console.warn("[zapi-smart-webhook] Falha não-bloqueante ao auditar inversão aceita:", auditErr);
+                }
+
+                // 1. Confirmação ao parceiro (novo Titular)
+                outboundReply =
+                  `✅ *Inversão Confirmada!*\n\n` +
+                  `${greeting}, ${partnerHonorific} *${rpcRes.new_titular_name}*! Muito obrigado pela sua disposição! 🙏\n\n` +
+                  `Os papéis da parte *${partLabel}* (reunião de *${meetingLabel}*) foram atualizados oficialmente:\n` +
+                  `• *Titular:* ${rpcRes.new_titular_name} (você)\n` +
+                  `• *Ajudante:* ${rpcRes.new_assistant_name}\n\n` +
+                  `Ambas as participações já constam como *confirmadas*. Que Jeová abençoe ricamente a sua preparação!`;
+                await dispatchTextMessage(partnerReplyPhone, outboundReply);
+
+                // 2. Aviso ao solicitante (novo Ajudante)
+                if (requesterPhone) {
+                  const reqNotice =
+                    `✅ *Inversão Aceita e Confirmada!*\n\n` +
+                    `${greeting}, ${requesterHonorific} *${rpcRes.new_assistant_name}*! *${rpcRes.new_titular_name}* aceitou gentilmente o seu pedido de inversão para a parte *${partLabel}* (reunião de *${meetingLabel}*).\n\n` +
+                    `Papéis atualizados oficialmente:\n` +
+                    `• *Titular:* ${rpcRes.new_titular_name}\n` +
+                    `• *Ajudante:* ${rpcRes.new_assistant_name} (você)\n\n` +
+                    `Ambas as participações já constam como *confirmadas*. Que Jeová abençoe a apresentação de vocês! 🙏`;
+                  const reqOk = await dispatchTextMessage(requesterPhone, reqNotice);
+                  await supabase.from("zapi_dispatch_log").insert({
+                    part_id: String(rpcRes.assistant_part_id),
+                    dispatch_type: "INVERSAO_FSM_CONFIRMADA",
+                    recipient_phone: requesterPhone.replace(/\D/g, ""),
+                    status: reqOk ? "SUCCESS" : "ERROR",
+                    message_id: null,
+                    publisher_id: String(rpcRes.new_assistant_id),
+                  });
+                }
+
+                // 3. Ciência informativa à liderança RVM (SRVM + Ajudante + Admin)
+                await notifyRvmLeadership(
+                  `🔄 *Inversão Titular ↔ Ajudante Confirmada*\n\n` +
+                  `📖 *Parte:* ${partLabel}\n` +
+                  `📅 *Reunião:* ${meetingLabel}\n` +
+                  `• *Novo Titular:* ${rpcRes.new_titular_name}\n` +
+                  `• *Novo Ajudante:* ${rpcRes.new_assistant_name} (solicitante)\n` +
+                  `🕒 *Quando:* ${formatNowBrtLabel()}\n` +
+                  `📌 *Situação:* Ambos confirmados (DESIGNADA) via WhatsApp.`,
+                  "ALERTA_INVERSAO_FSM",
+                  String(rpcRes.titular_part_id)
+                );
+
+                actionTaken = "FSM_INVERSION_ACCEPTED";
+              }
+            } else {
+              // RECUSAR_INVERSAO: nada muda na programação!
+              if (invReq.status !== "pending") {
+                actionTaken = "ALREADY_PROCESSED";
+                outboundReply = `ℹ️ ${greeting}, ${partnerHonorific} *${pubName}*. Esta solicitação de inversão de *${partLabel}* (${meetingLabel}) já foi encerrada anteriormente. 🙏`;
+                await dispatchTextMessage(partnerReplyPhone, outboundReply);
+              } else {
+                const nowDecIso = new Date().toISOString();
+                await supabase
+                  .from("fsm_role_inversion_requests")
+                  .update({
+                    status: "declined",
+                    responded_at: nowDecIso,
+                    updated_at: nowDecIso,
+                    response_note: "Parceiro optou por manter os papéis originais.",
+                  })
+                  .eq("id", invReq.id)
+                  .eq("status", "pending");
+
+                // 1. Retorno cordial ao parceiro
+                outboundReply =
+                  `👍 *Sem problema algum!*\n\n` +
+                  `${greeting}, ${partnerHonorific} *${invReq.partner_publisher_name}*! Mantivemos tudo exatamente como foi designado originalmente na parte *${partLabel}* (reunião de *${meetingLabel}*):\n` +
+                  `• *Titular:* ${invReq.requester_publisher_name}\n` +
+                  `• *Ajudante:* ${invReq.partner_publisher_name} (você)\n\n` +
+                  `Já avisamos *${invReq.requester_publisher_name}* com todo carinho. Muito obrigado pelo pronto retorno! 🙏`;
+                await dispatchTextMessage(partnerReplyPhone, outboundReply);
+
+                // 2. Retorno gentil ao solicitante (com botões típicos se ainda estiver PROPOSTA)
+                if (requesterPhone) {
+                  const stillPending = titPartSnap?.status === "PROPOSTA";
+                  let reqMsg =
+                    `ℹ️ *Retorno sobre o Pedido de Inversão*\n\n` +
+                    `${greeting}, ${requesterHonorific} *${invReq.requester_publisher_name}*. *${invReq.partner_publisher_name}* prefere manter os papéis como foram designados originalmente na parte *${partLabel}* (reunião de *${meetingLabel}*).\n\n` +
+                    `Portanto, nada foi alterado:\n` +
+                    `• *Titular:* ${invReq.requester_publisher_name} (você)\n` +
+                    `• *Ajudante:* ${invReq.partner_publisher_name}`;
+
+                  let reqSentOk = false;
+                  let reqMsgId: string | null = null;
+                  if (stillPending) {
+                    reqMsg += `\n\nPor favor, confirme abaixo se poderá realizar a parte como Titular:`;
+                    const btnRes = await dispatchButtonActions(requesterPhone, reqMsg, [
+                      { id: `CONFIRMAR:${invReq.titular_part_id}`, type: "REPLY", label: "✅ Confirmar" },
+                      { id: `RECUSAR:${invReq.titular_part_id}`, type: "REPLY", label: "❌ Não Poderei" },
+                    ]);
+                    reqSentOk = btnRes.ok;
+                    reqMsgId = btnRes.messageId || null;
+                    if (!reqSentOk) {
+                      reqSentOk = await dispatchTextMessage(requesterPhone, reqMsg);
+                    }
+                  } else {
+                    reqMsg += `\n\nQue Jeová abençoe a preparação de vocês! 🙏`;
+                    reqSentOk = await dispatchTextMessage(requesterPhone, reqMsg);
+                  }
+
+                  await supabase.from("zapi_dispatch_log").insert({
+                    part_id: String(invReq.titular_part_id),
+                    dispatch_type: "INVERSAO_FSM_RECUSADA",
+                    recipient_phone: requesterPhone.replace(/\D/g, ""),
+                    status: reqSentOk ? "SUCCESS" : "ERROR",
+                    message_id: reqMsgId,
+                    publisher_id: String(invReq.requester_publisher_id),
+                  });
+                }
+
+                actionTaken = "FSM_INVERSION_DECLINED";
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // CENÁRIO 0D: RECONVITE MENSAL — REVERSÃO DE PREFERÊNCIA (1 BOTÃO NATIVO)
+    else if (detectedIntent === "REVERTER_NAO_PARTICIPAR" || detectedIntent === "REVERTER_SO_AJUDANTE") {
+      const matchedSelf = targetPreferencePubId
+        ? possiblePublishers.find((p) => String(p.id) === String(targetPreferencePubId))
+        : undefined;
+
+      if (!matchedSelf) {
+        actionTaken = "IGNORED_UNAUTHORIZED_PREFERENCE";
+      } else {
+        publisherData = matchedSelf;
+        pubName = matchedSelf.name;
+        const selfPhone = matchedSelf.phone || replyPhone;
+        const selfHonorific = getHonorific(matchedSelf.gender || "brother");
+
+        const { data: freshPub } = await supabase
+          .from("publishers")
+          .select("id, data")
+          .eq("id", matchedSelf.id)
+          .maybeSingle();
+
+        if (!freshPub?.data) {
+          actionTaken = "IGNORED_PUBLISHER_NOT_FOUND";
+        } else if (detectedIntent === "REVERTER_NAO_PARTICIPAR") {
+          if (freshPub.data.requestedNoParticipation !== true) {
+            actionTaken = "PREFERENCE_ALREADY_REVERTED";
+            outboundReply = `✅ ${greeting}, ${selfHonorific} *${pubName}*! Seu cadastro já está liberado para receber designações normalmente. Muito obrigado pela sua disposição! 🙏`;
+            await dispatchTextMessage(selfPhone, outboundReply);
+          } else {
+            const nextData = {
+              ...freshPub.data,
+              requestedNoParticipation: false,
+              noParticipationReason: "",
+            };
+            await supabase
+              .from("publishers")
+              .update({ data: nextData })
+              .eq("id", freshPub.id);
+
+            outboundReply =
+              `✅ *Que alegria receber essa notícia!*\n\n` +
+              `${greeting}, ${selfHonorific} *${pubName}*! Atualizamos o seu cadastro e você já está novamente disponível para receber designações na Reunião Nossa Vida e Ministério Cristão.\n\n` +
+              `Ficamos muito felizes com o seu espírito disposto! Que Jeová abençoe ricamente o seu esforço. (Salmo 134:3) 🙏`;
+            await dispatchTextMessage(selfPhone, outboundReply);
+
+            try {
+              await supabase.from("confirmation_change_notifications").insert({
+                part_id: `preference:${freshPub.id}`,
+                publisher_id: String(freshPub.id),
+                publisher_name: pubName,
+                severity: "info",
+                summary: `${pubName} voltou a aceitar designações (desativou "Pediu para não participar" via botão mensal WhatsApp).`,
+                response: "confirmed",
+                reason: "Reconvite mensal WhatsApp",
+                affected_part_ids: [],
+                affected_part_count: 0,
+                source: "whatsapp_webhook",
+                author_label: pubName,
+                author_email: null,
+              });
+            } catch { /* non-blocking */ }
+
+            await notifyRvmLeadership(
+              `🌸 *Retorno de Participação — Reunião Vida e Ministério*\n\n` +
+              `👤 *Publicador:* ${pubName}\n` +
+              `📌 *Alteração:* Voltou a aceitar designações (desmarcou "Pediu para não participar")\n` +
+              `📍 *Origem:* Botão WhatsApp (Reconvite Mensal)\n` +
+              `🕒 *Quando:* ${formatNowBrtLabel()}`,
+              "ALERTA_RETORNO_PARTICIPACAO",
+              null
+            );
+
+            actionTaken = "REVERTED_NO_PARTICIPATION";
+          }
+        } else {
+          // REVERTER_SO_AJUDANTE: liga/desliga SOMENTE a flag `isHelperOnly` — nada mais!
+          if (freshPub.data.isHelperOnly !== true) {
+            actionTaken = "PREFERENCE_ALREADY_REVERTED";
+            outboundReply = `✅ ${greeting}, ${selfHonorific} *${pubName}*! A opção *"Só Ajudante"* já está desativada no seu cadastro. Muito obrigado pela sua disposição! 🙏`;
+            await dispatchTextMessage(selfPhone, outboundReply);
+          } else {
+            const nextData = {
+              ...freshPub.data,
+              isHelperOnly: false,
+            };
+            await supabase
+              .from("publishers")
+              .update({ data: nextData })
+              .eq("id", freshPub.id);
+
+            outboundReply =
+              `✅ *Que alegria receber essa notícia!*\n\n` +
+              `${greeting}, ${selfHonorific} *${pubName}*! Desativamos a opção *"Só Ajudante"* no seu cadastro para que você possa participar também como Titular nas próximas designações.\n\n` +
+              `Agradecemos muito pelo seu espírito disposto! Que Jeová abençoe ricamente o seu esforço. (Salmo 134:3) 🙏`;
+            await dispatchTextMessage(selfPhone, outboundReply);
+
+            try {
+              await supabase.from("confirmation_change_notifications").insert({
+                part_id: `preference:${freshPub.id}`,
+                publisher_id: String(freshPub.id),
+                publisher_name: pubName,
+                severity: "info",
+                summary: `${pubName} desativou a flag "Só Ajudante" via botão mensal WhatsApp (aceita atuar também como Titular).`,
+                response: "confirmed",
+                reason: "Reconvite mensal WhatsApp",
+                affected_part_ids: [],
+                affected_part_count: 0,
+                source: "whatsapp_webhook",
+                author_label: pubName,
+                author_email: null,
+              });
+            } catch { /* non-blocking */ }
+
+            await notifyRvmLeadership(
+              `🌸 *Atualização de Preferência — Reunião Vida e Ministério*\n\n` +
+              `👤 *Publicador:* ${pubName}\n` +
+              `📌 *Alteração:* Desativou flag *"Só Ajudante"* (aceita atuar também como Titular)\n` +
+              `📍 *Origem:* Botão WhatsApp (Reconvite Mensal)\n` +
+              `🕒 *Quando:* ${formatNowBrtLabel()}`,
+              "ALERTA_RETORNO_TITULAR",
+              null
+            );
+
+            actionTaken = "REVERTED_HELPER_ONLY";
+          }
         }
       }
     }
@@ -1566,6 +2119,157 @@ async function processWebhookPayload(body: any) {
 // ============================================================================
 // Funções Auxiliares de Envio e Notificação
 // ============================================================================
+
+/** Dispara botões nativos Z-API (REPLY/URL) via Edge Function send-whatsapp */
+async function dispatchButtonActions(
+  phone: string,
+  message: string,
+  buttonActions: Array<{ id: string; type: "REPLY" | "URL"; label: string; url?: string }>
+): Promise<{ ok: boolean; messageId?: string }> {
+  const cleanPhone = String(phone || "").replace(/\D/g, "");
+  if (cleanPhone.length < 10) return { ok: false };
+  try {
+    const res = await fetch(`${supabaseUrl}/functions/v1/send-whatsapp`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${supabaseServiceKey}`,
+        apikey: supabaseServiceKey,
+        "x-bot-token": supabaseServiceKey,
+      },
+      body: JSON.stringify({
+        action: "send-button-actions",
+        phone: cleanPhone,
+        message,
+        buttonActions,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    console.log(`[zapi-smart-webhook] dispatchButtonActions to ${cleanPhone}: status=${res.status}, res=${JSON.stringify(data)}`);
+    return {
+      ok: res.ok && data?.success !== false,
+      messageId: data?.messageId ? String(data.messageId) : undefined,
+    };
+  } catch (err) {
+    console.error("[zapi-smart-webhook] Falha ao enviar dispatchButtonActions:", err);
+    return { ok: false };
+  }
+}
+
+/** Verifica se a linha de workbook_parts é uma Demonstração FSM (exige parceiro, S-38 §7/§8/§10/§11). */
+function isDemonstrationPartRow(part: any): boolean {
+  if (!part) return false;
+  const norm = (s: any) =>
+    String(s || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .trim();
+  const titleNorm = norm(part.part_title || part.tipo_parte);
+  const descNorm = norm(part.descricao);
+  const modNorm = norm(part.modalidade);
+
+  // S-38 §9: "O que você diria?" é Consideração (ensino), não demonstração
+  if (titleNorm.includes("o que voce diria")) return false;
+
+  // S-38 §11: "Explicando suas crenças" pode ser Discurso (solo) ou Demonstração (com parceiro)
+  if (titleNorm.includes("explicando")) {
+    const descStartsDemo = /^demonstrac/.test(descNorm);
+    const isSpeech =
+      modNorm.includes("discurso") ||
+      (!descStartsDemo && (titleNorm.includes("discurso") || /^discurso\b/.test(descNorm)));
+    return !isSpeech;
+  }
+
+  return modNorm.includes("demonstrac");
+}
+
+/** Localiza a linha pareada de Ajudante para uma Demonstração Titular na mesma semana e sala. */
+async function findPairedAssistantPart(titularPart: any): Promise<any | null> {
+  if (!titularPart?.week_id) return null;
+  const { data: weekRows } = await supabase
+    .from("workbook_parts")
+    .select("*")
+    .eq("week_id", titularPart.week_id)
+    .eq("funcao", "Ajudante")
+    .neq("id", titularPart.id);
+
+  if (!weekRows || weekRows.length === 0) return null;
+
+  const isSalaB = (row: any) => String(row?.modalidade || "").toLowerCase().includes("b");
+  const titSalaB = isSalaB(titularPart);
+  const titNum = String(titularPart.part_title || titularPart.tipo_parte || "").match(/^(\d+)/)?.[1] || null;
+
+  const candidates = weekRows.filter(
+    (r: any) =>
+      r.status !== "CANCELADA" &&
+      r.status !== "CONCLUIDA" &&
+      isSalaB(r) === titSalaB &&
+      (r.resolved_publisher_id || r.resolved_publisher_name || r.raw_publisher_name)
+  );
+
+  if (titNum) {
+    const byNum = candidates.find(
+      (r: any) => String(r.part_title || r.tipo_parte || "").match(/^(\d+)/)?.[1] === titNum
+    );
+    if (byNum) return byNum;
+  }
+
+  const bySeq = candidates.find((r: any) => r.seq === titularPart.seq || r.seq === Number(titularPart.seq) + 1);
+  if (bySeq) return bySeq;
+
+  return candidates.find((r: any) => String(r.tipo_parte || "") === String(titularPart.tipo_parte || "")) || null;
+}
+
+/** Envia notificação operacional exclusivamente para SRVM + Ajudante SRVM + Admins. */
+async function notifyRvmLeadership(message: string, dispatchType: string, partId: string | null): Promise<void> {
+  try {
+    const targetPhones = new Map<string, string>(); // last8 -> phone
+    const addPhone = (raw?: string | null) => {
+      const d = cleanPhoneDigits(String(raw || ""));
+      if (d.length >= 10) {
+        targetPhones.set(d.slice(-8), d.startsWith("55") ? d : `55${d}`);
+      }
+    };
+
+    try {
+      const { data: admCfg } = await supabase.from("app_settings").select("value").eq("key", "zapi_admin_phones").maybeSingle();
+      if (Array.isArray(admCfg?.value)) {
+        for (const ap of admCfg.value) addPhone(String(ap || ""));
+      }
+    } catch { /* ignore */ }
+
+    const { data: pubs } = await supabase.from("publishers").select("id, data");
+    for (const pub of pubs || []) {
+      const d = (pub as any).data || {};
+      if (d.isServing === false) continue;
+      const funcao = String(d.funcao || "");
+      const role = String(d.role || "");
+      const roles: string[] = Array.isArray(d.canonicalProfile?.congregationRoles)
+        ? d.canonicalProfile.congregationRoles.map(String)
+        : [];
+      const isSrvm = roles.includes("rvm_overseer") || funcao.includes("Superintendente da Reunião Vida e Ministério");
+      const isAjdSrvm = roles.includes("rvm_assistant") || funcao.includes("Ajudante do Superintendente da Reunião Vida e Ministério");
+      const isAdmin = role === "admin";
+      if (isSrvm || isAjdSrvm || isAdmin) {
+        addPhone(d.phone || d.contact_phone);
+      }
+    }
+
+    for (const phone of targetPhones.values()) {
+      const ok = await dispatchTextMessage(phone, message);
+      await supabase.from("zapi_dispatch_log").insert({
+        part_id: partId,
+        dispatch_type: dispatchType,
+        recipient_phone: phone,
+        status: ok ? "SUCCESS" : "ERROR",
+        message_id: null,
+      });
+    }
+  } catch (err) {
+    console.warn("[zapi-smart-webhook] Falha não-bloqueante ao notificar liderança RVM:", err);
+  }
+}
 
 /** Dispara botão de ação (CTA URL) via Edge Function send-whatsapp */
 async function dispatchButtonActionUrl(phone: string, message: string, buttonLabel: string, url: string): Promise<boolean> {

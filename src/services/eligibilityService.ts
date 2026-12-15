@@ -17,15 +17,16 @@
  * 11. Publicadores em Tesouros só na Leitura da Bíblia
  */
 
-import type { Publisher } from '../types';
+import type { Publisher, HistoryRecord } from '../types';
 import { EnumModalidade, EnumTipoParte, EnumFuncao, EnumSecao } from '../types';
+import { normalizePublisherLookupKey } from '../contracts/canonicalPublisherContract';
 
 type Modalidade = typeof EnumModalidade[keyof typeof EnumModalidade];
 type TipoParte = typeof EnumTipoParte[keyof typeof EnumTipoParte];
 type Funcao = typeof EnumFuncao[keyof typeof EnumFuncao];
 
 // Bump obrigatório a cada mudança de regra em eligibility/ranked/unifiedRotation/generation — vai para o audit_log de cada geração.
-export const ELIGIBILITY_RULES_VERSION = '2026-12-10.01'; // .01: isola Presidente FDS (Fim de Semana) da fila M-1, samePartConflict e gate M-13; ajuste fino de proximityCost (pesos por classe 1.50/1.00/0.65/0.50, curva convexa 1s=1.00/2s=0.45/3s=0.20, multiplicador 1.5x mesma parte e deduplicação semanal max)
+export const ELIGIBILITY_RULES_VERSION = '2026-12-14.01'; // .01: regra temporária 1-shot pós-pedido de inversão Titular→Ajudante em Demonstração FSM (próxima 1 demonstração reservada como Ajudante, independente de aceite/recusa, isenta do gate Q2 de alternância)
 
 export interface EligibilityContext {
     date?: string;           // Data da reunião (para verificar disponibilidade)
@@ -48,6 +49,7 @@ export interface EligibilityContext {
     assistantChildIds?: string[];          // IDs dos filhos do ajudante (para bypass pai/filho reverso)
     presidentName?: string;  // Nome do presidente da semana (para bloquear na oração final)
     ignoreTextualConstraints?: boolean; // Se verdadeiro, ignora filtros baseados em texto da apostila
+    fsmNextAsHelperOncePending?: boolean; // True se o publicador pediu inversão Titular→Ajudante e ainda não cumpriu a 1 próxima demonstração como Ajudante
 }
 
 // Imports necessários para o helper (se ainda não importados)
@@ -524,6 +526,18 @@ export function checkEligibility(
     // Regra 3: "Só Ajudante" não pode partes principais
     if (publisher.isHelperOnly && funcao !== EnumFuncao.AJUDANTE) {
         return { eligible: false, reason: 'Publicador marcado como "Só Ajudante"' };
+    }
+
+    // Regra 3b: Pedido recente de inversão Titular → Ajudante (temporário, 1 próxima demonstração)
+    if (
+        effectiveContext.fsmNextAsHelperOncePending === true &&
+        effectiveModalidade === EnumModalidade.DEMONSTRACAO &&
+        funcao !== EnumFuncao.AJUDANTE
+    ) {
+        return {
+            eligible: false,
+            reason: 'Pediu inversão Titular→Ajudante: próxima 1 demonstração reservada como Ajudante (temporário)',
+        };
     }
 
     // Regra: Privilégios granulares (canonicalProfile.extendedPrivileges) são a fonte de verdade quando presentes;
@@ -1369,4 +1383,85 @@ export function getEligiblePublishersSorted(
     );
 
     return prioritizeForDemonstration(eligible, modalidade);
+}
+
+/**
+ * Regra temporária (1-shot) pós-pedido de inversão Titular → Ajudante em demonstração FSM:
+ * - Dispara imediatamente ao pedido do Titular (independentemente de aceite ou recusa do parceiro).
+ * - Aplica-se exclusivamente a Demonstrações (que exigem parceiro) em semanas posteriores a `sourceWeekId`.
+ * - Retorna `true` enquanto o publicador ainda NÃO tiver 1 participação viva (não REJECTED) como
+ *   Ajudante de Demonstração em semana posterior a `sourceWeekId` (excluindo a própria `targetWeekId`).
+ * - Assim que essa 1 demonstração como Ajudante existir no histórico, retorna `false` (volta ao normal).
+ */
+export function isFsmNextAsHelperOncePending(
+    publisher: Publisher,
+    targetWeekId: string | undefined,
+    history: HistoryRecord[],
+    knownNames?: ReadonlySet<string>
+): boolean {
+    const marker = publisher.fsmNextAsHelperOnce;
+    if (!marker || !marker.active || !marker.sourceWeekId) return false;
+    if (!targetWeekId || targetWeekId <= marker.sourceWeekId) return false;
+
+    const pubId = String(publisher.id || '').trim();
+    const fallbackKey = normalizePublisherLookupKey(publisher.name);
+
+    for (const rec of history) {
+        if (!rec) continue;
+        if (rec.status === 'REJECTED') continue;
+        if (rec.funcao !== 'Ajudante') continue;
+
+        const recWeekId = rec.weekId || (rec.date ? rec.date.slice(0, 10) : '');
+        if (!recWeekId || recWeekId <= marker.sourceWeekId) continue;
+        if (recWeekId === targetWeekId) continue;
+
+        const recPubId = String(rec.resolvedPublisherId || '').trim();
+        let belongs = false;
+        if (pubId && recPubId) {
+            belongs = recPubId === pubId;
+        } else {
+            const recNameKey = normalizePublisherLookupKey(rec.resolvedPublisherName || rec.rawPublisherName);
+            if (recNameKey) {
+                belongs = knownNames && knownNames.size > 0
+                    ? knownNames.has(recNameKey)
+                    : (Boolean(fallbackKey) && recNameKey === fallbackKey);
+            }
+        }
+        if (!belongs) continue;
+
+        const rawMod = (rec.modalidade || '').trim();
+        let effectiveRecMod: Modalidade;
+        if (rawMod) {
+            effectiveRecMod = resolveEffectiveModalidadeForS38(rawMod as Modalidade, {
+                secao: rec.section,
+                partTitle: rec.tituloParte || rec.tipoParte,
+                partDescription: rec.descricaoParte,
+                partDetails: rec.detalhesParte,
+            }).modalidade;
+        } else {
+            const hint = normalizeText(`${rec.tipoParte || ''} ${rec.tituloParte || ''} ${rec.section || ''}`);
+            const isDemoHint =
+                hint.includes('iniciando') ||
+                hint.includes('cultivando') ||
+                hint.includes('revisita') ||
+                hint.includes('fazendo disc') ||
+                hint.includes('estudo biblico') ||
+                hint.includes('explicando') ||
+                hint.includes('demonstrac');
+            effectiveRecMod = isDemoHint
+                ? resolveEffectiveModalidadeForS38(EnumModalidade.DEMONSTRACAO, {
+                    secao: rec.section,
+                    partTitle: rec.tituloParte || rec.tipoParte,
+                    partDescription: rec.descricaoParte,
+                    partDetails: rec.detalhesParte,
+                }).modalidade
+                : EnumModalidade.DISCURSO_ENSINO;
+        }
+
+        if (effectiveRecMod === EnumModalidade.DEMONSTRACAO) {
+            return false;
+        }
+    }
+
+    return true;
 }

@@ -637,7 +637,8 @@ class ZApiOrchestrator {
         imageBase64: string,
         idempotencyType?: DispatchType,
         availabilityUrl?: string,
-        publisherId?: string
+        publisherId?: string,
+        options?: { canInvertTitularToHelper?: boolean }
     ): Promise<{ success: boolean; skipped?: boolean; messageId?: string; error?: string }> {
         if (idempotencyType && await this.hasBeenDispatched(partId, idempotencyType)) {
             return { success: true, skipped: true };
@@ -659,11 +660,21 @@ class ZApiOrchestrator {
             );
         }
 
-        // 2. Monta os 3 botões de ação rápida nativos do WhatsApp (2 REPLY + 1 URL direta)
+        // 2. Monta os botões de ação rápida nativos do WhatsApp
+        const cleanPartId = partId.replace(/-(titular|ajudante)$/i, '');
+        const canInvert = options?.canInvertTitularToHelper === true;
         const buttonActions: Array<{ id: string; type: 'REPLY' | 'URL'; label: string; url?: string }> = [
             { id: `CONFIRMAR:${partId}`, type: 'REPLY', label: '✅ Confirmar' },
             { id: `RECUSAR:${partId}`, type: 'REPLY', label: '❌ Não Poderei' },
         ];
+
+        if (canInvert) {
+            buttonActions.push({
+                id: `INVERTER_TITULAR_AJUDANTE:${cleanPartId}`,
+                type: 'REPLY',
+                label: '🔄 Trocar p/ Ajudante',
+            });
+        }
 
         if (availabilityUrl) {
             buttonActions.push({
@@ -672,8 +683,8 @@ class ZApiOrchestrator {
                 url: availabilityUrl,
                 label: '📅 Disponibilidade',
             });
-        } else {
-            // Fallback caso availabilityUrl não seja fornecida: botão REPLY escutado pelo webhook
+        } else if (!canInvert) {
+            // Fallback caso availabilityUrl não seja fornecida (respeita limite de 3 REPLY na Z-API)
             buttonActions.push({
                 id: `DISPONIBILIDADE:${partId}`,
                 type: 'REPLY',
@@ -695,12 +706,16 @@ class ZApiOrchestrator {
                     const baseUrl = typeof window !== 'undefined' ? window.location.origin : 'https://rvm-designacoes-antigravity.vercel.app';
                     const pushUrl = `${baseUrl}/?portal=push-onboarding&pubId=${publisherId}`;
 
-                    buttonActions.push({
-                        id: `PUSH_ONBOARDING:${publisherId}`,
-                        type: 'URL',
-                        url: pushUrl,
-                        label: '🔔 Ativar Notificações',
-                    });
+                    // Quando o botão de inversão está presente, mantemos no máximo 4 botões nativos (3 REPLY + 1 URL)
+                    // e preservamos o link de onboarding de notificações no corpo do texto.
+                    if (!canInvert) {
+                        buttonActions.push({
+                            id: `PUSH_ONBOARDING:${publisherId}`,
+                            type: 'URL',
+                            url: pushUrl,
+                            label: '🔔 Ativar Notificações',
+                        });
+                    }
 
                     // Falback para PC (WhatsApp Web frequentemente não renderiza botões Z-API)
                     content += `\n\n🔔 *Ativar Notificações:*\nSe os botões abaixo não aparecerem (ex: PC), clique aqui para ativar os lembretes automáticos na tela:\n${pushUrl}`;
@@ -716,11 +731,17 @@ class ZApiOrchestrator {
         // Fallback: se botões falharem por qualquer motivo, tenta send-button-list ou texto padrão
         if (!msgRes.success) {
             console.warn('[zapiOrchestrator] Falha em send-button-actions, tentando send-button-list:', msgRes.error);
-            const fallbackButtons = [
-                { id: `CONFIRMAR:${partId}`, label: '✅ Confirmar' },
-                { id: `RECUSAR:${partId}`, label: '❌ Não Poderei' },
-                { id: `DISPONIBILIDADE:${partId}`, label: '📅 Disponibilidade' },
-            ];
+            const fallbackButtons = canInvert
+                ? [
+                    { id: `CONFIRMAR:${partId}`, label: '✅ Confirmar' },
+                    { id: `RECUSAR:${partId}`, label: '❌ Não Poderei' },
+                    { id: `INVERTER_TITULAR_AJUDANTE:${cleanPartId}`, label: '🔄 Trocar p/ Ajudante' },
+                ]
+                : [
+                    { id: `CONFIRMAR:${partId}`, label: '✅ Confirmar' },
+                    { id: `RECUSAR:${partId}`, label: '❌ Não Poderei' },
+                    { id: `DISPONIBILIDADE:${partId}`, label: '📅 Disponibilidade' },
+                ];
             msgRes = await this.sendButtonListDirect(phone, content, fallbackButtons);
             if (!msgRes.success) {
                 console.warn('[zapiOrchestrator] Falha em send-button-list, enviando texto puro:', msgRes.error);

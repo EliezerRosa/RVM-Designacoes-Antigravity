@@ -1161,7 +1161,7 @@ export const replacementOrchestratorService = {
                 console.log(`[ReplacementOrchestrator] Avisando novo publicador ${newPub.name}`);
                 const pdfBase64 = await s89Provider(part, publishers, isStudent, titularPartForPdf, assistantNameForPdf);
                 if (pdfBase64) {
-                    const { content: baseMsg, availabilityUrl } = await communicationService.prepareS89Message(
+                    const { content: baseMsg, availabilityUrl, canInvertTitularToHelper } = await communicationService.prepareS89Message(
                         { ...part, resolvedPublisherName: newPub.name },
                         publishers,
                         weekParts,
@@ -1177,7 +1177,8 @@ export const replacementOrchestratorService = {
                         pdfBase64,
                         undefined,
                         availabilityUrl,
-                        newPub.id
+                        newPub.id,
+                        { canInvertTitularToHelper }
                     );
                     report.newNotified = Boolean(sendRes?.success);
                     if (!sendRes?.success) {
@@ -1208,7 +1209,7 @@ export const replacementOrchestratorService = {
                 const pdfBase64Partner = await s89Provider(partnerPartObjForPdf, publishers, isStudent, titularPartForPdf, assistantNameForPdf);
                 if (pdfBase64Partner) {
                     const partnerPartObjForMsg = partnerPart || part;
-                    const { content: baseMsgPartner, availabilityUrl: partnerAvailabilityUrl } = await communicationService.prepareS89Message(
+                    const { content: baseMsgPartner, availabilityUrl: partnerAvailabilityUrl, canInvertTitularToHelper: partnerCanInvert } = await communicationService.prepareS89Message(
                         { ...partnerPartObjForMsg, resolvedPublisherName: partnerPub.name },
                         publishers,
                         [], // Força a buscar no DB sem engatilhar o texto de substituição
@@ -1225,7 +1226,8 @@ export const replacementOrchestratorService = {
                         pdfBase64Partner,
                         undefined,
                         partnerAvailabilityUrl,
-                        partnerPub.id
+                        partnerPub.id,
+                        { canInvertTitularToHelper: partnerCanInvert }
                     );
                     report.partnerNotified = Boolean(partnerRes?.success);
                     if (!partnerRes?.success) {

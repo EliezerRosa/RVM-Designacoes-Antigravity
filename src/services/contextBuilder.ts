@@ -12,7 +12,7 @@ import { toLocalISODate } from '../utils/dateUtils';
 
 // Deve ser igual a ELIGIBILITY_RULES_VERSION sempre que o texto de regras lido pelo agente for atualizado
 // (AdminDashboard audita a sincronia). Bump manual = confirmação de que o prompt reflete o motor.
-export const RULES_TEXT_VERSION = '2026-12-10.01';
+export const RULES_TEXT_VERSION = '2026-12-14.01';
 
 // ===== Tipos =====
 
@@ -884,6 +884,7 @@ B. ALTERNÂNCIA FSM (Titular ↔ Ajudante) — janela ${ROTATION_CONFIG.ROLE_ALT
    - Quem foi Titular FSM recentemente NÃO recebe novo Titular FSM dentro da janela (deve aparecer como Ajudante).
    - Quem foi Ajudante FSM recentemente NÃO recebe novo Ajudante FSM dentro da janela (deve aparecer como Titular).
    - ESCAPE: publicador marcado "Só Ajudante" (isHelperOnly) está isento — pode ser Ajudante repetidas vezes.
+   - INVERSÃO TEMPORÁRIA (1-shot): quem pediu inversão Titular→Ajudante em uma demonstração FSM (independente de aceite ou recusa do parceiro) não conta como candidato a Titular na próxima 1 demonstração após aquela semana (e fica isento do veto de repetir Ajudante nessa 1 demonstração); cumprida essa 1 demonstração como Ajudante, volta automaticamente ao normal. Não afeta Leitura da Bíblia nem Discurso de Estudante.
 
 C. NÃO-REPETIÇÃO DE PAR (titular + ajudante) — janela ${ROTATION_CONFIG.PAIR_REPETITION_WINDOW_WEEKS} semanas:
    - O Motor veta dar a mesma dupla titular+ajudante em demonstrações dentro da janela.

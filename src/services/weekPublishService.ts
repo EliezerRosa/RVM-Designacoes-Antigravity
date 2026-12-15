@@ -433,7 +433,7 @@ export async function publishWeek(
 
             const { partForPdf, assistantName, isStudent } = resolveS89CardParams(card, weekParts, publishers);
 
-            const { content, availabilityUrl } = await communicationService.prepareS89Message(
+            const { content, availabilityUrl, canInvertTitularToHelper } = await communicationService.prepareS89Message(
                 card as any, publishers, weekParts, { isSubstitution: false, meetingDayOfWeek, isZApiFlow: true }
             );
             if (!content) {
@@ -449,7 +449,16 @@ export async function publishWeek(
                 continue;
             }
 
-            const sent = await zapiOrchestrator.sendS89Direct(card.id, String(phone), content, imageBase64, 'PUBLICACAO_S89', availabilityUrl, foundPublisher?.id);
+            const sent = await zapiOrchestrator.sendS89Direct(
+                card.id,
+                String(phone),
+                content,
+                imageBase64,
+                'PUBLICACAO_S89',
+                availabilityUrl,
+                foundPublisher?.id,
+                { canInvertTitularToHelper }
+            );
             if (sent.skipped) {
                 result.s89Skipped++;
             } else if (sent.success) {

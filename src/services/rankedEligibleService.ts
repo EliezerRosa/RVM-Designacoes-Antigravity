@@ -2,7 +2,7 @@ import { EnumFuncao, EnumModalidade, EnumTipoParte, type HistoryRecord, type Pub
 import { getModalidadeFromTipo, isAutoAssignedToChairman } from '../constants/mappings';
 import { collectPublisherKnownNames, normalizePublisherLookupKey } from '../contracts/canonicalPublisherContract';
 import { getBlockInfo, type CooldownInfo } from './cooldownService';
-import { buildEligibilityContext, checkEligibility, getCompatiblePartTypes, isElderOrMS, isElderCondition, resolveEffectiveModalidadeForS38 } from './eligibilityService';
+import { buildEligibilityContext, checkEligibility, getCompatiblePartTypes, isElderOrMS, isElderCondition, isFsmNextAsHelperOncePending, resolveEffectiveModalidadeForS38 } from './eligibilityService';
 import { calculateScore, getMostRecentFSMRole, getRankedCandidates, getRotationConfig, normPartType, type RotationScore, wasRecentlyPairedWith, calculateSectionDebt, isFSMHistoryRecord, isMidweekPresidentPart } from './unifiedRotationService';
 import { getHistoryExcludingWeek, getIndexedHistoryForPublisher } from './historyIndexService';
 import { findAvAssignmentForPublisher, getMechanicalAbsorptionLevel, type AvAssignment, type MechanicalAbsorptionLevel } from './avScheduleService';
@@ -497,11 +497,20 @@ export function getRankedEligibleForPart(
     const precomputedCandidates = publishers.map((publisher): RankedEligibleCandidate => {
         const knownNames = collectPublisherKnownNames(publisher);
         const isCurrentPresident = matchesPresidentRef(publisher, presidentRef, knownNames);
+        const nextAsHelperOncePending = isFsmNextAsHelperOncePending(
+            publisher,
+            targetPart.weekId,
+            historyForScoring,
+            knownNames
+        );
+        const candidateEligibilityContext = nextAsHelperOncePending
+            ? { ...eligibilityContext, fsmNextAsHelperOncePending: true }
+            : eligibilityContext;
         let eligibility = checkEligibility(
             publisher,
             modalidade as Parameters<typeof checkEligibility>[1],
             funcao,
-            eligibilityContext,
+            candidateEligibilityContext,
         );
 
         let refusalEntry: RefusalMemoryEntry | undefined;
@@ -566,7 +575,10 @@ export function getRankedEligibleForPart(
 
         if (eligibility.eligible && applyEngineRules && funcao === EnumFuncao.AJUDANTE) {
             const alternWeeks = config.ROLE_ALTERNATION_WINDOW_WEEKS ?? 0;
-            if (alternWeeks > 0 && !publisher.isHelperOnly) {
+            const exemptHelperAlternation =
+                publisher.isHelperOnly ||
+                (nextAsHelperOncePending && modalidade === EnumModalidade.DEMONSTRACAO);
+            if (alternWeeks > 0 && !exemptHelperAlternation) {
                 const lastRole = getMostRecentFSMRole(publisher.name, historyForScoring, referenceDate, alternWeeks, publisher.id, knownNames);
                 if (lastRole === 'Ajudante') {
                     engineGateReason = 'Motor: alternância FSM bloqueia novo Ajudante nesta janela';

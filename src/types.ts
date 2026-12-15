@@ -84,6 +84,18 @@ export interface Publisher {
     noParticipationReason?: string;     // Motivo (ex: "Viagem", "Problemas pessoais")
     isIndefinitelyPaused?: boolean;     // Pausa por tempo indeterminado (definido pelo admin)
     indefinitePauseReason?: string;     // Motivo da pausa por tempo indeterminado
+    /**
+     * Regra temporária (1-shot) pós-pedido de inversão Titular → Ajudante em demonstração FSM:
+     * disparada independentemente de o parceiro aceitar ou recusar a troca;
+     * reserva a próxima 1 demonstração após `sourceWeekId` como Ajudante (não conta como candidato a Titular),
+     * retornando automaticamente ao comportamento normal após essa 1 demonstração.
+     */
+    fsmNextAsHelperOnce?: {
+        active: boolean;
+        sourceWeekId: string;
+        sourcePartId?: string | null;
+        requestedAt: string;
+    } | null;
     // Perfis sintéticos atribuídos deterministicamente no cadastro (Curador IA)
     syntheticProfiles?: string[];       // IDs dos perfis típicos (ex: ['mentoria_feminina', 'consolador_empatico'])
     // Data origin tracking

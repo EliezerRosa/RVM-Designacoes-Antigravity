@@ -111,7 +111,7 @@ async function triggerHeadlessQueueConsumer() {
     const GITHUB_PAT = Deno.env.get('GITHUB_PAT');
     const REPO_OWNER = Deno.env.get('GITHUB_REPO_OWNER') ?? 'EliezerRosa';
     const REPO_NAME = Deno.env.get('GITHUB_REPO_NAME') ?? 'RVM-Designacoes-Antigravity';
-    
+
     if (!GITHUB_PAT) {
         console.error("GITHUB_PAT não encontrado. Não posso acordar o GitHub Actions.");
         return;
@@ -315,7 +315,7 @@ async function runContinuousReminderCycle(
     meetingDays: Record<string, number>
 ): Promise<number> {
     let sentCount = 0;
-    
+
     for (const part of parts) {
         if (isNoisePart(part.tipo_parte)) continue;
         if (part.status !== 'PROPOSTA') continue; // only pending confirmation
@@ -350,10 +350,10 @@ async function runContinuousReminderCycle(
             // B4 Fix: Calcular diferença em DIAS de calendário (BRT)
             const nowBRT = new Date(Date.now() - 3 * 60 * 60 * 1000);
             const utcToday = Date.UTC(nowBRT.getUTCFullYear(), nowBRT.getUTCMonth(), nowBRT.getUTCDate());
-            
+
             const dispatchBRT = new Date(dispatchTime.getTime() - 3 * 60 * 60 * 1000);
             const utcDispatch = Date.UTC(dispatchBRT.getUTCFullYear(), dispatchBRT.getUTCMonth(), dispatchBRT.getUTCDate());
-            
+
             const diffDays = Math.round((utcToday - utcDispatch) / (1000 * 60 * 60 * 24));
 
             if (diffDays >= 3) {
@@ -369,15 +369,15 @@ async function runContinuousReminderCycle(
                 if (latestDispatch.message_id) {
                     // Tem message_id: Faz a cobrança por Reply
                     msg = `Olá, ${honorific} ${pub.name}! Saudações.\n\n` +
-                          `Gostaríamos de lembrar sobre a sua designação de *${partLabel}*, programada para a reunião de *${meetingDateLabel}*.\n\n` +
-                          `Ainda não recebemos sua confirmação. Por favor, nos avise se poderá realizar esta parte respondendo a esta mensagem ou selecionando as opções. Contamos com você! 🙏`;
+                        `Gostaríamos de lembrar sobre a sua designação de *${partLabel}*, programada para a reunião de *${meetingDateLabel}*.\n\n` +
+                        `Ainda não recebemos sua confirmação. Por favor, nos avise se poderá realizar esta parte respondendo a esta mensagem ou selecionando as opções. Contamos com você! 🙏`;
                     options.referenceMessageId = latestDispatch.message_id;
                 } else {
                     // NÃO tem message_id (legado): Republica o S-89 original!
                     if (!meetingDate) continue;
                     const confirmationToken = await getOrCreateConfirmationToken(part.id, pub.id);
                     if (!confirmationToken) continue;
-                    
+
                     const confirmParams = new URLSearchParams({
                         portal: 'confirm',
                         partId: part.id,
@@ -429,6 +429,7 @@ async function sendButtonActionsViaEdge(
             headers: {
                 'Content-Type': 'application/json',
                 'apikey': supabaseKey,
+                'Authorization': `Bearer ${supabaseKey}`,
                 'x-bot-token': supabaseKey,
             },
             body: JSON.stringify(payload),
@@ -444,6 +445,64 @@ async function sendButtonActionsViaEdge(
         return { ok, messageId, detail: `HTTP ${res.status}` };
     } catch (err: any) {
         return { ok: false, detail: err?.message || 'fetch_error' };
+    }
+}
+
+async function sendTextViaEdge(
+    phone: string,
+    message: string
+): Promise<{ ok: boolean; messageId?: string; detail: string }> {
+    const cleanPhone = String(phone || '').replace(/\D/g, '');
+    if (cleanPhone.length < 10) return { ok: false, detail: 'invalid_phone' };
+    try {
+        const res = await fetch(`${supabaseUrl}/functions/v1/send-whatsapp`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'apikey': supabaseKey,
+                'Authorization': `Bearer ${supabaseKey}`,
+                'x-bot-token': supabaseKey,
+            },
+            body: JSON.stringify({
+                action: 'send-text',
+                phone: cleanPhone,
+                message,
+            }),
+        });
+        const text = await res.text();
+        let ok = res.ok;
+        let messageId: string | undefined;
+        try {
+            const parsed = JSON.parse(text);
+            ok = ok && parsed.success !== false;
+            if (parsed.messageId) messageId = String(parsed.messageId);
+        } catch { /* ignore */ }
+        return { ok, messageId, detail: `HTTP ${res.status}` };
+    } catch (err: any) {
+        return { ok: false, detail: err?.message || 'fetch_error' };
+    }
+}
+
+async function logDispatchDirect(
+    partId: string | null,
+    dispatchType: string,
+    phone: string,
+    status: 'SUCCESS' | 'ERROR',
+    messageId?: string | null,
+    publisherId?: string | null
+): Promise<void> {
+    try {
+        const cleanPhone = String(phone || '').replace(/\D/g, '');
+        await supabase.from('zapi_dispatch_log').insert({
+            part_id: partId,
+            dispatch_type: dispatchType,
+            recipient_phone: cleanPhone || phone || '',
+            status,
+            message_id: messageId || null,
+            publisher_id: publisherId || null,
+        });
+    } catch (err) {
+        console.warn('[cron] Falha não-bloqueante ao registrar zapi_dispatch_log:', err);
     }
 }
 
@@ -641,7 +700,7 @@ async function runLeadershipDecisionReminderCycle(
 
 async function fetchDailyInteractionsReport(): Promise<string[]> {
     const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-    
+
     const { data: interactions } = await supabase
         .from('zapi_smart_interactions')
         .select('*')
@@ -655,7 +714,7 @@ async function fetchDailyInteractionsReport(): Promise<string[]> {
 
     let text = `🤖 *Inteligência Z-API (Últimas 24h)*\n`;
     text += `• ${valid} interações processadas com sucesso.\n`;
-    
+
     if (ignored.length > 0) {
         text += `• ${ignored.length} mensagens ignoradas (sem disparo recente ou não publicador).\n`;
         const names = Array.from(new Set(ignored.map((i: any) => i.publisher_name).filter(Boolean)));
@@ -675,7 +734,7 @@ async function fetchDailyInteractionsReport(): Promise<string[]> {
 async function autoRepairConfirmedParts(parts: PartData[]): Promise<string[]> {
     const reports: string[] = [];
     const pendingParts = parts.filter(p => p.status === 'PROPOSTA');
-    
+
     if (pendingParts.length === 0) return reports;
 
     const partIds = pendingParts.map(p => p.id);
@@ -690,7 +749,7 @@ async function autoRepairConfirmedParts(parts: PartData[]): Promise<string[]> {
     if (error || !interactions || interactions.length === 0) return reports;
 
     const partsToRepair = new Set<string>();
-    
+
     for (const interaction of interactions) {
         const part = parts.find(p => p.id === interaction.workbook_part_id);
         if (!part) continue;
@@ -712,8 +771,8 @@ async function autoRepairConfirmedParts(parts: PartData[]): Promise<string[]> {
         const nowIso = new Date().toISOString();
         const { error: updateError } = await supabase
             .from('workbook_parts')
-            .update({ 
-                status: 'DESIGNADA', 
+            .update({
+                status: 'DESIGNADA',
                 status_changed_at: nowIso,
                 updated_at: nowIso
             })
@@ -736,7 +795,7 @@ async function autoRepairConfirmedParts(parts: PartData[]): Promise<string[]> {
 async function checkGhostingParts(parts: PartData[]): Promise<string[]> {
     const reports: string[] = [];
     const pendingParts = parts.filter(p => p.status === 'PROPOSTA');
-    
+
     if (pendingParts.length === 0) return reports;
 
     const partIds = pendingParts.map(p => p.id);
@@ -763,7 +822,7 @@ async function checkGhostingParts(parts: PartData[]): Promise<string[]> {
         if (count >= 3) {
             const part = parts.find(p => p.id === partId);
             if (!part) continue;
-            
+
             const pubName = part.resolved_publisher_name || part.raw_publisher_name || 'Desconhecido';
             reports.push(`👻 *Ghosting Detectado:* O publicador *${pubName}* já recebeu ${count} lembretes automáticos para a parte de "${part.tipo_parte || part.part_title}" e continua sem responder (status PROPOSTA). Sugerimos contatá-lo ligando ou realizar a substituição no sistema.`);
         }
@@ -965,7 +1024,7 @@ async function runDailyCycle(
         // ===================== D-9, D-7 e D-2: LEMBRETES =====================
         // Envia lembretes para partes ativas (mesmo se continuam PROPOSTA confirmadas por outro fluxo)
         if (!['DESIGNADA', 'PROPOSTA'].includes(part.status)) continue;
-        
+
         // Bloqueio Defensivo: Não enviar lembretes para partes que estão aguardando substituição
         // Isso evita cobrar um publicador que já recusou a parte, mas cujo status foi
         // acidentalmente revertido para PROPOSTA.
@@ -1040,10 +1099,10 @@ async function runDailyCycle(
 
         // --- CONSTRUIR E ENVIAR ---
         const msg = buildReminderMessage(part, pub, meetingDateLabel, reminderLabel, partnerInfo);
-        
+
         // Incluir botões para recusa ou ajuste de disponibilidade
         const confirmToken = await getOrCreateConfirmationToken(part.id, pub.id);
-        
+
         let buttonActions: any[] = [];
         if (confirmToken) {
             buttonActions = [
@@ -1137,12 +1196,12 @@ async function completePastAssignments(
 // CICLO MENSAL (só roda no dia 1º do mês)
 // ============================================================================
 
-async function runMonthlyCycle(publishers: PublisherData[]): Promise<string[]> {
+async function runMonthlyCycle(publishers: PublisherData[], todayRef?: Date): Promise<string[]> {
     const reports: string[] = [];
-    const currentMonth = new Date().toISOString().slice(0, 7); // YYYY-MM
+    const today = todayRef ? new Date(todayRef) : new Date();
+    const currentMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`; // YYYY-MM (BRT)
 
     // --- M1: FLAG DE IMPORT AUTOMÁTICO ---
-    const today = new Date();
     const weekIds: string[] = [];
     // Gerar week_ids dos próximos 60 dias (segundas-feiras)
     for (let i = 0; i < 60; i++) {
@@ -1176,47 +1235,64 @@ async function runMonthlyCycle(publishers: PublisherData[]): Promise<string[]> {
         }
     }
 
-    // --- M2: RECONVITE — requestedNoParticipation ---
-    // NÃO enviar para quem está com flag NÃO APTO (isNotQualified)
-    const noParticipationPubs = publishers.filter(p => p.requestedNoParticipation && p.phone && !p.isNotQualified);
+    // --- M2: RECONVITE DELICADO MENSAL — requestedNoParticipation (1 botão nativo) ---
+    // NÃO enviar para quem está inativo ou com flag NÃO APTO (isNotQualified)
+    const noParticipationPubs = publishers.filter(
+        p => p.isServing && p.requestedNoParticipation && p.phone && !p.isNotQualified
+    );
     for (const pub of noParticipationPubs) {
         const dispatchKey = `RECONVITE_MENSAL_${currentMonth}_${pub.id}`;
         if (await checkDispatched(pub.id, dispatchKey)) continue;
 
-        const honorific = getHonorific(pub.gender);
+        const dearLabel = pub.gender === 'sister' ? 'Querida irmã' : 'Querido irmão';
         const greeting = getGreeting();
-        const msg = `${greeting}, ${honorific} ${pub.name}! Saudações. 🌸\n\n` +
-            `Gostaríamos gentilmente de saber se já se sente à vontade para voltar a receber designações na Reunião Nossa Vida e Ministério Cristão.\n\n` +
-            `Sabemos que as circunstâncias de cada um variam, e respeitamos muito a sua situação. ` +
-            `Se desejar reconsiderar e voltar a participar, basta acessar o link abaixo:\n\n` +
-            `👉 ${APP_BASE_URL}/?portal=preferences&action=rejoin&pubId=${pub.id}\n\n` +
-            `Se preferir continuar como está no momento, fique tranquilo(a). Estamos sempre à disposição! Que Jeová o(a) abençoe. 🙏`;
+        const portalUrl = `${APP_BASE_URL}/?portal=preferences&action=rejoin&pubId=${pub.id}`;
+        const msg =
+            `${greeting}, ${dearLabel} *${pub.name}*! 🌸\n\n` +
+            `Notamos com todo carinho que você pediu para não participar nas designações da Reunião Nossa Vida e Ministério Cristão. ` +
+            `Apenas como um lembrete delicado: caso já se sinta à vontade para voltar a participar, basta tocar no botão abaixo.\n\n` +
+            `Se preferir continuar como está no momento, fique totalmente tranquilo(a) — não precisa responder nada. ` +
+            `Fique certo(a) do nosso apoio! (Salmo 134:3) 🙏\n\n` +
+            `_Caso esteja no computador e o botão não apareça, também pode atualizar por aqui:_\n${portalUrl}`;
 
-        const { success, messageId } = await sendWhatsApp(pub.phone, msg);
-        await logDispatch(pub.id, dispatchKey, pub.phone, success ? 'SUCCESS' : 'ERROR', messageId);
-        if (success) reports.push(`🔁 Reconvite enviado para ${pub.name} (não participa).`);
+        let sendRes = await sendButtonActionsViaEdge(pub.phone, msg, [
+            { id: `REVERTER_NAO_PARTICIPAR:${pub.id}`, type: 'REPLY', label: '✅ Voltar a participar' },
+        ]);
+        if (!sendRes.ok) {
+            sendRes = await sendTextViaEdge(pub.phone, msg);
+        }
+        await logDispatchDirect(pub.id, dispatchKey, pub.phone, sendRes.ok ? 'SUCCESS' : 'ERROR', sendRes.messageId, pub.id);
+        if (sendRes.ok) reports.push(`🔁 Reconvite mensal enviado para ${pub.name} (não participa).`);
     }
 
-    // --- M3: RECONVITE — isHelperOnly ---
-    // NÃO enviar para quem está com flag NÃO APTO (isNotQualified)
-    const helperOnlyPubs = publishers.filter(p => p.isHelperOnly && p.phone && !p.isNotQualified);
+    // --- M3: RECONVITE DELICADO MENSAL — isHelperOnly (1 botão nativo) ---
+    // NÃO enviar para quem está inativo ou com flag NÃO APTO (isNotQualified)
+    const helperOnlyPubs = publishers.filter(
+        p => p.isServing && p.isHelperOnly && p.phone && !p.isNotQualified
+    );
     for (const pub of helperOnlyPubs) {
         const dispatchKey = `RECONVITE_HELPER_${currentMonth}_${pub.id}`;
         if (await checkDispatched(pub.id, dispatchKey)) continue;
 
-        const honorific = getHonorific(pub.gender);
+        const dearLabel = pub.gender === 'sister' ? 'Querida irmã' : 'Querido irmão';
         const greeting = getGreeting();
-        const msg = `${greeting}, ${honorific} ${pub.name}! Saudações. 🌸\n\n` +
-            `Atualmente, consta em seu cadastro a preferência de participar apenas como ajudante nas partes de estudante da reunião. ` +
-            `Se já se sente em condições de também realizar partes como titular (leitura da Bíblia, demonstrações e discursos), ` +
-            `ficaremos muito felizes em contar com você!\n\n` +
-            `Basta acessar o link abaixo para atualizar a sua preferência de participação:\n\n` +
-            `👉 ${APP_BASE_URL}/?portal=preferences&action=full-participation&pubId=${pub.id}\n\n` +
-            `Se preferir continuar participando apenas como ajudante, não há problema algum. Agradecemos muito pelo seu apoio! 🙏`;
+        const portalUrl = `${APP_BASE_URL}/?portal=preferences&action=full-participation&pubId=${pub.id}`;
+        const msg =
+            `${greeting}, ${dearLabel} *${pub.name}*! 🌸\n\n` +
+            `Notamos com todo carinho que consta no seu cadastro a opção de participar *apenas como Ajudante* nas partes de estudantes da Reunião Nossa Vida e Ministério Cristão. ` +
+            `Apenas como um lembrete delicado: caso já se sinta à vontade para participar também como Titular, basta tocar no botão abaixo.\n\n` +
+            `Se preferir continuar participando só como ajudante no momento, fique totalmente tranquilo(a) — não precisa responder nada. ` +
+            `Agradecemos muito pelo seu apoio! (Salmo 134:3) 🙏\n\n` +
+            `_Caso esteja no computador e o botão não apareça, também pode atualizar por aqui:_\n${portalUrl}`;
 
-        const { success, messageId } = await sendWhatsApp(pub.phone, msg);
-        await logDispatch(pub.id, dispatchKey, pub.phone, success ? 'SUCCESS' : 'ERROR', messageId);
-        if (success) reports.push(`🔁 Reconvite enviado para ${pub.name} (só ajudante).`);
+        let sendRes = await sendButtonActionsViaEdge(pub.phone, msg, [
+            { id: `REVERTER_SO_AJUDANTE:${pub.id}`, type: 'REPLY', label: '✅ Aceitar ser Titular também' },
+        ]);
+        if (!sendRes.ok) {
+            sendRes = await sendTextViaEdge(pub.phone, msg);
+        }
+        await logDispatchDirect(pub.id, dispatchKey, pub.phone, sendRes.ok ? 'SUCCESS' : 'ERROR', sendRes.messageId, pub.id);
+        if (sendRes.ok) reports.push(`🔁 Reconvite mensal enviado para ${pub.name} (só ajudante).`);
     }
 
     // --- M4: RELATÓRIO À COMISSÃO DE SERVIÇO ---
@@ -1290,14 +1366,14 @@ async function runMonthlyCycle(publishers: PublisherData[]): Promise<string[]> {
 
             const memberReport = `${baseMonthlyReport}🔗 ${formUrl}`;
 
-            const { success, messageId } = await sendWhatsApp(member.phone, memberReport);
-            await logDispatch(member.id, dispatchKey, member.phone, success ? 'SUCCESS' : 'ERROR', messageId);
+            const sendRes = await sendTextViaEdge(member.phone, memberReport);
+            await logDispatchDirect(member.id, dispatchKey, member.phone, sendRes.ok ? 'SUCCESS' : 'ERROR', sendRes.messageId, member.id);
 
             const roleDescription = member.funcao
                 ? member.funcao
                 : (adminPublisherIds.has(member.id) || member.role === 'admin' ? 'Admin de Sistema' : 'Publicador');
 
-            if (success) reports.push(`📋 Relatório mensal enviado para ${roleDescription}: ${member.name}.`);
+            if (sendRes.ok) reports.push(`📋 Relatório mensal enviado para ${roleDescription}: ${member.name}.`);
         }
     }
 
@@ -1310,18 +1386,18 @@ async function runMonthlyCycle(publishers: PublisherData[]): Promise<string[]> {
 
 async function runWeeklyCycle(publishers: PublisherData[]): Promise<string[]> {
     const reports: string[] = [];
-    
+
     // Buscar todos os pausados por tempo indeterminado
     const pausados = publishers.filter(p => p.isIndefinitelyPaused);
     if (pausados.length === 0) return reports;
 
     let baseReport = `⏸️ *Lembrete Semanal — Publicadores Pausados*\n\n`;
     baseReport += `Os seguintes publicadores estão atualmente pausados por tempo indeterminado e não receberão designações:\n\n`;
-    
+
     pausados.forEach(p => {
         baseReport += `• ${p.name}${p.indefinitePauseReason ? ` — ${p.indefinitePauseReason}` : ''}\n`;
     });
-    
+
     baseReport += `\nPara reativá-los ou revisar os status, acesse o formulário de publicadores:\n`;
 
     // Buscar perfis de Admin de sistema
@@ -1337,18 +1413,18 @@ async function runWeeklyCycle(publishers: PublisherData[]): Promise<string[]> {
     // 3. Admin de sistema (Eliezer Rosa)
     // NOTA CANÔNICA: O CCA e demais membros NÃO têm status de Admin de sistema;
     // todos são descritos e tratados fielmente por sua função cadastrada.
-    const recipients = publishers.filter(p => 
-        p.funcao === 'Coordenador do Corpo de Anciãos' || 
+    const recipients = publishers.filter(p =>
+        p.funcao === 'Coordenador do Corpo de Anciãos' ||
         p.funcao === 'Secretário' ||
         p.funcao === 'Superintendente de Serviço' ||
         p.funcao === 'Superintendente da Reunião Vida e Ministério' ||
         adminPublisherIds.has(p.id) ||
         p.role === 'admin'
     );
-    
+
     const uniqueRecipients = Array.from(new Map(recipients.map(p => [p.id, p])).values());
     const currentWeek = new Date().toISOString().slice(0, 10);
-    
+
     for (const member of uniqueRecipients) {
         if (!member.phone) continue;
         const dispatchKey = `LEMBRETE_PAUSADOS_${currentWeek}_${member.id}`;
@@ -1368,14 +1444,14 @@ async function runWeeklyCycle(publishers: PublisherData[]): Promise<string[]> {
 
         const personalizedReport = `${baseReport}🔗 ${formUrl}`;
 
-        const { success, messageId } = await sendWhatsApp(member.phone, personalizedReport);
-        await logDispatch(member.id, dispatchKey, member.phone, success ? 'SUCCESS' : 'ERROR', messageId);
+        const sendRes = await sendTextViaEdge(member.phone, personalizedReport);
+        await logDispatchDirect(member.id, dispatchKey, member.phone, sendRes.ok ? 'SUCCESS' : 'ERROR', sendRes.messageId, member.id);
 
-        const roleDescription = member.funcao 
-            ? member.funcao 
+        const roleDescription = member.funcao
+            ? member.funcao
             : (adminPublisherIds.has(member.id) || member.role === 'admin' ? 'Admin de Sistema' : 'Publicador');
 
-        if (success) reports.push(`⏸️ Lembrete de pausados enviado para ${roleDescription}: ${member.name}.`);
+        if (sendRes.ok) reports.push(`⏸️ Lembrete de pausados enviado para ${roleDescription}: ${member.name}.`);
     }
 
     return reports;
@@ -1428,7 +1504,7 @@ async function sendDailyReport(
 serve(async (req: Request) => {
     // Autenticação Híbrida: Permite cron-job.org (via x-cron-secret) OU disparo manual via Admin UI (via JWT)
     let isAuthorized = false;
-    
+
     const expectedSecret = Deno.env.get("CRON_SECRET");
     const providedSecret = req.headers.get("x-cron-secret");
     if (expectedSecret && providedSecret === expectedSecret) {
@@ -1473,7 +1549,7 @@ serve(async (req: Request) => {
     // Kill-switch global
     const { data: activeData } = await supabase.from('settings').select('value').eq('key', 'zapi_automation_active').single();
     const isActive = activeData?.value === 'true' || activeData?.value === true;
-    
+
     if (!isActive) {
         console.log('Automação Z-API está desativada.');
         return new Response(JSON.stringify({
@@ -1557,7 +1633,7 @@ serve(async (req: Request) => {
     let monthlyReports: string[] = [];
     if (isMorningRun) {
         console.log('[cron] Rodada da Manhã: Processando relatórios gerenciais...');
-        
+
         // AUTO-REPARO Z-API SMART
         const repairReports = await autoRepairConfirmedParts(parts);
 
@@ -1568,17 +1644,25 @@ serve(async (req: Request) => {
         const refusalsReports = await checkRefusalsLapsing(meetingDays, today);
         const holesReports = await checkDraftHoles(meetingDays, today);
 
-        // CICLO MENSAL (só dia 1º)
+        // CICLO MENSAL (só dia 1º — isolado em try/catch para nunca derrubar relatórios/fila)
         if (today.getDate() === 1) {
-            console.log('[cron] Dia 1º do mês — executando ciclo mensal...');
-            monthlyReports = await runMonthlyCycle(publishers);
+            try {
+                console.log('[cron] Dia 1º do mês — executando ciclo mensal...');
+                monthlyReports = await runMonthlyCycle(publishers, today);
+            } catch (mErr) {
+                console.error('[cron] Erro não-bloqueante no ciclo mensal:', mErr);
+            }
         }
 
-        // CICLO SEMANAL (só aos sábados)
+        // CICLO SEMANAL (só aos sábados — isolado em try/catch)
         let weeklyReports: string[] = [];
-        if (today.getDay() === 6) { 
-            console.log('[cron] Sábado — executando ciclo semanal...');
-            weeklyReports = await runWeeklyCycle(publishers);
+        if (today.getDay() === 6) {
+            try {
+                console.log('[cron] Sábado — executando ciclo semanal...');
+                weeklyReports = await runWeeklyCycle(publishers);
+            } catch (wErr) {
+                console.error('[cron] Erro não-bloqueante no ciclo semanal:', wErr);
+            }
         }
 
         // RELATÓRIO DIÁRIO DE INTERAÇÕES
@@ -1590,7 +1674,7 @@ serve(async (req: Request) => {
         console.log(`[cron] Rodada de Varredura (${currentHour}h): Ignorando relatórios gerenciais para não gerar spam.`);
     }
 
-    
+
     // Flush the queue to DB
     if (globalQueue.length > 0) {
         const { error: insertErr } = await supabase.from('whatsapp_queue').insert(globalQueue);
@@ -1601,7 +1685,7 @@ serve(async (req: Request) => {
             await triggerHeadlessQueueConsumer();
         }
     }
-    
+
     // Reset queue in memory in case the runtime reuses the lambda environment
     globalQueue = [];
 

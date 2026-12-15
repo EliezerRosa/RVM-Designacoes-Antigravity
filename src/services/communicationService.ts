@@ -2,7 +2,8 @@ import { supabase } from '../lib/supabase';
 import type { WorkbookPart, Publisher } from '../types';
 import { generateWhatsAppMessage } from './s89Generator';
 import { getModalidadeFromTipo } from '../constants/mappings';
-import { EnumModalidade } from '../types';
+import { EnumFuncao, EnumModalidade } from '../types';
+import { checkEligibility, resolveEffectiveModalidadeForS38, type EligibilityContext } from './eligibilityService';
 import { loadCompletedParticipations } from './historyAdapter';
 import { EVENT_TEMPLATES } from './specialEventService';
 import { getRankedEligibleForPart } from './rankedEligibleService';
@@ -594,7 +595,7 @@ export const communicationService = {
      * Prepara a mensagem S-89 individual
      * Inclui contexto de excepcionalidades (eventos especiais) quando aplicável
      */
-    async prepareS89Message(part: WorkbookPart, publishers: Publisher[], allWeekParts: WorkbookPart[] = [], options: { isSubstitution?: boolean, meetingDayOfWeek?: number, isZApiFlow?: boolean, includeConfirmationLink?: boolean } = {}): Promise<{ content: string, phone?: string, availabilityUrl?: string, confirmationUrl?: string }> {
+    async prepareS89Message(part: WorkbookPart, publishers: Publisher[], allWeekParts: WorkbookPart[] = [], options: { isSubstitution?: boolean, meetingDayOfWeek?: number, isZApiFlow?: boolean, includeConfirmationLink?: boolean } = {}): Promise<{ content: string, phone?: string, availabilityUrl?: string, confirmationUrl?: string, canInvertTitularToHelper?: boolean, invertPartnerName?: string }> {
         const publisherName = resolvePartPublisherName(part, publishers).trim();
         const pub =
             (part.resolvedPublisherId ? publishers.find(p => String(p.id) === String(part.resolvedPublisherId)) : undefined) ||
@@ -699,11 +700,70 @@ export const communicationService = {
 
         const partnerName = partner ? resolvePartPublisherName(partner, publishers) || undefined : undefined;
         let partnerPhone: string | undefined;
+        let partnerPub: Publisher | undefined;
         if (partner) {
-            const partnerPub =
+            partnerPub =
                 (partner.resolvedPublisherId ? publishers.find(p => String(p.id) === String(partner.resolvedPublisherId)) : undefined) ||
                 (partnerName ? publishers.find(p => p.name.trim() === partnerName.trim()) : undefined);
             partnerPhone = partnerPub?.phone;
+        }
+
+        // Inversão bilateral sentido único (Titular → Ajudante) exclusiva para Demonstrações com parceiro elegível como Titular
+        let canInvertTitularToHelper = false;
+        if (
+            !isAjudante &&
+            part.funcao === 'Titular' &&
+            partner &&
+            partnerPub &&
+            partnerName &&
+            partnerPub.id !== publisherId &&
+            partnerPhone &&
+            String(partnerPhone).replace(/\D/g, '').length >= 10
+        ) {
+            const rawMod = (part.modalidade || getModalidadeFromTipo(part.tipoParte, part.section)) as Parameters<typeof resolveEffectiveModalidadeForS38>[0];
+            const effectiveMod = resolveEffectiveModalidadeForS38(rawMod, {
+                secao: part.section,
+                partTitle: part.tituloParte || part.tipoParte,
+                partDescription: part.descricaoParte,
+                partDetails: part.detalhesParte,
+            }).modalidade;
+
+            if (effectiveMod === EnumModalidade.DEMONSTRACAO) {
+                const partnerAsTitularCtx: EligibilityContext = {
+                    date: part.date,
+                    secao: part.section,
+                    partTitle: part.tituloParte || part.tipoParte,
+                    partDescription: part.descricaoParte,
+                    partDetails: part.detalhesParte,
+                    assistantGender: pub?.gender,
+                    assistantPublisherId: pub?.id,
+                    assistantSpouseId: pub?.spouseId,
+                    assistantParentIds: pub?.parentIds || [],
+                    assistantChildIds: pub ? publishers.filter(p => (p.parentIds || []).includes(pub.id)).map(p => p.id) : [],
+                };
+                const selfAsHelperCtx: EligibilityContext = {
+                    date: part.date,
+                    secao: part.section,
+                    partTitle: part.tituloParte || part.tipoParte,
+                    partDescription: part.descricaoParte,
+                    partDetails: part.detalhesParte,
+                    titularGender: partnerPub.gender,
+                    titularPublisherId: partnerPub.id,
+                    titularSpouseId: partnerPub.spouseId,
+                    titularParentIds: partnerPub.parentIds || [],
+                    titularChildIds: publishers.filter(p => (p.parentIds || []).includes(partnerPub.id)).map(p => p.id),
+                };
+                const partnerEligibleAsTitular = checkEligibility(
+                    partnerPub,
+                    EnumModalidade.DEMONSTRACAO,
+                    EnumFuncao.TITULAR,
+                    partnerAsTitularCtx
+                ).eligible;
+                const selfEligibleAsHelper = pub
+                    ? checkEligibility(pub, EnumModalidade.DEMONSTRACAO, EnumFuncao.AJUDANTE, selfAsHelperCtx).eligible
+                    : true;
+                canInvertTitularToHelper = partnerEligibleAsTitular && selfEligibleAsHelper;
+            }
         }
 
         const srvm = findSrvmPublisher(publishers);
@@ -852,11 +912,17 @@ export const communicationService = {
             // Não bloquear o envio da mensagem
         }
 
+        if (canInvertTitularToHelper && isZApiFlow && partnerName) {
+            content += `\n\n🔄 _Se precisar inverter os papéis e atuar como *Ajudante* nesta demonstração, toque em *"🔄 Trocar p/ Ajudante"* abaixo. A troca depende da aceitação de *${partnerName}* (caso não aceite, a designação permanece como está)._`;
+        }
+
         return {
             content,
             phone: pub?.phone,
             availabilityUrl: availabilityUrl || undefined,
             confirmationUrl: confirmationUrl || undefined,
+            canInvertTitularToHelper,
+            invertPartnerName: canInvertTitularToHelper ? partnerName : undefined,
         };
     },
 

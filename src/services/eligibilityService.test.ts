@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { Publisher } from '../types';
+import type { HistoryRecord, Publisher } from '../types';
 import { EnumModalidade, EnumFuncao, EnumSecao } from '../types';
-import { checkEligibility, canDisplayPresidePrivilege, confirmPresidePrivilegeChange, ELIGIBILITY_RULES_VERSION } from './eligibilityService';
+import { checkEligibility, canDisplayPresidePrivilege, confirmPresidePrivilegeChange, ELIGIBILITY_RULES_VERSION, isFsmNextAsHelperOncePending } from './eligibilityService';
 import { RULES_TEXT_VERSION } from './contextBuilder';
 
 const elder: Publisher = {
@@ -298,7 +298,7 @@ test('confirmPresidePrivilegeChange: SM ativando aborta se qualquer etapa for ca
 test('ELIGIBILITY_RULES_VERSION permanece sincronizada com RULES_TEXT_VERSION (invariante de motor)', () => {
     assert.match(ELIGIBILITY_RULES_VERSION, /^\d{4}-\d{2}-\d{2}\.\d{2}$/);
     assert.equal(ELIGIBILITY_RULES_VERSION, RULES_TEXT_VERSION);
-    assert.equal(ELIGIBILITY_RULES_VERSION, '2026-12-10.01');
+    assert.equal(ELIGIBILITY_RULES_VERSION, '2026-12-14.01');
 });
 
 test('PRIVILÉGIOS GRANULARES (extendedPrivileges): bloqueia SM sem life_talk em Vida Cristã, libera em Joias/EBC e respeita Decisão A2 para Ancião', () => {
@@ -666,6 +666,101 @@ test('S-38-T (8/26) §9 e §11: "O que você diria?" resolve como Consideração
         }).eligible,
         true
     );
+});
+
+test('Inversão FSM (1-shot temporária): bloqueia Titular só em Demonstração, libera Ajudante/Leitura/Discurso e expira após 1 demonstração como Ajudante', () => {
+    const pubWithInversion: Publisher = {
+        ...brother,
+        id: 'pub-inv-1',
+        name: 'Carlos Inversão',
+        fsmNextAsHelperOnce: {
+            active: true,
+            sourceWeekId: '2027-01-04',
+            sourcePartId: 'part-src',
+            requestedAt: '2026-12-20T12:00:00Z',
+        },
+    };
+
+    const mkHist = (overrides: Partial<HistoryRecord>): HistoryRecord => ({
+        id: 'h-1',
+        weekId: '2027-01-04',
+        weekDisplay: '4-10 Jan',
+        date: '2027-01-04',
+        section: EnumSecao.MINISTERIO,
+        tipoParte: 'Iniciando Conversas',
+        modalidade: EnumModalidade.DEMONSTRACAO,
+        tituloParte: '4. Iniciando conversas',
+        descricaoParte: '',
+        detalhesParte: '',
+        seq: 1,
+        funcao: 'Ajudante',
+        duracao: 3,
+        horaInicio: '20:00',
+        horaFim: '20:03',
+        rawPublisherName: pubWithInversion.name,
+        resolvedPublisherId: pubWithInversion.id,
+        resolvedPublisherName: pubWithInversion.name,
+        status: 'APPROVED',
+        importSource: 'Manual',
+        importBatchId: 'test',
+        createdAt: '2026-12-20T12:00:00Z',
+        ...overrides,
+    });
+
+    // 1. Na mesma semana (sourceWeekId) ou anterior: NÃO ativa
+    assert.equal(isFsmNextAsHelperOncePending(pubWithInversion, '2027-01-04', []), false);
+    assert.equal(isFsmNextAsHelperOncePending(pubWithInversion, '2026-12-28', []), false);
+
+    // 2. Em semana futura após sourceWeekId (mesmo que tenha sido Ajudante na própria sourceWeekId porque parceiro aceitou!): ATIVA
+    const histSameWeekAsHelper = [mkHist({ weekId: '2027-01-04', date: '2027-01-04', funcao: 'Ajudante' })];
+    assert.equal(isFsmNextAsHelperOncePending(pubWithInversion, '2027-01-11', histSameWeekAsHelper), true);
+
+    // 3. checkEligibility: bloqueia Titular em Demonstração, mas libera Ajudante, Leitura da Bíblia e Discurso de Estudante
+    const resTitDemo = checkEligibility(pubWithInversion, EnumModalidade.DEMONSTRACAO, EnumFuncao.TITULAR, {
+        secao: EnumSecao.MINISTERIO,
+        partTitle: '4. Iniciando conversas',
+        fsmNextAsHelperOncePending: true,
+    });
+    assert.equal(resTitDemo.eligible, false);
+    assert.match(resTitDemo.reason || '', /inversão Titular→Ajudante/i);
+
+    const resAjDemo = checkEligibility(pubWithInversion, EnumModalidade.DEMONSTRACAO, EnumFuncao.AJUDANTE, {
+        secao: EnumSecao.MINISTERIO,
+        partTitle: '4. Iniciando conversas',
+        titularGender: 'brother',
+        fsmNextAsHelperOncePending: true,
+    });
+    assert.equal(resAjDemo.eligible, true, resAjDemo.reason);
+
+    const resLeitura = checkEligibility(pubWithInversion, EnumModalidade.LEITURA_ESTUDANTE, EnumFuncao.TITULAR, {
+        secao: EnumSecao.TESOUROS,
+        partTitle: '3. Leitura da Bíblia',
+        fsmNextAsHelperOncePending: true,
+    });
+    assert.equal(resLeitura.eligible, true, resLeitura.reason);
+
+    const resDiscurso = checkEligibility(pubWithInversion, EnumModalidade.DISCURSO_ESTUDANTE, EnumFuncao.TITULAR, {
+        secao: EnumSecao.MINISTERIO,
+        partTitle: '6. Discurso',
+        fsmNextAsHelperOncePending: true,
+    });
+    assert.equal(resDiscurso.eligible, true, resDiscurso.reason);
+
+    // 4. Participação como Ajudante em uma semana posterior (2027-01-18) consome a 1-shot para semanas seguintes (2027-01-25)
+    const histAfterOneHelperDemo = [
+        ...histSameWeekAsHelper,
+        mkHist({ id: 'h-2', weekId: '2027-01-18', date: '2027-01-18', funcao: 'Ajudante' }),
+    ];
+    // Na própria semana 2027-01-18 em edição ainda conta como pendente (estabilidade de dropdown)
+    assert.equal(isFsmNextAsHelperOncePending(pubWithInversion, '2027-01-18', histAfterOneHelperDemo), true);
+    // A partir de 2027-01-25 expirou automaticamente -> volta ao normal!
+    assert.equal(isFsmNextAsHelperOncePending(pubWithInversion, '2027-01-25', histAfterOneHelperDemo), false);
+
+    // 5. Registro REJECTED não consome a 1-shot
+    const histRejectedHelper = [
+        mkHist({ id: 'h-rej', weekId: '2027-01-18', date: '2027-01-18', funcao: 'Ajudante', status: 'REJECTED' }),
+    ];
+    assert.equal(isFsmNextAsHelperOncePending(pubWithInversion, '2027-01-25', histRejectedHelper), true);
 });
 
 

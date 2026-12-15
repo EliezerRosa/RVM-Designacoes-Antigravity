@@ -1117,3 +1117,108 @@ test('REGRESSÃO 2026-12-14 (M-1 + Ajuste Fino 2026-12-10.01): Presidente FDS n�
     assert.equal(renatoCand.scoreData.details.proximityCost, 1.305);
     assert.equal(eliezerCand.scoreData.details.proximityCost, 3.13);
 });
+
+test('Inversão FSM (1-shot no motor): exclui Titular de Demonstração, isenta Q2 como Ajudante na próxima 1 demonstração e volta ao normal depois', () => {
+    const baseSister: Publisher = {
+        ...mockElder,
+        id: 'sis-inv',
+        name: 'Marta Inversão',
+        gender: 'sister',
+        condition: 'Publicador',
+        privileges: { canGiveTalks: false, canConductCBS: false, canReadCBS: false, canPray: false, canPreside: false },
+        privilegesBySection: { canParticipateInMinistry: true, canParticipateInLife: false, canParticipateInTreasures: false },
+        fsmNextAsHelperOnce: {
+            active: true,
+            sourceWeekId: '2027-01-04',
+            sourcePartId: 'p-src',
+            requestedAt: '2026-12-20T12:00:00Z',
+        },
+    };
+    const titularSister: Publisher = {
+        ...baseSister,
+        id: 'sis-tit',
+        name: 'Lúcia Titular',
+        fsmNextAsHelperOnce: null,
+    };
+
+    const demoTitW2: WorkbookPart = {
+        ...targetTreasuresPart,
+        id: 'p-tit-w2',
+        weekId: '2027-01-18',
+        date: '2027-01-18',
+        seq: 5,
+        section: 'Faça Seu Melhor no Ministério',
+        tipoParte: 'Iniciando Conversas',
+        modalidade: 'Demonstração',
+        funcao: 'Titular',
+        tituloParte: '4. Iniciando conversas',
+        resolvedPublisherId: undefined,
+        resolvedPublisherName: '',
+    };
+    const demoTitFilledW2: WorkbookPart = {
+        ...demoTitW2,
+        resolvedPublisherId: titularSister.id,
+        resolvedPublisherName: titularSister.name,
+    };
+    const demoAjW2: WorkbookPart = {
+        ...demoTitW2,
+        id: 'p-aj-w2',
+        seq: 6,
+        tipoParte: 'Iniciando Conversas (Ajudante)',
+        funcao: 'Ajudante',
+        tituloParte: '4. Iniciando conversas - Ajudante',
+    };
+
+    // Marta acabou de atuar como Ajudante em 2027-01-04 (porque a inversão foi aceita pelo parceiro)
+    const historyAfterW1: HistoryRecord[] = [
+        h(baseSister, {
+            id: 'h-w1-aj',
+            weekId: '2027-01-04',
+            date: '2027-01-04',
+            seq: 6,
+            section: 'Faça Seu Melhor no Ministério',
+            tipoParte: 'Iniciando Conversas (Ajudante)',
+            modalidade: 'Demonstração',
+            funcao: 'Ajudante',
+            tituloParte: '4. Iniciando conversas - Ajudante',
+        }),
+    ];
+
+    // Em 2027-01-18 (próxima demonstração após sourceWeekId):
+    // 1) Marta NÃO é elegível como Titular
+    const resTitW2 = getRankedEligibleForPart(demoTitW2, [demoTitW2], [baseSister, titularSister], historyAfterW1);
+    const martaTitW2 = resTitW2.allCandidates.find(c => c.publisher.id === baseSister.id);
+    assert.equal(martaTitW2?.eligible, false, 'Marta deve ficar bloqueada como Titular na próxima 1 demonstração');
+
+    // 2) Marta É elegível como Ajudante e ISENTA do gate Q2 (não gera engineGateReason por ter sido Ajudante em 04/01)
+    const resAjW2 = getRankedEligibleForPart(demoAjW2, [demoTitFilledW2, demoAjW2], [baseSister, titularSister], historyAfterW1);
+    const martaAjW2 = resAjW2.allCandidates.find(c => c.publisher.id === baseSister.id);
+    assert.equal(martaAjW2?.eligible, true, 'Marta deve estar elegível como Ajudante na próxima 1 demonstração');
+    assert.equal(martaAjW2?.engineGateReason, undefined, 'Marta deve ficar isenta do gate Q2 de alternância para cumprir sua 1 demonstração como Ajudante');
+
+    // Em 2027-02-01 (após cumprir 1 demonstração como Ajudante em 2027-01-18):
+    // 3) Marta VOLTA ao normal e é elegível como Titular novamente!
+    const historyAfterW2: HistoryRecord[] = [
+        ...historyAfterW1,
+        h(baseSister, {
+            id: 'h-w2-aj',
+            weekId: '2027-01-18',
+            date: '2027-01-18',
+            seq: 6,
+            section: 'Faça Seu Melhor no Ministério',
+            tipoParte: 'Iniciando Conversas (Ajudante)',
+            modalidade: 'Demonstração',
+            funcao: 'Ajudante',
+            tituloParte: '4. Iniciando conversas - Ajudante',
+        }),
+    ];
+    const demoTitW3: WorkbookPart = {
+        ...demoTitW2,
+        id: 'p-tit-w3',
+        weekId: '2027-02-01',
+        date: '2027-02-01',
+    };
+    const resTitW3 = getRankedEligibleForPart(demoTitW3, [demoTitW3], [baseSister, titularSister], historyAfterW2);
+    const martaTitW3 = resTitW3.allCandidates.find(c => c.publisher.id === baseSister.id);
+    assert.equal(martaTitW3?.eligible, true, 'Após cumprir 1 demonstração como Ajudante, Marta deve voltar a ser elegível como Titular');
+});
