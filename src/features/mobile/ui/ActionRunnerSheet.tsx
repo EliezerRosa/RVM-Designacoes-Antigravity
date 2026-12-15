@@ -32,6 +32,7 @@ import {
   runMessagingGetTimeline,
   runMidweekGetProgramSheet,
   runMidweekGetRotationAuditMatrix,
+  runMidweekListFsmRoleInversions,
   runMidweekQueryWeek,
   runPwAssignShift,
   runPwListLocations,
@@ -45,6 +46,8 @@ import {
   runReportQueueMissingReminders,
   runReportSubmitS4,
   runSelfConfirmOrRefuseAssignment,
+  runSelfQueryMyAssignments,
+  runSelfRequestFsmRoleInversion,
   runSupportAssignSlot,
   runSupportConfirmSlot,
   runSupportListSlots,
@@ -228,6 +231,8 @@ export function ActionRunnerSheet({
   const [absenceIdToDelete, setAbsenceIdToDelete] = useState('');
   const [confirmToken, setConfirmToken] = useState('');
   const [confirmDecision, setConfirmDecision] = useState<'confirmed' | 'refused'>('confirmed');
+  const [myDemoOptions, setMyDemoOptions] = useState<Array<{ id: string; label: string }>>([]);
+  const [selectedInversionPartId, setSelectedInversionPartId] = useState('');
   const [slotIdToConfirm, setSlotIdToConfirm] = useState('');
   const [slotAccept, setSlotAccept] = useState(true);
   const [pwWeekday, setPwWeekday] = useState('6');
@@ -320,6 +325,31 @@ export function ActionRunnerSheet({
               }))
             );
           }
+        }
+      } else if (id === 'self.requestFsmRoleInversion') {
+        const res = await runSelfQueryMyAssignments({}, actor, { shell: 'mobile' });
+        if (!cancelled && res.ok && res.data) {
+          const demos = res.data.filter((row) => {
+            if (row.funcao !== 'Titular') return false;
+            if (row.derived_state === 'COMPLETED' || row.derived_state === 'DECLINED') return false;
+            const norm = String(row.part_title || row.tipo_parte || '')
+              .normalize('NFD')
+              .replace(/[\u0300-\u036f]/g, '')
+              .toLowerCase();
+            if (norm.includes('o que voce diria') || norm.includes('discurso') || norm.includes('leitura')) return false;
+            return (
+              norm.includes('iniciando') ||
+              norm.includes('cultivando') ||
+              norm.includes('fazendo disc') ||
+              norm.includes('explicando')
+            );
+          });
+          const opts = demos.map((d) => ({
+            id: d.id,
+            label: `${d.week_id || 'Semana'} — ${d.part_title || d.tipo_parte || 'Demonstração'}`,
+          }));
+          setMyDemoOptions(opts);
+          setSelectedInversionPartId((prev) => prev || opts[0]?.id || '');
         }
       }
     };
@@ -721,6 +751,36 @@ export function ActionRunnerSheet({
                   title: `${p.tipoParte || p.partTitle}`,
                   subtitle: `${p.publisherName || 'A designar'} · ${p.funcao || 'Titular'}`,
                   badge: p.derivedState,
+                }))
+              );
+            }
+          }
+        } else if (spec.actionId === 'midweek.listFsmRoleInversions') {
+          const res = await runMidweekListFsmRoleInversions({ status: 'all' }, actor, { shell: 'mobile' });
+          if (!cancelled) {
+            if (!res.ok || !res.data) {
+              setFeedback({ ok: false, text: res.error || 'Falha ao consultar pedidos de inversão.' });
+            } else {
+              const pendingCount = res.data.filter((r) => r.status === 'pending').length;
+              setFeedback({
+                ok: true,
+                text: `${res.data.length} pedido(s) de inversão (${pendingCount} aguardando confirmação no WhatsApp).`,
+              });
+              setQueryRows(
+                res.data.slice(0, 20).map((r) => ({
+                  title: `${r.partTitle || 'Demonstração'} (${r.weekId})`,
+                  subtitle:
+                    r.status === 'pending'
+                      ? `${r.requesterPublisherName} → Ajudante · Aguardando confirmação de ${r.partnerPublisherName} pelo botão no WhatsApp (lembrete diário 08h)`
+                      : `${r.requesterPublisherName} ↔ ${r.partnerPublisherName}${r.responseNote ? ` · ${r.responseNote}` : ''}`,
+                  badge:
+                    r.status === 'pending'
+                      ? 'Pendente (Zap)'
+                      : r.status === 'accepted'
+                      ? 'Aceita'
+                      : r.status === 'declined'
+                      ? 'Mantida'
+                      : r.status,
                 }))
               );
             }
@@ -1184,6 +1244,21 @@ export function ActionRunnerSheet({
               ? 'Designação confirmada com sucesso.'
               : 'Impossibilidade registrada com sucesso.'
             : res.error || 'Falha ao registrar confirmação.',
+        });
+        if (res.ok) onDataMutated?.();
+      } else if (spec.actionId === 'self.requestFsmRoleInversion') {
+        const res = await runSelfRequestFsmRoleInversion(
+          { partId: selectedInversionPartId.trim() },
+          actor,
+          {
+            shell: 'mobile',
+            confirmed: true,
+            target: { targetPublisherId: actor.actorPublisherId },
+          }
+        );
+        setFeedback({
+          ok: res.ok,
+          text: res.ok && res.data ? res.data.message : res.error || 'Não foi possível enviar pedido de inversão.',
         });
         if (res.ok) onDataMutated?.();
       } else if (spec.actionId === 'support.confirmSlot') {
@@ -1850,6 +1925,42 @@ export function ActionRunnerSheet({
                       <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Ex.: Viagem, saúde..." />
                     </div>
                   )}
+                </>
+              )}
+
+              {spec?.actionId === 'self.requestFsmRoleInversion' && (
+                <>
+                  <div className="rvm-field">
+                    <label>Sua demonstração como Titular</label>
+                    {myDemoOptions.length === 0 ? (
+                      <div style={{ fontSize: 12, opacity: 0.85, padding: '6px 0' }}>
+                        Nenhuma demonstração futura elegível encontrada onde você esteja como Titular.
+                      </div>
+                    ) : (
+                      <select
+                        value={selectedInversionPartId}
+                        onChange={(e) => setSelectedInversionPartId(e.target.value)}
+                      >
+                        {myDemoOptions.map((opt) => (
+                          <option key={opt.id} value={opt.id}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                  <div
+                    style={{
+                      fontSize: 12,
+                      padding: '8px 10px',
+                      borderRadius: 8,
+                      background: 'rgba(37, 99, 235, 0.12)',
+                      marginBottom: 8,
+                    }}
+                  >
+                    ⚠️ <strong>Importante:</strong> seu parceiro receberá os botões <em>"✅ Aceitar inversão"</em> e{' '}
+                    <em>"❌ Manter como está"</em> no WhatsApp (com lembrete diário às 08h). A troca só acontece se ele(a) confirmar pelo botão no WhatsApp. Na sua próxima 1 demonstração você atuará como Ajudante.
+                  </div>
                 </>
               )}
 

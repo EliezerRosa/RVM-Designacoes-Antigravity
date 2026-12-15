@@ -165,4 +165,87 @@ describe('Onda F3 — Expansão Conversacional UI 2 (L0 $0 + Portão DAV)', () =
     assert.equal(logPlan.message.intentId, 'admin-canonical-5w-log');
     assert.match(logPlan.message.text, /42 evento\(s\) · 1 erro\(s\)\/crítico\(s\)/);
   });
+
+  it('Inversão Bilateral FSM na UI 2: L0 reconhece pedido do Titular, exibe prévia com aviso do WhatsApp e executa somente após "sim"', async () => {
+    assert.equal(parseL0Grammar('quero inverter minha parte para ajudante').intentId, 'request-fsm-role-inversion');
+    assert.equal(parseL0Grammar('ver pedidos de inversão').intentId, 'list-fsm-role-inversions');
+
+    const ctx = createInitialContext();
+    const pubGate = makeGate({ isAdmin: false, capabilities: ['governance.ui.conversa'] });
+    let calledPartId = '';
+
+    const ports = {
+      waveF3: {
+        queryMyAssignments: async () => ({
+          ok: true,
+          actionId: 'self.queryMyAssignments',
+          data: [
+            {
+              id: 'part-demo-1',
+              week_id: '2026-12-21',
+              part_date: '2026-12-24',
+              tipo_parte: 'Iniciando Conversas',
+              part_title: '4. Iniciando conversas',
+              funcao: 'Titular',
+              publisher_id: 'pub-1',
+              publisher_name: 'Publicador Teste',
+              derived_state: 'PENDING' as const,
+              state_explanation_pt: 'Aguardando confirmação',
+              is_chairman_derived: false,
+              is_substitution: false,
+              substituted_publisher_name: null,
+              needs_reassignment: false,
+              reassignment_reason: null,
+            },
+          ],
+        }),
+        requestFsmRoleInversion: async (input: { partId: string }) => {
+          calledPartId = input.partId;
+          return {
+            ok: true,
+            actionId: 'self.requestFsmRoleInversion',
+            data: {
+              ok: true,
+              requestId: 'req-1',
+              titularName: 'Publicador Teste',
+              partnerName: 'Parceiro Teste',
+              meetingLabel: 'quinta-feira, 24/12/2026',
+              partTitle: '4. Iniciando conversas',
+              message: 'Pedido enviado para Parceiro Teste no WhatsApp.',
+            },
+          };
+        },
+        listFsmRoleInversions: async () => ({
+          ok: true,
+          actionId: 'midweek.listFsmRoleInversions',
+          data: [],
+        }),
+      },
+    };
+
+    const preview = await planTurn(
+      parseL0Grammar('quero inverter minha parte para ajudante'),
+      ctx,
+      pubGate,
+      [],
+      [],
+      { publisherId: 'pub-1', isAdmin: false },
+      ports
+    );
+    assert.equal(preview.message.cardType, 'action-preview');
+    assert.match(preview.message.text, /botão no WhatsApp/i);
+    assert.equal(calledPartId, '', 'Não pode disparar antes da confirmação humana');
+
+    const confirmed = await planTurn(
+      parseL0Grammar('sim'),
+      preview.updatedContext,
+      pubGate,
+      [],
+      [],
+      { publisherId: 'pub-1', isAdmin: false },
+      ports
+    );
+    assert.equal(calledPartId, 'part-demo-1');
+    assert.match(confirmed.message.text, /Parceiro Teste no WhatsApp/);
+  });
 });

@@ -41,9 +41,12 @@ import {
   runCongregationGetSettings,
   runDirectoryListFieldGroups,
   runEventsListCongregationEvents,
+  runMidweekListFsmRoleInversions,
   runPwListLocations,
   runPwListShifts,
   runReportGetS10Analysis,
+  runSelfQueryMyAssignments,
+  runSelfRequestFsmRoleInversion,
   runWeekendListSpeakers,
 } from '../../../core/actions';
 import { resolveDefaultPendingReportPeriod, type MeetingAttendanceType } from '../../../core/secretariat';
@@ -106,6 +109,9 @@ export interface CardPlannerPorts {
     getS10Analysis?: typeof runReportGetS10Analysis;
     listActivityLog?: typeof runActivityListCongregationLog;
     getCanonical5WLog?: typeof runAdminCanonical5WLog;
+    requestFsmRoleInversion?: typeof runSelfRequestFsmRoleInversion;
+    listFsmRoleInversions?: typeof runMidweekListFsmRoleInversions;
+    queryMyAssignments?: typeof runSelfQueryMyAssignments;
   };
   secretariat?: Partial<SecretariatPortInterface>;
   schedules?: Partial<SchedulesPortInterface>;
@@ -465,6 +471,26 @@ export async function planTurn(
           String(action.params.publisherId || ''),
           action.params.reason ? String(action.params.reason) : undefined
         );
+      } else if (action.intentId === 'request-fsm-role-inversion') {
+        const actor = buildActorContextFromGate(gate, userContext.publisherId);
+        const fn = ports.waveF3?.requestFsmRoleInversion || runSelfRequestFsmRoleInversion;
+        const invRes = await fn(
+          { partId: String(action.params.partId || '') },
+          actor,
+          {
+            shell: 'conversa',
+            confirmed: true,
+            target: { targetPublisherId: userContext.publisherId ?? null },
+          }
+        );
+        execResult = {
+          success: invRes.ok,
+          actionType: 'CONFIRM_ASSIGNMENT',
+          message:
+            invRes.ok && invRes.data
+              ? invRes.data.message
+              : invRes.error || 'Não foi possível enviar o pedido de inversão.',
+        };
       } else if (action.intentId === 'reassign-part-assignee') {
         const fn = actions.assignOrReplacePart || actionPort.assignOrReplacePart;
         const newPubId = String(action.params.newPublisherId || '');
@@ -659,7 +685,7 @@ export async function planTurn(
   }
 
   // 4. Verificação de Permissão (PolicyGuard)
-  const perm = checkIntentPermission(nlu.intentId, gate);
+  const perm = checkIntentPermission(nlu.intentId, gate, userContext.publisherId);
   if (!perm.allowed) {
     return {
       message: {
@@ -3299,6 +3325,132 @@ export async function planTurn(
             title: `[${it.category}] ${it.whoActor} → ${it.whoTarget}`,
             subtitle: `${it.occurredAtBrt} · ${it.whatSummary} (${it.whyReason})`,
             badge: it.severity.toUpperCase(),
+          })),
+        },
+      },
+      updatedContext,
+      spokenText: text,
+    };
+  }
+
+  if (nlu.intentId === 'request-fsm-role-inversion') {
+    if (!userContext.publisherId) {
+      const text = 'Seu acesso precisa estar vinculado ao seu cadastro de publicador para solicitar inversão como Titular.';
+      return {
+        message: { id: messageId, sender: 'assistant', text, timestamp: now, intentId: nlu.intentId },
+        updatedContext,
+        spokenText: text,
+      };
+    }
+    const actor = buildActorContextFromGate(gate, userContext.publisherId);
+    const listMine = ports.waveF3?.queryMyAssignments || runSelfQueryMyAssignments;
+    const mineRes = await listMine({}, actor, { shell: 'conversa' });
+    const demos = (mineRes.ok && mineRes.data ? mineRes.data : []).filter((row) => {
+      if (row.funcao !== 'Titular') return false;
+      if (row.derived_state === 'COMPLETED' || row.derived_state === 'DECLINED') return false;
+      const norm = String(row.part_title || row.tipo_parte || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+      if (norm.includes('o que voce diria') || norm.includes('discurso') || norm.includes('leitura')) return false;
+      return (
+        norm.includes('iniciando') ||
+        norm.includes('cultivando') ||
+        norm.includes('fazendo disc') ||
+        norm.includes('explicando')
+      );
+    });
+    const chosen = (nlu.slots.weekId ? demos.find((d) => d.week_id === nlu.slots.weekId) : undefined) || demos[0];
+    if (!chosen) {
+      const text =
+        'Não encontrei nenhuma demonstração futura onde você esteja designado(a) como Titular. A inversão aplica-se somente no sentido Titular → Ajudante em demonstrações.';
+      return {
+        message: { id: messageId, sender: 'assistant', text, timestamp: now, intentId: nlu.intentId },
+        updatedContext,
+        spokenText: text,
+      };
+    }
+
+    const partTitle = chosen.part_title || chosen.tipo_parte || 'Demonstração';
+    const previewText =
+      `Vou encaminhar ao seu parceiro no WhatsApp o pedido de inversão (Titular → Ajudante) para "${partTitle}" (${chosen.week_id || 'próxima semana'}). ` +
+      'Importante: a troca só será efetivada se seu parceiro confirmar pelo botão no WhatsApp (com lembrete diário às 08h enquanto pendente), e na sua próxima 1 demonstração você atuará como Ajudante. Posso enviar?';
+
+    return {
+      message: {
+        id: messageId,
+        sender: 'assistant',
+        text: previewText,
+        timestamp: now,
+        intentId: nlu.intentId,
+        cardType: 'action-preview',
+        cardData: {
+          title: 'Solicitar Inversão (Titular → Ajudante)',
+          description: previewText,
+          actionLabel: 'Enviar pedido ao parceiro no WhatsApp',
+          details: [
+            `Parte: ${partTitle}`,
+            `Semana: ${chosen.week_id || '—'}`,
+            'Aceite: exclusivo do parceiro afetado pelo botão no WhatsApp (lembrete diário às 08h)',
+            'Regra temporária: próxima 1 demonstração como Ajudante',
+          ],
+        },
+      },
+      updatedContext: {
+        ...updatedContext,
+        pendingAction: {
+          intentId: 'request-fsm-role-inversion',
+          actionType: 'CONFIRM_ASSIGNMENT',
+          summary: `Pedir inversão (Titular → Ajudante) em ${partTitle} (${chosen.week_id || ''})`,
+          params: {
+            partId: chosen.id,
+            partTitle,
+            weekId: chosen.week_id || '',
+          },
+          createdAt: now,
+        },
+      },
+      spokenText: previewText,
+    };
+  }
+
+  if (nlu.intentId === 'list-fsm-role-inversions') {
+    const actor = buildActorContextFromGate(gate, userContext.publisherId);
+    const fn = ports.waveF3?.listFsmRoleInversions || runMidweekListFsmRoleInversions;
+    const res = await fn({ status: 'all' }, actor, { shell: 'conversa' });
+    if (!res.ok || !res.data) {
+      const text = res.error || 'Não foi possível consultar pedidos de inversão no momento.';
+      return {
+        message: { id: messageId, sender: 'assistant', text, timestamp: now, intentId: nlu.intentId },
+        updatedContext,
+        spokenText: text,
+      };
+    }
+    const pendingCount = res.data.filter((r) => r.status === 'pending').length;
+    const text =
+      res.data.length === 0
+        ? 'Não há pedidos de inversão registrados no momento.'
+        : `Encontrei ${res.data.length} pedido(s) de inversão (${pendingCount} aguardando confirmação no WhatsApp).`;
+    return {
+      message: {
+        id: messageId,
+        sender: 'assistant',
+        text,
+        timestamp: now,
+        intentId: nlu.intentId,
+        cardType: 'micro-panel',
+        cardData: {
+          type: 'info-list',
+          title: 'Pedidos de Inversão FSM (Somente Leitura)',
+          description: `${text} Aceitar ou recusar inversão é feito exclusivamente pelo parceiro afetado no botão do WhatsApp.`,
+          items: res.data.slice(0, 15).map((r) => ({
+            id: r.id,
+            title: `${r.partTitle || 'Demonstração'} (${r.weekId})`,
+            subtitle:
+              r.status === 'pending'
+                ? `${r.requesterPublisherName} → Ajudante · Aguarda confirmação de ${r.partnerPublisherName} no WhatsApp (lembrete diário 08h)`
+                : `${r.requesterPublisherName} ↔ ${r.partnerPublisherName}${r.responseNote ? ` · ${r.responseNote}` : ''}`,
+            badge: r.status === 'pending' ? 'Pendente (Zap)' : r.status.toUpperCase(),
           })),
         },
       },

@@ -15,7 +15,85 @@ import type { ConfirmationChangeNotification } from '../hooks/useConfirmationNot
 import { resolveReassignmentMeta } from '../utils/reassignmentReasonMeta';
 import { loadRefusalEntriesForWeek, type RefusalMemoryEntry } from '../services/refusalMemoryService';
 import { loadAvSchedule, type AvAssignment } from '../services/avScheduleService';
+import type { FsmRoleInversionRequestRecord } from '../core/lifecycle';
 void React;
+
+function isDemoPartForInversion(part: WorkbookPart): boolean {
+    const norm = (s?: string) =>
+        String(s || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLowerCase()
+            .trim();
+    const titleNorm = norm(part.tituloParte || part.tipoParte);
+    const descNorm = norm(part.descricao);
+    const modNorm = norm(part.modalidade);
+    if (titleNorm.includes('o que voce diria')) return false;
+    if (titleNorm.includes('explicando')) {
+        const descStartsDemo = /^demonstrac/.test(descNorm);
+        const isSpeech =
+            modNorm.includes('discurso') ||
+            (!descStartsDemo && (titleNorm.includes('discurso') || /^discurso\b/.test(descNorm)));
+        return !isSpeech;
+    }
+    return modNorm.includes('demonstrac');
+}
+
+function findEligibleInversionPartner(
+    titularPart: WorkbookPart,
+    weekParts: WorkbookPart[],
+    publishers: Publisher[]
+): Publisher | null {
+    if (titularPart.funcao !== 'Titular') return null;
+    if (titularPart.status !== 'PROPOSTA' && titularPart.status !== 'DESIGNADA') return null;
+    if (!isDemoPartForInversion(titularPart)) return null;
+    const titularId = String(titularPart.resolvedPublisherId || '');
+    if (!titularId && !titularPart.resolvedPublisherName && !titularPart.rawPublisherName) return null;
+
+    const isSalaB = (p: WorkbookPart) => String(p.modalidade || '').toLowerCase().includes('b');
+    const titSalaB = isSalaB(titularPart);
+    const titNum = String(titularPart.tituloParte || titularPart.tipoParte || '').match(/^(\d+)/)?.[1] || null;
+
+    const helpers = weekParts.filter(
+        (p) =>
+            p.id !== titularPart.id &&
+            p.funcao === 'Ajudante' &&
+            p.status !== 'CANCELADA' &&
+            p.status !== 'CONCLUIDA' &&
+            isSalaB(p) === titSalaB &&
+            (p.resolvedPublisherId || p.resolvedPublisherName || p.rawPublisherName)
+    );
+    const helperPart =
+        (titNum
+            ? helpers.find((p) => String(p.tituloParte || p.tipoParte || '').match(/^(\d+)/)?.[1] === titNum)
+            : undefined) ||
+        helpers.find((p) => p.seq === titularPart.seq || p.seq === titularPart.seq + 1) ||
+        helpers[0];
+    if (!helperPart) return null;
+
+    const partner =
+        (helperPart.resolvedPublisherId
+            ? publishers.find((pub) => String(pub.id) === String(helperPart.resolvedPublisherId))
+            : undefined) ||
+        publishers.find(
+            (pub) =>
+                pub.name.trim().toLowerCase() ===
+                String(helperPart.resolvedPublisherName || helperPart.rawPublisherName || '').trim().toLowerCase()
+        );
+    if (!partner) return null;
+    if (titularId && String(partner.id) === titularId) return null;
+    const digits = String(partner.phone || '').replace(/\D/g, '');
+    if (
+        digits.length < 10 ||
+        partner.isServing === false ||
+        partner.isHelperOnly ||
+        partner.isNotQualified ||
+        partner.requestedNoParticipation
+    ) {
+        return null;
+    }
+    return partner;
+}
 
 const EMPTY_REFUSAL_ENTRIES: RefusalMemoryEntry[] = [];
 const EMPTY_AV_ASSIGNMENTS: AvAssignment[] = [];
@@ -74,6 +152,9 @@ interface WorkbookTableProps {
     availabilityChangeNotifications?: AvailabilityChangeNotification[];
     confirmationChangeNotifications?: ConfirmationChangeNotification[];
     onDismissProfileNotification?: (id: number) => Promise<void> | void;
+    pendingRoleInversions?: FsmRoleInversionRequestRecord[];
+    canRequestRoleInversion?: boolean;
+    onRequestRoleInversion?: (part: WorkbookPart, partnerName: string) => void | Promise<void>;
 }
 
 export function WorkbookTable({
@@ -90,6 +171,9 @@ export function WorkbookTable({
     availabilityChangeNotifications = [],
     confirmationChangeNotifications = [],
     onDismissProfileNotification,
+    pendingRoleInversions = [],
+    canRequestRoleInversion = false,
+    onRequestRoleInversion,
 }: WorkbookTableProps) {
     // Paginação por semana
     const [unlockedParts, setUnlockedParts] = useState<Set<string>>(new Set());
@@ -366,8 +450,66 @@ export function WorkbookTable({
                                     </td>
 
                                 <td style={{ padding: '4px', textAlign: 'center' }}>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', justifyContent: 'center' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', justifyContent: 'center', flexWrap: 'wrap' }}>
                                         <StatusBadge part={part} eventNotesMap={eventNotesMap} />
+                                        {(() => {
+                                            const pendingInv = pendingRoleInversions.find(
+                                                (inv) => inv.status === 'pending' && (inv.titularPartId === part.id || inv.assistantPartId === part.id)
+                                            );
+                                            if (pendingInv) {
+                                                return (
+                                                    <Tooltip
+                                                        openOnHover
+                                                        content={`Pedido de inversão pendente (${pendingInv.requesterPublisherName} → Ajudante / ${pendingInv.partnerPublisherName} → Titular). A troca só é efetivada após confirmação de ${pendingInv.partnerPublisherName} pelo botão no WhatsApp (lembrete diário às 08h).`}
+                                                    >
+                                                        <span
+                                                            style={{
+                                                                background: '#EFF6FF',
+                                                                color: '#1D4ED8',
+                                                                border: '1px solid #93C5FD',
+                                                                borderRadius: '4px',
+                                                                padding: '2px 6px',
+                                                                fontSize: '10px',
+                                                                fontWeight: 600,
+                                                                whiteSpace: 'nowrap',
+                                                                cursor: 'help',
+                                                            }}
+                                                        >
+                                                            🔄 Aguarda {pendingInv.partnerPublisherName.split(' ')[0]} (Zap)
+                                                        </span>
+                                                    </Tooltip>
+                                                );
+                                            }
+                                            if (canRequestRoleInversion && onRequestRoleInversion) {
+                                                const eligiblePartner = findEligibleInversionPartner(part, partsToRender, publishers);
+                                                if (eligiblePartner) {
+                                                    return (
+                                                        <Tooltip
+                                                            openOnHover
+                                                            content={`Solicitar inversão Titular → Ajudante com ${eligiblePartner.name} (envia botões de confirmação ao parceiro no WhatsApp)`}
+                                                        >
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => void onRequestRoleInversion(part, eligiblePartner.name)}
+                                                                title={`Solicitar inversão Titular → Ajudante (${eligiblePartner.name})`}
+                                                                style={{
+                                                                    border: '1px solid #BFDBFE',
+                                                                    background: '#EFF6FF',
+                                                                    color: '#1D4ED8',
+                                                                    borderRadius: '4px',
+                                                                    cursor: 'pointer',
+                                                                    padding: '1px 5px',
+                                                                    fontSize: '11px',
+                                                                }}
+                                                            >
+                                                                🔄
+                                                            </button>
+                                                        </Tooltip>
+                                                    );
+                                                }
+                                            }
+                                            return null;
+                                        })()}
                                         {canEditParts && (
                                             <button
                                                 onClick={() => onEditPart(part)}

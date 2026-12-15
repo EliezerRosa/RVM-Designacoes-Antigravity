@@ -48,6 +48,7 @@ import { SemanticDraggableGenerator } from './ui/SemanticDraggableGenerator';
 import { ParticipationAnalytics } from './ParticipationAnalytics';
 import { isOnOrAfterToday } from '../utils/dateUtils';
 import { validatePublisherName, type InvalidNameReason } from '../utils/publisherNameValidation';
+import type { FsmRoleInversionRequestRecord } from '../core/lifecycle';
 
 interface ImportWarning {
     rawName: string;
@@ -242,6 +243,49 @@ export function WorkbookManager({ publishers, isActive, initialPartId, focusPart
     const canManageEvents = permissionsOverride?.canManageEvents ?? (isAdmin || permissions.canAgentAction('MANAGE_SPECIAL_EVENT'));
     const canManageLocalNeeds = permissionsOverride?.canManageLocalNeeds ?? (isAdmin || permissions.canAgentAction('MANAGE_LOCAL_NEEDS'));
     const effectiveCanSendZap = Boolean(canSendZap || permissions.canSendZap());
+
+    // Inversão Bilateral FSM na UI 1: somente Admin ou SRVM titular podem encaminhar; aceite é exclusivo do parceiro no WhatsApp
+    const actorPublisher = useMemo(
+        () => (profile?.publisher_id ? publishers.find(p => String(p.id) === String(profile.publisher_id)) : undefined),
+        [profile?.publisher_id, publishers]
+    );
+    const canRequestRoleInversion = useMemo(() => {
+        if (isAdmin) return true;
+        if (!actorPublisher) return false;
+        const roles = new Set<string>(actorPublisher.canonicalProfile?.congregationRoles || []);
+        const funcao = String(actorPublisher.funcao || '').toLowerCase();
+        return (
+            roles.has('rvm_overseer') ||
+            (funcao.includes('superintendente da reunião vida e ministério') && !funcao.includes('ajudante'))
+        );
+    }, [isAdmin, actorPublisher]);
+
+    const [pendingRoleInversions, setPendingRoleInversions] = useState<FsmRoleInversionRequestRecord[]>([]);
+
+    const loadPendingRoleInversions = useCallback(async () => {
+        if (!isAdmin && !profile?.publisher_id) return;
+        try {
+            const { runMidweekListFsmRoleInversions } = await import('../core/actions');
+            const res = await runMidweekListFsmRoleInversions(
+                { status: 'pending' },
+                {
+                    isAdmin,
+                    actorPublisherId: profile?.publisher_id ?? null,
+                    capabilities: new Set(permissions.getCapabilities()),
+                },
+                { shell: 'classic_rvm' }
+            );
+            if (res.ok && res.data) {
+                setPendingRoleInversions(res.data);
+            }
+        } catch (err) {
+            console.warn('[WorkbookManager] Falha não-bloqueante ao carregar inversões pendentes:', err);
+        }
+    }, [isAdmin, profile?.publisher_id, permissions]);
+
+    useEffect(() => {
+        void loadPendingRoleInversions();
+    }, [loadPendingRoleInversions]);
 
     // Paginação
     const [currentPage, setCurrentPage] = useState<number>(() => {
@@ -594,6 +638,45 @@ export function WorkbookManager({ publishers, isActive, initialPartId, focusPart
             setSuccessMessage('Ação disparada via DAV! O robô do Status PDF começará a rodar em alguns instantes no servidor (via GitHub Actions).');
         } catch (err: unknown) {
             setError('Erro ao acionar Status PDF: ' + (err instanceof Error ? err.message : String(err)));
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const handleRequestFsmRoleInversion = async (part: WorkbookPart, partnerName: string) => {
+        if (!canRequestRoleInversion) return;
+        const titularName = part.resolvedPublisherName || part.rawPublisherName || 'Titular';
+        const partLabel = part.tituloParte || part.tipoParte || 'Demonstração';
+        const confirmed = window.confirm(
+            `Encaminhar pedido de inversão (Titular → Ajudante) em "${partLabel}"?\n\n` +
+            `• Novo Titular proposto: ${partnerName}\n` +
+            `• Novo Ajudante proposto: ${titularName}\n\n` +
+            `⚠️ Importante:\n` +
+            `1. ${partnerName} receberá os botões "✅ Aceitar inversão" e "❌ Manter como está" no WhatsApp (com lembrete diário às 08h enquanto pendente).\n` +
+            `2. A troca só será efetivada se ${partnerName} confirmar pelo botão no WhatsApp.\n` +
+            `3. ${titularName} ficará reservado(a) como Ajudante na próxima 1 demonstração.`
+        );
+        if (!confirmed) return;
+
+        try {
+            setLoading(true);
+            const { runMidweekRequestFsmRoleInversion } = await import('../core/actions');
+            const res = await runMidweekRequestFsmRoleInversion(
+                { partId: part.id },
+                {
+                    isAdmin,
+                    actorPublisherId: profile?.publisher_id ?? null,
+                    capabilities: new Set(permissions.getCapabilities()),
+                },
+                { shell: 'classic_rvm', confirmed: true }
+            );
+            if (!res.ok || !res.data) {
+                throw new Error(res.error || 'Falha ao encaminhar pedido de inversão.');
+            }
+            setSuccessMessage(res.data.message);
+            await loadPendingRoleInversions();
+        } catch (err: unknown) {
+            setError('Erro ao solicitar inversão: ' + (err instanceof Error ? err.message : String(err)));
         } finally {
             setLoading(false);
         }
@@ -1153,6 +1236,9 @@ export function WorkbookManager({ publishers, isActive, initialPartId, focusPart
                             availabilityChangeNotifications={availabilityChangeNotifications}
                             confirmationChangeNotifications={confirmationChangeNotifications}
                             onDismissProfileNotification={dismissProfileNotification}
+                            pendingRoleInversions={pendingRoleInversions}
+                            canRequestRoleInversion={canRequestRoleInversion}
+                            onRequestRoleInversion={handleRequestFsmRoleInversion}
                         />
 
                         {/* Modal de Substituição Manual */}

@@ -923,6 +923,36 @@ export const CONVERSA_INTENTS: readonly IntentContract[] = [
       'erros técnicos recentes no log',
     ],
   },
+  {
+    intentId: 'request-fsm-role-inversion',
+    title: 'Solicitar inversão de papéis (Titular → Ajudante) em demonstração própria',
+    category: 'action',
+    actionType: 'CONFIRM_ASSIGNMENT',
+    atomicActionId: 'self.requestFsmRoleInversion',
+    slots: ['weekId'],
+    cardType: 'action-preview',
+    risk: 'medium',
+    examplePhrases: [
+      'quero inverter minha parte para ajudante',
+      'trocar minha parte para ajudante',
+      'pedir inversão de papéis na demonstração',
+    ],
+  },
+  {
+    intentId: 'list-fsm-role-inversions',
+    title: 'Consultar pedidos de inversão bilateral FSM pendentes',
+    category: 'query',
+    actionType: 'FETCH_DATA',
+    atomicActionId: 'midweek.listFsmRoleInversions',
+    slots: [],
+    cardType: 'micro-panel',
+    risk: 'low',
+    examplePhrases: [
+      'ver pedidos de inversão',
+      'minhas inversões pendentes',
+      'status da inversão de papéis',
+    ],
+  },
 ] as const;
 
 export type ConversaIntentId = (typeof CONVERSA_INTENTS)[number]['intentId'];

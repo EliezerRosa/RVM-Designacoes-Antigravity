@@ -25,6 +25,20 @@ export const RVM_DEFAULT_APPS: LauncherAppDef[] = [
     icon: { symbol: '✓', bg: '#16a34a' },
   },
   {
+    id: 'request-fsm-inversion',
+    name: 'Trocar p/ Ajud.',
+    actionId: 'self.requestFsmRoleInversion',
+    description: 'Solicitar inversão Titular → Ajudante em demonstração própria (confirmação exclusiva do parceiro no WhatsApp)',
+    icon: { symbol: '🔄', bg: '#2563eb' },
+  },
+  {
+    id: 'list-fsm-inversions',
+    name: 'Inversões FSM',
+    actionId: 'midweek.listFsmRoleInversions',
+    description: 'Consultar pedidos de inversão aguardando confirmação no WhatsApp',
+    icon: { symbol: '⏳', bg: '#4f46e5' },
+  },
+  {
     id: 'register-absence',
     name: 'Ausências',
     actionId: 'absence.upsert',
@@ -479,6 +493,8 @@ export function createDefaultRvmLauncherConfig(): LauncherConfig {
             apps: [
               'my-assignments',
               'confirm-assignment',
+              'request-fsm-inversion',
+              'list-fsm-inversions',
               'register-absence',
               'remove-absence',
               'calendar-ics',

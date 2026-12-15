@@ -406,6 +406,23 @@ export default function PublisherList({ publishers, onEdit, onDelete, canEdit = 
                                     </span>
                                 )}
 
+                                {/* Regra 1-shot de inversão FSM (somente leitura) */}
+                                {publisher.fsmNextAsHelperOnce?.active && (
+                                    <span
+                                        style={{
+                                            color: '#1D4ED8',
+                                            background: 'rgba(59, 130, 246, 0.12)',
+                                            padding: '2px 6px',
+                                            borderRadius: '4px',
+                                            fontSize: '0.75rem',
+                                            cursor: 'help'
+                                        }}
+                                        title={`Regra temporária (1x): solicitou inversão na semana ${publisher.fsmNextAsHelperOnce.sourceWeekId}. Na próxima 1 demonstração atuará como Ajudante e depois volta ao normal.`}
+                                    >
+                                        🔄 Próx. Demo: Ajudante (1x)
+                                    </span>
+                                )}
+
                                 {/* Can pair with non-parent */}
                                 {publisher.ageGroup !== 'Adulto' && publisher.canPairWithNonParent && (
                                     <span style={{

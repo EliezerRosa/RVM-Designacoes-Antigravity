@@ -1913,6 +1913,55 @@ export const ATOMIC_ACTIONS: readonly AtomicActionSpec[] = [
             ui4Module: 'governance',
         },
     },
+
+    // =========================================================================
+    // 15. INVERSÃO BILATERAL FSM (Titular → Ajudante · Aceite exclusivo WhatsApp)
+    // =========================================================================
+    {
+        actionId: 'self.requestFsmRoleInversion',
+        title: 'Solicitar inversão de papéis (Titular → Ajudante) em demonstração própria',
+        domain: 'midweek',
+        kind: 'command',
+        requiredCapability: 'self',
+        scopeRule: 'self_only',
+        risk: 'medium',
+        requiresConfirmation: true,
+        rpcName: 'request-fsm-role-inversion',
+        uiExposure: {
+            shells: ['conversa', 'mobile'],
+            ui3MiniApp: 'midweek',
+        },
+    },
+    {
+        actionId: 'midweek.requestFsmRoleInversion',
+        title: 'Encaminhar pedido de inversão (Titular → Ajudante) ao parceiro no WhatsApp (Admin/SRVM)',
+        domain: 'midweek',
+        kind: 'command',
+        requiredCapability: 'schedules.midweek.manage',
+        scopeRule: 'congregation',
+        risk: 'medium',
+        requiresConfirmation: true,
+        rpcName: 'request-fsm-role-inversion',
+        uiExposure: {
+            shells: ['classic_rvm', 'desktop_suite'],
+            ui4Module: 'midweek',
+        },
+    },
+    {
+        actionId: 'midweek.listFsmRoleInversions',
+        title: 'Consultar pedidos de inversão bilateral FSM (Titular → Ajudante)',
+        domain: 'midweek',
+        kind: 'query',
+        requiredCapability: 'self',
+        scopeRule: 'congregation',
+        risk: 'low',
+        requiresConfirmation: false,
+        uiExposure: {
+            shells: ['classic_rvm', 'conversa', 'mobile', 'desktop_suite'],
+            ui3MiniApp: 'midweek',
+            ui4Module: 'midweek',
+        },
+    },
 ] as const;
 
 const ACTION_BY_ID = new Map<string, AtomicActionSpec>(

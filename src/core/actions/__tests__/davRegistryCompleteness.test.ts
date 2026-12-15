@@ -8,8 +8,11 @@ import {
   runDirectoryQueryPublisherProfile,
   runMidweekDispatchStatusPdf,
   runMidweekEnqueueLocalNeeds,
+  runMidweekListFsmRoleInversions,
+  runMidweekRequestFsmRoleInversion,
   runSelfConfirmOrRefuseAssignment,
   runSelfQueryMyAssignments,
+  runSelfRequestFsmRoleInversion,
   type ActionActorContext,
 } from '../index';
 import type { DirectoryDataSource, UnifiedPublisherRecord } from '../../directory';
@@ -176,4 +179,70 @@ test('Onda F4: runMidweekDispatchStatusPdf exige technical_admin + confirmação
   );
   assert.equal(nlOk.ok, true);
   assert.equal(nlOk.data?.orderPosition, 1);
+});
+
+test('Inversão Bilateral FSM: UI 2/3 restrita a self.requestFsmRoleInversion (Titular) e UI 1/4 restrita a midweek.requestFsmRoleInversion (Admin/SRVM)', async () => {
+  const fakeInv = {
+    async requestInversion(p: { partId: string; shell: string }) {
+      return {
+        ok: true,
+        requestId: 'inv-1',
+        titularName: 'Titular Teste',
+        partnerName: 'Parceiro Teste',
+        meetingLabel: 'quinta-feira, 17/12/2026',
+        partTitle: '4. Iniciando conversas',
+        message: `Enviado via ${p.shell}`,
+      };
+    },
+    async listInversions() {
+      return [];
+    },
+  };
+
+  const mobilePub: ActionActorContext = {
+    isAdmin: false,
+    actorPublisherId: 'pub-1',
+    capabilities: new Set(['governance.ui.mobile', 'governance.ui.conversa']),
+  };
+
+  // Titular na UI 3 consegue solicitar a própria parte
+  const okMobile = await runSelfRequestFsmRoleInversion(
+    { partId: 'part-1' },
+    mobilePub,
+    { shell: 'mobile', confirmed: true, target: { targetPublisherId: 'pub-1' } },
+    fakeInv
+  );
+  assert.equal(okMobile.ok, true);
+
+  // Titular NÃO pode solicitar via UI 4 (desktop_suite) nem na UI 1 (classic_rvm)
+  const blockedSelfOnDesktop = await runSelfRequestFsmRoleInversion(
+    { partId: 'part-1' },
+    ADMIN_ACTOR,
+    { shell: 'desktop_suite', confirmed: true },
+    fakeInv
+  );
+  assert.equal(blockedSelfOnDesktop.ok, false);
+  assert.equal(blockedSelfOnDesktop.deniedAtLevel, 'ui_gate');
+
+  const blockedMgmtOnMobile = await runMidweekRequestFsmRoleInversion(
+    { partId: 'part-1' },
+    ADMIN_ACTOR,
+    { shell: 'mobile', confirmed: true },
+    fakeInv
+  );
+  assert.equal(blockedMgmtOnMobile.ok, false);
+  assert.equal(blockedMgmtOnMobile.deniedAtLevel, 'ui_gate');
+
+  // Admin/SRVM consegue encaminhar na UI 4 e UI 1
+  const okDesktop = await runMidweekRequestFsmRoleInversion(
+    { partId: 'part-1' },
+    ADMIN_ACTOR,
+    { shell: 'desktop_suite', confirmed: true },
+    fakeInv
+  );
+  assert.equal(okDesktop.ok, true);
+
+  // Leitura de pendências funciona sob RLS
+  const listRes = await runMidweekListFsmRoleInversions({}, mobilePub, { shell: 'mobile' }, fakeInv);
+  assert.equal(listRes.ok, true);
 });

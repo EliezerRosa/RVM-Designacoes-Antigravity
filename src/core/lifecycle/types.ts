@@ -243,6 +243,40 @@ export interface SetReassignmentFlagResult {
   readonly reassignmentReason: string | null;
 }
 
+export type FsmRoleInversionStatus = 'pending' | 'accepted' | 'declined' | 'cancelled' | 'expired';
+
+export interface FsmRoleInversionRequestRecord {
+  readonly id: string;
+  readonly weekId: string;
+  readonly titularPartId: string;
+  readonly assistantPartId: string;
+  readonly requesterPublisherId: string;
+  readonly requesterPublisherName: string;
+  readonly partnerPublisherId: string;
+  readonly partnerPublisherName: string;
+  readonly partTitle: string | null;
+  readonly status: FsmRoleInversionStatus;
+  readonly requestedAt: string;
+  readonly respondedAt: string | null;
+  readonly responseNote: string | null;
+}
+
+export interface RequestFsmRoleInversionInput {
+  readonly partId: string;
+}
+
+export interface RequestFsmRoleInversionResult {
+  readonly ok: boolean;
+  readonly alreadyPending?: boolean;
+  readonly requestId: string;
+  readonly titularName: string;
+  readonly partnerName: string;
+  readonly meetingLabel: string;
+  readonly partTitle: string;
+  readonly dispatchedToPartner?: boolean;
+  readonly message: string;
+}
+
 export interface LifecycleDataSource {
   getWeekBoard(params: { weekId?: string | null; limit?: number }): Promise<WeekAssignmentBoard>;
   explainPart(partId: string): Promise<AssignmentPartExplanation>;

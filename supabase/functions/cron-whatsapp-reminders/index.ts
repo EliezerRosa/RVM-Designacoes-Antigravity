@@ -506,6 +506,146 @@ async function logDispatchDirect(
     }
 }
 
+// ============================================================================
+// CICLO DIÁRIO 08h BRT — LEMBRETE DE INVERSÃO BILATERAL FSM PENDENTE
+// Envia lembrete diário às 08h BRT SOMENTE ao parceiro afetado com os 2 botões
+// nativos (✅ Aceitar inversão / ❌ Manter como está) enquanto `status = pending`.
+// Auto-expira/cancela pedidos obsoletos e reporta pendências no relatório das 08h.
+// ============================================================================
+
+function getBrtDateKey(d: Date): string {
+    const brt = new Date(d.getTime() - 3 * 60 * 60 * 1000);
+    const yyyy = brt.getUTCFullYear();
+    const mm = String(brt.getUTCMonth() + 1).padStart(2, '0');
+    const dd = String(brt.getUTCDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+}
+
+async function runFsmRoleInversionDailyReminderCycle(
+    parts: PartData[],
+    publishers: PublisherData[],
+    meetingDays: Record<string, number>,
+    today: Date
+): Promise<{ sentCount: number; reportLines: string[] }> {
+    let sentCount = 0;
+    const reportLines: string[] = [];
+
+    const { data: pendingReqs, error } = await supabase
+        .from('fsm_role_inversion_requests')
+        .select('*')
+        .eq('status', 'pending')
+        .order('requested_at', { ascending: true });
+
+    if (error || !pendingReqs || pendingReqs.length === 0) {
+        return { sentCount, reportLines };
+    }
+
+    const todayBrtKey = getBrtDateKey(new Date());
+    const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    const nowIso = new Date().toISOString();
+
+    for (const req of pendingReqs) {
+        const meetingDate = calculateMeetingDate(String(req.week_id || ''), meetingDays);
+        if (meetingDate && meetingDate < startOfToday) {
+            await supabase
+                .from('fsm_role_inversion_requests')
+                .update({
+                    status: 'expired',
+                    responded_at: nowIso,
+                    updated_at: nowIso,
+                    response_note: 'Expirado automaticamente após a data da reunião sem resposta do parceiro.',
+                })
+                .eq('id', req.id);
+            continue;
+        }
+
+        const titularPart = parts.find((p) => String(p.id) === String(req.titular_part_id));
+        const assistantPart = parts.find((p) => String(p.id) === String(req.assistant_part_id));
+        const partsValid =
+            Boolean(titularPart && assistantPart) &&
+            String(titularPart!.resolved_publisher_id || '') === String(req.requester_publisher_id || '') &&
+            String(assistantPart!.resolved_publisher_id || '') === String(req.partner_publisher_id || '');
+
+        if (!partsValid) {
+            await supabase
+                .from('fsm_role_inversion_requests')
+                .update({
+                    status: 'cancelled',
+                    responded_at: nowIso,
+                    updated_at: nowIso,
+                    response_note: 'Cancelado automaticamente por alteração prévia da designação.',
+                })
+                .eq('id', req.id);
+            continue;
+        }
+
+        const partner = publishers.find((p) => String(p.id) === String(req.partner_publisher_id));
+        const partnerPhone = String(partner?.phone || '').replace(/\D/g, '');
+        const meetingLabel = meetingDate ? formatMeetingDate(meetingDate) : String(req.week_id || '');
+        const partTitle = String(req.part_title || titularPart?.part_title || titularPart?.tipo_parte || 'Demonstração');
+
+        reportLines.push(
+            `🔄 Inversão pendente (${meetingLabel} · ${partTitle}): *${req.requester_publisher_name}* → aguarda confirmação de *${req.partner_publisher_name}* no WhatsApp.`
+        );
+
+        if (partnerPhone.length < 10) continue;
+
+        // Idempotência diária BRT: se já houve pedido inicial ou lembrete hoje, não duplicar
+        const { data: latestInvLog } = await supabase
+            .from('zapi_dispatch_log')
+            .select('dispatched_at')
+            .eq('part_id', String(req.assistant_part_id))
+            .in('dispatch_type', ['PEDIDO_INVERSAO_FSM', 'LEMBRETE_INVERSAO_FSM'])
+            .eq('status', 'SUCCESS')
+            .order('dispatched_at', { ascending: false })
+            .limit(1)
+            .maybeSingle();
+
+        if (latestInvLog?.dispatched_at) {
+            const lastKey = getBrtDateKey(new Date(latestInvLog.dispatched_at));
+            if (lastKey === todayBrtKey) {
+                continue;
+            }
+        }
+
+        const greeting = getGreeting();
+        const honorific = getHonorific(partner?.gender || 'brother');
+        const msg =
+            `🔔 *Lembrete — Pedido de Inversão de Papéis Aguardando Confirmação*\n\n` +
+            `${greeting}, ${honorific} *${req.partner_publisher_name}*! 🙏\n\n` +
+            `Passando apenas para lembrar que *${req.requester_publisher_name}* solicitou inverter os papéis com você na demonstração *${partTitle}* da reunião de *${meetingLabel}*:\n\n` +
+            `• *Novo Titular:* ${req.partner_publisher_name}\n` +
+            `• *Novo Ajudante:* ${req.requester_publisher_name}\n\n` +
+            `⚠️ *Precisa da sua confirmação:* enquanto você não tocar em um dos botões abaixo, os papéis permanecem como foram originalmente designados.\n\n` +
+            `O que prefere fazer?`;
+
+        const sendRes = await sendButtonActionsViaEdge(
+            partnerPhone,
+            msg,
+            [
+                { id: `ACEITAR_INVERSAO:${req.id}`, type: 'REPLY', label: '✅ Aceitar inversão' },
+                { id: `RECUSAR_INVERSAO:${req.id}`, type: 'REPLY', label: '❌ Manter como está' },
+            ],
+            req.partner_dispatch_message_id || null
+        );
+
+        await logDispatchDirect(
+            String(req.assistant_part_id),
+            'LEMBRETE_INVERSAO_FSM',
+            partnerPhone,
+            sendRes.ok ? 'SUCCESS' : 'ERROR',
+            sendRes.messageId || null,
+            String(req.partner_publisher_id)
+        );
+
+        if (sendRes.ok) {
+            sentCount++;
+        }
+    }
+
+    return { sentCount, reportLines };
+}
+
 async function runLeadershipDecisionReminderCycle(
     parts: PartData[],
     publishers: PublisherData[],
@@ -1665,11 +1805,24 @@ serve(async (req: Request) => {
             }
         }
 
+        // LEMBRETE DIÁRIO 08h BRT — INVERSÕES FSM PENDENTES DE CONFIRMAÇÃO DO PARCEIRO
+        let inversionReports: string[] = [];
+        try {
+            const invRes = await runFsmRoleInversionDailyReminderCycle(parts, publishers, meetingDays, today);
+            sentCount += invRes.sentCount;
+            inversionReports = invRes.reportLines;
+            if (invRes.sentCount > 0) {
+                console.log(`[cron] ${invRes.sentCount} lembrete(s) diário(s) de inversão FSM enviados ao parceiro.`);
+            }
+        } catch (invErr) {
+            console.error('[cron] Erro não-bloqueante no lembrete diário de inversão FSM:', invErr);
+        }
+
         // RELATÓRIO DIÁRIO DE INTERAÇÕES
         const interactionReports = await fetchDailyInteractionsReport();
 
         // Envia o compilado
-        await sendDailyReport(publishers, sentCount, noPhoneList, [...monthlyReports, ...weeklyReports, ...interactionReports, ...repairReports, ...ghostingReports, ...refusalsReports, ...holesReports]);
+        await sendDailyReport(publishers, sentCount, noPhoneList, [...monthlyReports, ...weeklyReports, ...inversionReports, ...interactionReports, ...repairReports, ...ghostingReports, ...refusalsReports, ...holesReports]);
     } else {
         console.log(`[cron] Rodada de Varredura (${currentHour}h): Ignorando relatórios gerenciais para não gerar spam.`);
     }

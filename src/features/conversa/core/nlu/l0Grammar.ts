@@ -318,6 +318,12 @@ function extractPotentialPersonName(norm: string): string | undefined {
       'fila',
       'grupo',
       'grupos',
+      'ajudante',
+      'titular',
+      'inversao',
+      'demonstracao',
+      'parceiro',
+      'parceira',
       'ia',
       'finops',
       'mensagens',
@@ -779,6 +785,32 @@ export function parseL0Grammar(rawText: string): L0ParseResult {
       intentId: 'view-s1-consolidation',
       slots,
       confidence: 0.95,
+      resolvedBy: 'l0-grammar',
+      rawText,
+    };
+  }
+
+  // 3B. Inversão Bilateral FSM (Titular → Ajudante · somente próprio Titular na UI 2)
+  if (
+    /\b(pedidos?\s+de\s+inversao|invers(?:ao|oes)\s+pendentes?|status\s+da\s+inversao|ver\s+invers(?:ao|oes))\b/.test(norm)
+  ) {
+    return {
+      intentId: 'list-fsm-role-inversions',
+      slots,
+      confidence: 0.96,
+      resolvedBy: 'l0-grammar',
+      rawText,
+    };
+  }
+  if (
+    /\b(inverter\s+(?:minha\s+)?(?:parte|papel|papeis|demonstracao)|trocar\s+(?:minha\s+parte\s+)?(?:para|pra|p\/)\s+ajudante|passar\s+(?:para|pra)\s+ajudante|pedir\s+inversao|solicitar\s+inversao|virar\s+ajudante)\b/.test(
+      norm
+    )
+  ) {
+    return {
+      intentId: 'request-fsm-role-inversion',
+      slots,
+      confidence: 0.96,
       resolvedBy: 'l0-grammar',
       rawText,
     };

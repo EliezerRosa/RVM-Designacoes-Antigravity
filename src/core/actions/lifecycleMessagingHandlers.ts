@@ -13,9 +13,13 @@ import {
   recordAssignmentExplanation,
   setMidweekReassignmentFlag,
   supabaseLifecycleDataSource,
+  type FsmRoleInversionRequestRecord,
+  type FsmRoleInversionStatus,
   type LifecycleDataSource,
   type ReassignMidweekPartInput,
   type RecordExplanationInput,
+  type RequestFsmRoleInversionInput,
+  type RequestFsmRoleInversionResult,
   type SetReassignmentFlagInput,
 } from '../lifecycle';
 import {
@@ -679,6 +683,137 @@ export async function runMidweekRequestCsClearance(
       }
       return { ok: true, data: await deps.requestCsClearance(payload) };
     },
+    options
+  );
+}
+
+// ============================================================================
+// INVERSÃO BILATERAL FSM (Titular → Ajudante · Aceite exclusivo no WhatsApp)
+// ============================================================================
+
+export interface FsmRoleInversionDataSource {
+  requestInversion(params: { partId: string; shell: string }): Promise<RequestFsmRoleInversionResult>;
+  listInversions(params: {
+    weekId?: string | null;
+    status?: FsmRoleInversionStatus | 'all';
+  }): Promise<FsmRoleInversionRequestRecord[]>;
+}
+
+export const supabaseFsmRoleInversionDataSource: FsmRoleInversionDataSource = {
+  async requestInversion(params) {
+    const { data, error } = await supabase.functions.invoke('request-fsm-role-inversion', {
+      body: { partId: params.partId, shell: params.shell },
+    });
+    if (error) {
+      let detail = error.message;
+      try {
+        const ctx = (error as { context?: Response }).context;
+        if (ctx && typeof ctx.json === 'function') {
+          const parsed = await ctx.json();
+          if (parsed?.error) detail = String(parsed.error);
+        }
+      } catch {
+        // ignore parse failure
+      }
+      throw new Error(detail || 'Falha ao solicitar inversão de papéis.');
+    }
+    const res = data as (RequestFsmRoleInversionResult & { error?: string }) | null;
+    if (!res || !res.ok) {
+      throw new Error(res?.error || 'Não foi possível encaminhar o pedido de inversão.');
+    }
+    return res;
+  },
+
+  async listInversions(params) {
+    let q = supabase
+      .from('fsm_role_inversion_requests')
+      .select(
+        'id, week_id, titular_part_id, assistant_part_id, requester_publisher_id, requester_publisher_name, partner_publisher_id, partner_publisher_name, part_title, status, requested_at, responded_at, response_note'
+      )
+      .order('requested_at', { ascending: false })
+      .limit(80);
+
+    if (params.weekId) {
+      q = q.eq('week_id', params.weekId);
+    }
+    if (params.status && params.status !== 'all') {
+      q = q.eq('status', params.status);
+    }
+
+    const { data, error } = await q;
+    if (error) throw new Error(error.message);
+
+    return (data || []).map((row: Record<string, unknown>) => ({
+      id: String(row.id),
+      weekId: String(row.week_id),
+      titularPartId: String(row.titular_part_id),
+      assistantPartId: String(row.assistant_part_id),
+      requesterPublisherId: String(row.requester_publisher_id),
+      requesterPublisherName: String(row.requester_publisher_name),
+      partnerPublisherId: String(row.partner_publisher_id),
+      partnerPublisherName: String(row.partner_publisher_name),
+      partTitle: row.part_title ? String(row.part_title) : null,
+      status: String(row.status) as FsmRoleInversionStatus,
+      requestedAt: String(row.requested_at),
+      respondedAt: row.responded_at ? String(row.responded_at) : null,
+      responseNote: row.response_note ? String(row.response_note) : null,
+    }));
+  },
+};
+
+export async function runSelfRequestFsmRoleInversion(
+  input: RequestFsmRoleInversionInput,
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: FsmRoleInversionDataSource = supabaseFsmRoleInversionDataSource
+) {
+  return executeAtomicAction(
+    'self.requestFsmRoleInversion',
+    input,
+    actor,
+    async (payload) => {
+      if (!payload.partId?.trim()) {
+        return { ok: false, error: 'Selecione a demonstração para solicitar inversão.' };
+      }
+      const shell = options.shell === 'conversa' ? 'conversa' : 'mobile';
+      return { ok: true, data: await deps.requestInversion({ partId: payload.partId.trim(), shell }) };
+    },
+    options
+  );
+}
+
+export async function runMidweekRequestFsmRoleInversion(
+  input: RequestFsmRoleInversionInput,
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: FsmRoleInversionDataSource = supabaseFsmRoleInversionDataSource
+) {
+  return executeAtomicAction(
+    'midweek.requestFsmRoleInversion',
+    input,
+    actor,
+    async (payload) => {
+      if (!payload.partId?.trim()) {
+        return { ok: false, error: 'Selecione a demonstração para encaminhar o pedido de inversão.' };
+      }
+      const shell = options.shell === 'classic_rvm' ? 'classic_rvm' : 'desktop_suite';
+      return { ok: true, data: await deps.requestInversion({ partId: payload.partId.trim(), shell }) };
+    },
+    options
+  );
+}
+
+export async function runMidweekListFsmRoleInversions(
+  params: { weekId?: string | null; status?: FsmRoleInversionStatus | 'all' } = {},
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: FsmRoleInversionDataSource = supabaseFsmRoleInversionDataSource
+) {
+  return executeAtomicAction(
+    'midweek.listFsmRoleInversions',
+    params,
+    actor,
+    async (payload) => ({ ok: true, data: await deps.listInversions(payload) }),
     options
   );
 }
