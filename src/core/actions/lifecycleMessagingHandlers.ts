@@ -20,6 +20,8 @@ import {
   type RecordExplanationInput,
   type RequestFsmRoleInversionInput,
   type RequestFsmRoleInversionResult,
+  type RespondFsmRoleInversionInput,
+  type RespondFsmRoleInversionResult,
   type SetReassignmentFlagInput,
 } from '../lifecycle';
 import {
@@ -421,6 +423,17 @@ export async function runSelfQueryMyAssignments(
     params,
     actor,
     async (payload) => {
+      if (!payload.weekId && typeof deps.listMyUpcomingParts === 'function') {
+        try {
+          const allMine = await deps.listMyUpcomingParts();
+          const filtered = targetPublisherId
+            ? allMine.filter((item) => !item.publisher_id || String(item.publisher_id) === String(targetPublisherId))
+            : allMine;
+          return { ok: true, data: filtered.slice(0, payload.limit ?? 100) };
+        } catch {
+          // fallback seguro para assignment_get_week_board
+        }
+      }
       const board = await getWeekAssignmentBoard(
         { weekId: payload.weekId ?? null, limit: payload.limit ?? 100 },
         deps
@@ -441,13 +454,55 @@ export async function runSelfQueryMyAssignments(
 export interface SelfConfirmationDataSource {
   submitConfirmationResponse(params: {
     token: string;
+    partId?: string | null;
+    publisherId?: string | null;
     response: 'confirmed' | 'refused';
     reason?: string | null;
   }): Promise<Record<string, unknown>>;
 }
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export const supabaseSelfConfirmationDataSource: SelfConfirmationDataSource = {
   async submitConfirmationResponse(params) {
+    const effectivePartId = (params.partId || (UUID_PATTERN.test(params.token) ? params.token : '')).trim();
+    const effectivePublisherId = (params.publisherId || '').trim();
+    const accept = params.response === 'confirmed';
+
+    if (effectivePartId && effectivePublisherId) {
+      let effectiveToken = UUID_PATTERN.test(params.token) ? '' : params.token.trim();
+      if (!effectiveToken) {
+        const { data: tokData, error: tokErr } = await supabase.rpc('create_confirmation_portal_token', {
+          p_part_id: effectivePartId,
+          p_publisher_id: effectivePublisherId,
+        });
+        if (tokErr) throw new Error(tokErr.message);
+        const tokObj = (tokData && typeof tokData === 'object' ? tokData : {}) as {
+          success?: boolean;
+          token?: string;
+          error?: string;
+        };
+        if (!tokObj.success || !tokObj.token) {
+          throw new Error(tokObj.error || 'Não foi possível gerar token de confirmação.');
+        }
+        effectiveToken = tokObj.token;
+      }
+
+      const { data, error } = await supabase.rpc('submit_confirmation_portal_response', {
+        p_part_id: effectivePartId,
+        p_publisher_id: effectivePublisherId,
+        p_token: effectiveToken,
+        p_accept: accept,
+        p_reason: params.reason ?? null,
+      });
+      if (error) throw new Error(error.message);
+      const resObj = (data && typeof data === 'object' ? data : {}) as { success?: boolean; error?: string };
+      if (resObj.success === false) {
+        throw new Error(resObj.error || 'Não foi possível registrar a resposta.');
+      }
+      return (data ?? {}) as Record<string, unknown>;
+    }
+
     const { data, error } = await supabase.rpc('submit_confirmation_portal_response', {
       p_token: params.token,
       p_response: params.response,
@@ -460,7 +515,8 @@ export const supabaseSelfConfirmationDataSource: SelfConfirmationDataSource = {
 
 export async function runSelfConfirmOrRefuseAssignment(
   params: {
-    token: string;
+    token?: string;
+    partId?: string | null;
     response: 'confirmed' | 'refused';
     reason?: string | null;
     publisherId?: string | null;
@@ -475,11 +531,15 @@ export async function runSelfConfirmOrRefuseAssignment(
     params,
     actor,
     async (payload) => {
-      if (!payload.token.trim()) {
-        return { ok: false, error: 'Token de confirmação é obrigatório.' };
+      const cleanToken = (payload.token ?? '').trim();
+      const cleanPartId = (payload.partId ?? '').trim();
+      if (!cleanToken && !cleanPartId) {
+        return { ok: false, error: 'Token ou identificador da parte é obrigatório.' };
       }
       const res = await deps.submitConfirmationResponse({
-        token: payload.token.trim(),
+        token: cleanToken || cleanPartId,
+        partId: cleanPartId || null,
+        publisherId: targetPublisherId,
         response: payload.response,
         reason: payload.reason ?? null,
       });
@@ -688,11 +748,16 @@ export async function runMidweekRequestCsClearance(
 }
 
 // ============================================================================
-// INVERSÃO BILATERAL FSM (Titular → Ajudante · Aceite exclusivo no WhatsApp)
+// INVERSÃO BILATERAL FSM (Titular → Ajudante · Titular × Afetado)
 // ============================================================================
 
 export interface FsmRoleInversionDataSource {
   requestInversion(params: { partId: string; shell: string }): Promise<RequestFsmRoleInversionResult>;
+  respondInversion?(params: {
+    requestId: string;
+    decision: 'accept' | 'decline';
+    shell: 'conversa' | 'mobile';
+  }): Promise<RespondFsmRoleInversionResult>;
   listInversions(params: {
     weekId?: string | null;
     status?: FsmRoleInversionStatus | 'all';
@@ -720,6 +785,30 @@ export const supabaseFsmRoleInversionDataSource: FsmRoleInversionDataSource = {
     const res = data as (RequestFsmRoleInversionResult & { error?: string }) | null;
     if (!res || !res.ok) {
       throw new Error(res?.error || 'Não foi possível encaminhar o pedido de inversão.');
+    }
+    return res;
+  },
+
+  async respondInversion(params) {
+    const { data, error } = await supabase.functions.invoke('respond-fsm-role-inversion', {
+      body: { requestId: params.requestId, decision: params.decision, shell: params.shell },
+    });
+    if (error) {
+      let detail = error.message;
+      try {
+        const ctx = (error as { context?: Response }).context;
+        if (ctx && typeof ctx.json === 'function') {
+          const parsed = await ctx.json();
+          if (parsed?.error) detail = String(parsed.error);
+        }
+      } catch {
+        // ignore parse failure
+      }
+      throw new Error(detail || 'Falha ao responder ao pedido de inversão.');
+    }
+    const res = data as (RespondFsmRoleInversionResult & { error?: string }) | null;
+    if (!res || !res.ok) {
+      throw new Error(res?.error || 'Não foi possível processar a resposta ao pedido de inversão.');
     }
     return res;
   },
@@ -779,6 +868,48 @@ export async function runSelfRequestFsmRoleInversion(
       return { ok: true, data: await deps.requestInversion({ partId: payload.partId.trim(), shell }) };
     },
     options
+  );
+}
+
+export async function runSelfRespondFsmRoleInversion(
+  input: RespondFsmRoleInversionInput,
+  actor: ActionActorContext,
+  options: ActionExecutionOptions = {},
+  deps: FsmRoleInversionDataSource = supabaseFsmRoleInversionDataSource
+) {
+  return executeAtomicAction(
+    'self.respondFsmRoleInversion',
+    input,
+    actor,
+    async (payload) => {
+      if (!payload.requestId?.trim()) {
+        return { ok: false, error: 'Identificador do pedido de inversão é obrigatório.' };
+      }
+      if (payload.decision !== 'accept' && payload.decision !== 'decline') {
+        return { ok: false, error: 'Decisão inválida para o pedido de inversão.' };
+      }
+      if (options.shell !== 'conversa' && options.shell !== 'mobile') {
+        return {
+          ok: false,
+          error: 'Aceitar ou recusar inversão é permitido apenas nas UIs 2 (Conversa), 3 (Mobile) ou WhatsApp.',
+        };
+      }
+      if (typeof deps.respondInversion !== 'function') {
+        return { ok: false, error: 'Provedor de resposta à inversão indisponível.' };
+      }
+      return {
+        ok: true,
+        data: await deps.respondInversion({
+          requestId: payload.requestId.trim(),
+          decision: payload.decision,
+          shell: options.shell,
+        }),
+      };
+    },
+    {
+      ...options,
+      target: options.target || { targetPublisherId: actor.actorPublisherId ?? null },
+    }
   );
 }
 

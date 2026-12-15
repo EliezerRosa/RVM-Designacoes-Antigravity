@@ -3374,7 +3374,7 @@ export async function planTurn(
     const partTitle = chosen.part_title || chosen.tipo_parte || 'Demonstração';
     const previewText =
       `Vou encaminhar ao seu parceiro no WhatsApp o pedido de inversão (Titular → Ajudante) para "${partTitle}" (${chosen.week_id || 'próxima semana'}). ` +
-      'Importante: a troca só será efetivada se seu parceiro confirmar pelo botão no WhatsApp (com lembrete diário às 08h enquanto pendente), e na sua próxima 1 demonstração você atuará como Ajudante. Posso enviar?';
+      'Importante: a troca só será efetivada se seu parceiro confirmar pelo botão no WhatsApp ou pelo app (com lembrete diário às 08h enquanto pendente), e na sua próxima 1 demonstração você atuará como Ajudante. Posso enviar?';
 
     return {
       message: {
@@ -3391,7 +3391,7 @@ export async function planTurn(
           details: [
             `Parte: ${partTitle}`,
             `Semana: ${chosen.week_id || '—'}`,
-            'Aceite: exclusivo do parceiro afetado pelo botão no WhatsApp (lembrete diário às 08h)',
+            'Aceite: exclusivo do parceiro afetado pelo botão no WhatsApp ou nas UIs 2 e 3 (lembrete diário às 08h)',
             'Regra temporária: próxima 1 demonstração como Ajudante',
           ],
         },
@@ -3441,16 +3441,16 @@ export async function planTurn(
         cardType: 'micro-panel',
         cardData: {
           type: 'info-list',
-          title: 'Pedidos de Inversão FSM (Somente Leitura)',
-          description: `${text} Aceitar ou recusar inversão é feito exclusivamente pelo parceiro afetado no botão do WhatsApp.`,
+          title: 'Pedidos de Inversão FSM',
+          description: `${text} O parceiro afetado pode aceitar ou manter como está pelo botão no WhatsApp, no S-89 ou no Briefing desta interface.`,
           items: res.data.slice(0, 15).map((r) => ({
             id: r.id,
             title: `${r.partTitle || 'Demonstração'} (${r.weekId})`,
             subtitle:
               r.status === 'pending'
-                ? `${r.requesterPublisherName} → Ajudante · Aguarda confirmação de ${r.partnerPublisherName} no WhatsApp (lembrete diário 08h)`
+                ? `${r.requesterPublisherName} → Ajudante · Aguarda confirmação de ${r.partnerPublisherName} (WhatsApp ou app · lembrete diário 08h)`
                 : `${r.requesterPublisherName} ↔ ${r.partnerPublisherName}${r.responseNote ? ` · ${r.responseNote}` : ''}`,
-            badge: r.status === 'pending' ? 'Pendente (Zap)' : r.status.toUpperCase(),
+            badge: r.status === 'pending' ? 'Pendente' : r.status.toUpperCase(),
           })),
         },
       },

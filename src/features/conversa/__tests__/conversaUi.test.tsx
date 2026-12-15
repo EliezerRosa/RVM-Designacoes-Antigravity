@@ -656,3 +656,97 @@ test('ConversaShell & MicroPanel: renders info-list and does NOT duplicate text 
     assert.deepEqual(voiceToggleCalls, [true]);
   });
 });
+
+test('DocumentCarousel S-89: paridade Zap para Titular (3 botões) e Parceiro Afetado (Aceitar/Manter)', async () => {
+  await withDomTesting(async ({ rtl: { render, fireEvent, waitFor, cleanup }, DocumentCarousel }) => {
+    let requestedPartId: string | null = null;
+    let respondedPayload: { id: string; decision: 'accept' | 'decline' } | null = null;
+
+    // 1. Titular vê os 3 botões juntos (Confirmar, Não Poderei, Trocar p/ Ajudante) e NUNCA Aceitar/Manter
+    const titularView = render(
+      React.createElement(DocumentCarousel, {
+        selfPublisherId: 'pub-titular',
+        selfPublisherName: 'Ana Titular',
+        onConfirmAssignment: async () => undefined,
+        onRefuseAssignment: async () => undefined,
+        onRequestRoleInversion: async (partId: string) => {
+          requestedPartId = partId;
+        },
+        items: [
+          {
+            id: 's89-part-demo-1',
+            docType: 's89',
+            title: 'S-89 · Iniciando Conversas',
+            subtitle: 'Ana Titular (Titular) · 17/12/2026',
+            dateStr: '17/12/2026',
+            htmlContent: '<p>S-89 Demo</p>',
+            partId: 'part-demo-1',
+            publisherId: 'pub-titular',
+            publisherName: 'Ana Titular',
+            isSelfAssignment: true,
+            funcao: 'Titular',
+            canRequestRoleInversion: true,
+            inversionPartnerName: 'Bia Parceira',
+          },
+        ],
+      })
+    );
+
+    assert.ok(titularView.getByTestId('s89-confirm-btn'));
+    assert.ok(titularView.getByTestId('s89-refuse-btn'));
+    assert.ok(titularView.getByTestId('s89-invert-btn'));
+    assert.equal(titularView.queryByTestId('s89-inv-accept-btn'), null);
+
+    fireEvent.click(titularView.getByTestId('s89-invert-btn'));
+    fireEvent.click(titularView.getByTestId('s89-invert-confirm-btn'));
+    await waitFor(() => {
+      assert.equal(requestedPartId, 'part-demo-1');
+    });
+    assert.ok(titularView.getByTestId('s89-inv-waiting-banner'));
+
+    // 2. Parceiro afetado vê Aceitar inversão / Manter como está no próprio S-89
+    cleanup();
+    const partnerView = render(
+      React.createElement(DocumentCarousel, {
+        selfPublisherId: 'pub-parceira',
+        selfPublisherName: 'Bia Parceira',
+        onConfirmAssignment: async () => undefined,
+        onRefuseAssignment: async () => undefined,
+        onRespondRoleInversion: async (reqId: string, decision: 'accept' | 'decline') => {
+          respondedPayload = { id: reqId, decision };
+        },
+        items: [
+          {
+            id: 's89-part-demo-2',
+            docType: 's89',
+            title: 'S-89 · Iniciando Conversas',
+            subtitle: 'Bia Parceira (Ajudante) · 17/12/2026',
+            dateStr: '17/12/2026',
+            htmlContent: '<p>S-89 Demo Parceira</p>',
+            partId: 'part-demo-2',
+            publisherId: 'pub-parceira',
+            publisherName: 'Bia Parceira',
+            isSelfAssignment: true,
+            funcao: 'Ajudante',
+            canRequestRoleInversion: false,
+            pendingInversion: {
+              id: 'req-inv-99',
+              requesterPublisherId: 'pub-titular',
+              requesterName: 'Ana Titular',
+              partnerPublisherId: 'pub-parceira',
+              partnerName: 'Bia Parceira',
+              isCallerPartner: true,
+            },
+          },
+        ],
+      })
+    );
+
+    assert.ok(partnerView.getByTestId('s89-partner-inversion-box'));
+    assert.equal(partnerView.queryByTestId('s89-invert-btn'), null);
+    fireEvent.click(partnerView.getByTestId('s89-inv-accept-btn'));
+    await waitFor(() => {
+      assert.deepEqual(respondedPayload, { id: 'req-inv-99', decision: 'accept' });
+    });
+  });
+});

@@ -15,6 +15,12 @@ interface DocumentCarouselProps {
   selfPublisherName?: string | null;
   onConfirmAssignment?: (partId: string) => void | Promise<void>;
   onRefuseAssignment?: (partId: string, reason?: string) => void | Promise<void>;
+  onRequestRoleInversion?: (partId: string, partnerName?: string) => void | Promise<void>;
+  onRespondRoleInversion?: (
+    requestId: string,
+    decision: 'accept' | 'decline',
+    requesterName?: string
+  ) => void | Promise<void>;
 }
 
 function normalizeName(raw?: string | null): string {
@@ -64,6 +70,8 @@ export const DocumentCarousel: React.FC<DocumentCarouselProps> = ({
   selfPublisherName,
   onConfirmAssignment,
   onRefuseAssignment,
+  onRequestRoleInversion,
+  onRespondRoleInversion,
 }) => {
   const itemsSignature = `${initialFocusId || ''}|${items.map((i) => i.id).join(',')}`;
   const [selection, setSelection] = useState<{ sig: string; index: number }>(() => ({
@@ -74,7 +82,12 @@ export const DocumentCarousel: React.FC<DocumentCarouselProps> = ({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [imgMeta, setImgMeta] = useState<{ id: string; w: number; h: number } | null>(null);
   const [partResponses, setPartResponses] = useState<Record<string, 'confirmed' | 'refused'>>({});
-  const [busyAction, setBusyAction] = useState<'confirm' | 'refuse' | null>(null);
+  const [confirmingInvertPartId, setConfirmingInvertPartId] = useState<string | null>(null);
+  const [localInversionRequested, setLocalInversionRequested] = useState<Record<string, string>>({});
+  const [localInversionDecisions, setLocalInversionDecisions] = useState<Record<string, 'accepted' | 'declined'>>({});
+  const [busyAction, setBusyAction] = useState<
+    'confirm' | 'refuse' | 'invert-request' | 'invert-accept' | 'invert-decline' | null
+  >(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [fit, setFit] = useState<StageFitMetrics>({
     availW: 640,
@@ -170,7 +183,8 @@ export const DocumentCarousel: React.FC<DocumentCarouselProps> = ({
           current.publisherName &&
           normalizeName(current.publisherName) === normalizeName(selfPublisherName)))
     ) {
-      availH = Math.max(180, availH - 56);
+      const hasInversionUi = Boolean(current.canRequestRoleInversion || current.pendingInversion);
+      availH = Math.max(170, availH - (hasInversionUi ? 116 : 56));
     }
 
     const baseWidth = current.naturalWidth || getDefaultFormWidth(current.docType);
@@ -295,8 +309,28 @@ export const DocumentCarousel: React.FC<DocumentCarouselProps> = ({
     (current.isRefused ? 'refused' : current.isConfirmed ? 'confirmed' : undefined);
   const isAlreadyConfirmed = effectiveResp === 'confirmed';
   const isAlreadyRefused = effectiveResp === 'refused';
+  const localInvPartner = effectivePartId ? localInversionRequested[effectivePartId] : undefined;
+  const effectivePendingInv = current.pendingInversion;
+  const localDecisionForInv = effectivePendingInv ? localInversionDecisions[effectivePendingInv.id] : undefined;
+  const isPartnerPendingResponse = Boolean(
+    effectivePendingInv && effectivePendingInv.isCallerPartner && !localDecisionForInv
+  );
+  const isTitularWaitingPartner = Boolean(
+    localInvPartner || (effectivePendingInv && !effectivePendingInv.isCallerPartner && !localDecisionForInv)
+  );
+  const waitingPartnerName = localInvPartner || effectivePendingInv?.partnerName || current.inversionPartnerName || 'seu parceiro';
+  const canOfferInversionBtn = Boolean(
+    isOwnS89 &&
+      !isAlreadyRefused &&
+      !isTitularWaitingPartner &&
+      !isPartnerPendingResponse &&
+      current.canRequestRoleInversion &&
+      onRequestRoleInversion
+  );
   const showS89Actions = Boolean(
-    isOwnS89 && effectivePartId && (onConfirmAssignment || onRefuseAssignment)
+    isOwnS89 &&
+      effectivePartId &&
+      (onConfirmAssignment || onRefuseAssignment || canOfferInversionBtn || isPartnerPendingResponse || isTitularWaitingPartner || localDecisionForInv)
   );
 
   const handleConfirmS89 = async () => {
@@ -325,6 +359,44 @@ export const DocumentCarousel: React.FC<DocumentCarouselProps> = ({
       setPartResponses((prev) => ({ ...prev, [effectivePartId]: 'refused' }));
     } catch (e: unknown) {
       setActionError(e instanceof Error ? e.message : 'Falha ao registrar indisponibilidade.');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleRequestInversionS89 = async () => {
+    if (!effectivePartId || !onRequestRoleInversion || busyAction) return;
+    setBusyAction('invert-request');
+    setActionError(null);
+    try {
+      await onRequestRoleInversion(effectivePartId, current.inversionPartnerName);
+      setLocalInversionRequested((prev) => ({
+        ...prev,
+        [effectivePartId]: current.inversionPartnerName || 'seu parceiro',
+      }));
+      setConfirmingInvertPartId(null);
+    } catch (e: unknown) {
+      setActionError(e instanceof Error ? e.message : 'Falha ao enviar pedido de inversão.');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleRespondInversionS89 = async (decision: 'accept' | 'decline') => {
+    if (!effectivePendingInv || !onRespondRoleInversion || busyAction) return;
+    setBusyAction(decision === 'accept' ? 'invert-accept' : 'invert-decline');
+    setActionError(null);
+    try {
+      await onRespondRoleInversion(effectivePendingInv.id, decision, effectivePendingInv.requesterName);
+      setLocalInversionDecisions((prev) => ({
+        ...prev,
+        [effectivePendingInv.id]: decision === 'accept' ? 'accepted' : 'declined',
+      }));
+      if (decision === 'accept' && effectivePartId) {
+        setPartResponses((prev) => ({ ...prev, [effectivePartId]: 'confirmed' }));
+      }
+    } catch (e: unknown) {
+      setActionError(e instanceof Error ? e.message : 'Falha ao responder ao pedido de inversão.');
     } finally {
       setBusyAction(null);
     }
@@ -502,44 +574,146 @@ export const DocumentCarousel: React.FC<DocumentCarouselProps> = ({
           )}
         </div>
 
-        {/* Botões Z-API do S-89 (Exclusivo para S-89 do publicador logado) */}
+        {/* Botões Z-API do S-89 (Paridade Total Zap: Titular + Parceiro Afetado) */}
         {showS89Actions && (
           <div className="cv-carousel-s89-actions">
             {actionError && <div className="cv-carousel-s89-error">{actionError}</div>}
+
+            {/* Bloco exclusivo do Parceiro Afetado quando há pedido pendente de inversão */}
+            {isPartnerPendingResponse && effectivePendingInv && (
+              <div className="cv-carousel-s89-inversion-box" data-testid="s89-partner-inversion-box">
+                <div className="cv-carousel-s89-inversion-text">
+                  🔄 <strong>{effectivePendingInv.requesterName}</strong> pediu para inverter os papéis nesta
+                  demonstração (você passaria a <strong>Titular</strong> e ele(a) a <strong>Ajudante</strong>).
+                </div>
+                {onRespondRoleInversion && (
+                  <div className="cv-carousel-s89-btn-row">
+                    <button
+                      type="button"
+                      className="cv-s89-btn cv-s89-btn-confirm"
+                      data-testid="s89-inv-accept-btn"
+                      disabled={busyAction !== null}
+                      onClick={() => void handleRespondInversionS89('accept')}
+                    >
+                      {busyAction === 'invert-accept' ? '⏳ Confirmando...' : '✅ Aceitar inversão'}
+                    </button>
+                    <button
+                      type="button"
+                      className="cv-s89-btn cv-s89-btn-refuse"
+                      data-testid="s89-inv-decline-btn"
+                      disabled={busyAction !== null}
+                      onClick={() => void handleRespondInversionS89('decline')}
+                    >
+                      {busyAction === 'invert-decline' ? '⏳ Registrando...' : '❌ Manter como está'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {localDecisionForInv === 'accepted' && (
+              <div className="cv-carousel-s89-status cv-carousel-s89-status-confirmed">
+                ✅ Inversão confirmada — papéis atualizados e ambos notificados no WhatsApp
+              </div>
+            )}
+
+            {localDecisionForInv === 'declined' && (
+              <div className="cv-carousel-s89-status cv-carousel-s89-status-pending">
+                👍 Papéis originais mantidos — nada foi alterado
+              </div>
+            )}
+
+            {/* Bloco somente leitura do Titular aguardando resposta do parceiro afetado */}
+            {isTitularWaitingPartner && (
+              <div className="cv-carousel-s89-status cv-carousel-s89-status-pending" data-testid="s89-inv-waiting-banner">
+                🔄 Inversão solicitada — aguardando confirmação de {waitingPartnerName} (WhatsApp ou app · lembrete diário 08h)
+              </div>
+            )}
+
             {isAlreadyRefused ? (
               <div className="cv-carousel-s89-status cv-carousel-s89-status-refused">
                 ❌ Indisponibilidade registrada
               </div>
-            ) : (
-              <div className="cv-carousel-s89-btn-row">
-                {!isAlreadyConfirmed && onConfirmAssignment ? (
+            ) : confirmingInvertPartId === effectivePartId ? (
+              <div className="cv-carousel-s89-inversion-box" data-testid="s89-invert-confirm-box">
+                <div className="cv-carousel-s89-inversion-text">
+                  🔄 Pedir a <strong>{current.inversionPartnerName || 'seu parceiro'}</strong> para inverterem os papéis
+                  (você passa a <strong>Ajudante</strong>)? A troca depende da aceitação dele(a) — caso não aceite, nada
+                  muda. Na próxima 1 demonstração você atuará como Ajudante.
+                </div>
+                <div className="cv-carousel-s89-btn-row">
                   <button
                     type="button"
-                    className="cv-s89-btn cv-s89-btn-confirm"
-                    data-testid="s89-confirm-btn"
+                    className="cv-s89-btn cv-s89-btn-invert"
+                    data-testid="s89-invert-confirm-btn"
                     disabled={busyAction !== null}
-                    onClick={() => void handleConfirmS89()}
+                    onClick={() => void handleRequestInversionS89()}
                   >
-                    {busyAction === 'confirm' ? '⏳ Confirmando...' : '✅ Confirmar'}
+                    {busyAction === 'invert-request' ? '⏳ Enviando...' : '🔄 Enviar pedido'}
                   </button>
-                ) : isAlreadyConfirmed ? (
-                  <span className="cv-carousel-s89-status cv-carousel-s89-status-confirmed">
-                    ✅ Confirmado
-                  </span>
-                ) : null}
-
-                {onRefuseAssignment && (
                   <button
                     type="button"
-                    className="cv-s89-btn cv-s89-btn-refuse"
-                    data-testid="s89-refuse-btn"
+                    className="cv-s89-btn cv-s89-btn-neutral"
                     disabled={busyAction !== null}
-                    onClick={() => void handleRefuseS89()}
+                    onClick={() => setConfirmingInvertPartId(null)}
                   >
-                    {busyAction === 'refuse' ? '⏳ Registrando...' : '❌ Não Poderei'}
+                    Cancelar
                   </button>
-                )}
+                </div>
               </div>
+            ) : (
+              <>
+                <div className="cv-carousel-s89-btn-row">
+                  {!isAlreadyConfirmed && onConfirmAssignment ? (
+                    <button
+                      type="button"
+                      className="cv-s89-btn cv-s89-btn-confirm"
+                      data-testid="s89-confirm-btn"
+                      disabled={busyAction !== null}
+                      onClick={() => void handleConfirmS89()}
+                    >
+                      {busyAction === 'confirm' ? '⏳ Confirmando...' : '✅ Confirmar'}
+                    </button>
+                  ) : isAlreadyConfirmed ? (
+                    <span className="cv-carousel-s89-status cv-carousel-s89-status-confirmed">
+                      ✅ Confirmado
+                    </span>
+                  ) : null}
+
+                  {onRefuseAssignment && (
+                    <button
+                      type="button"
+                      className="cv-s89-btn cv-s89-btn-refuse"
+                      data-testid="s89-refuse-btn"
+                      disabled={busyAction !== null}
+                      onClick={() => void handleRefuseS89()}
+                    >
+                      {busyAction === 'refuse' ? '⏳ Registrando...' : '❌ Não Poderei'}
+                    </button>
+                  )}
+
+                  {canOfferInversionBtn && (
+                    <button
+                      type="button"
+                      className="cv-s89-btn cv-s89-btn-invert"
+                      data-testid="s89-invert-btn"
+                      disabled={busyAction !== null}
+                      onClick={() => {
+                        setActionError(null);
+                        setConfirmingInvertPartId(effectivePartId);
+                      }}
+                    >
+                      🔄 Trocar p/ Ajudante
+                    </button>
+                  )}
+                </div>
+                {canOfferInversionBtn && (
+                  <div className="cv-carousel-s89-inversion-hint">
+                    🔄 A troca p/ Ajudante depende da aceitação de{' '}
+                    <strong>{current.inversionPartnerName || 'seu parceiro'}</strong> (se não aceitar, nada muda).
+                  </div>
+                )}
+              </>
             )}
           </div>
         )}

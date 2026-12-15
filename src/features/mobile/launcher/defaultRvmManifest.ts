@@ -28,14 +28,14 @@ export const RVM_DEFAULT_APPS: LauncherAppDef[] = [
     id: 'request-fsm-inversion',
     name: 'Trocar p/ Ajud.',
     actionId: 'self.requestFsmRoleInversion',
-    description: 'Solicitar inversão Titular → Ajudante em demonstração própria (confirmação exclusiva do parceiro no WhatsApp)',
+    description: 'Solicitar inversão Titular → Ajudante em demonstração própria (aceite exclusivo do parceiro no WhatsApp ou app)',
     icon: { symbol: '🔄', bg: '#2563eb' },
   },
   {
     id: 'list-fsm-inversions',
     name: 'Inversões FSM',
     actionId: 'midweek.listFsmRoleInversions',
-    description: 'Consultar pedidos de inversão aguardando confirmação no WhatsApp',
+    description: 'Consultar e responder pedidos de inversão FSM (parceiro afetado aceita/mantém igual ao WhatsApp)',
     icon: { symbol: '⏳', bg: '#4f46e5' },
   },
   {

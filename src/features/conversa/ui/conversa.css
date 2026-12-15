@@ -498,6 +498,54 @@ body,
   background: rgba(220, 38, 38, 0.08);
 }
 
+.cv-s89-btn-invert {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1.5px solid #2563eb;
+}
+
+.cv-s89-btn-invert:hover:not(:disabled) {
+  background: rgba(37, 99, 235, 0.12);
+}
+
+.cv-s89-btn-neutral {
+  background: var(--cv-surface);
+  color: var(--cv-text-muted);
+  border: 1.5px solid var(--cv-border);
+}
+
+.cv-carousel-s89-inversion-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(37, 99, 235, 0.08);
+  border: 1px solid rgba(37, 99, 235, 0.35);
+}
+
+.cv-carousel-s89-inversion-text {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--cv-text);
+  text-align: left;
+}
+
+.cv-carousel-s89-inversion-hint {
+  font-size: 12px;
+  color: var(--cv-text-muted);
+  text-align: center;
+  line-height: 1.35;
+}
+
+.cv-carousel-s89-status-pending {
+  background: rgba(37, 99, 235, 0.1);
+  color: #1d4ed8;
+  width: 100%;
+  box-sizing: border-box;
+  font-size: 13px;
+}
+
 .cv-carousel-s89-status {
   display: inline-flex;
   align-items: center;

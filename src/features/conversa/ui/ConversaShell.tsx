@@ -28,6 +28,12 @@ interface ConversaShellProps {
   onActionCancel?: () => void;
   onConfirmAssignment?: (partId: string) => void | Promise<void>;
   onRefuseAssignment?: (partId: string, reason: string) => void | Promise<void>;
+  onRequestRoleInversion?: (partId: string, partnerName?: string) => void | Promise<void>;
+  onRespondRoleInversion?: (
+    requestId: string,
+    decision: 'accept' | 'decline',
+    requesterName?: string
+  ) => void | Promise<void>;
   onClearHistory?: () => void;
   onSignOut?: () => void;
 }
@@ -51,6 +57,8 @@ export const ConversaShell: React.FC<ConversaShellProps> = ({
   onActionCancel,
   onConfirmAssignment,
   onRefuseAssignment,
+  onRequestRoleInversion,
+  onRespondRoleInversion,
   onClearHistory,
   onSignOut,
 }) => {
@@ -178,6 +186,8 @@ export const ConversaShell: React.FC<ConversaShellProps> = ({
                     selfPublisherName={userLabel}
                     onConfirmAssignment={onConfirmAssignment}
                     onRefuseAssignment={onRefuseAssignment}
+                    onRequestRoleInversion={onRequestRoleInversion}
+                    onRespondRoleInversion={onRespondRoleInversion}
                   />
                 )}
 
@@ -211,6 +221,8 @@ export const ConversaShell: React.FC<ConversaShellProps> = ({
           onClose={onCloseBriefing}
           onConfirmAssignment={onConfirmAssignment}
           onRefuseAssignment={onRefuseAssignment}
+          onRequestRoleInversion={onRequestRoleInversion}
+          onRespondRoleInversion={onRespondRoleInversion}
         />
       )}
 

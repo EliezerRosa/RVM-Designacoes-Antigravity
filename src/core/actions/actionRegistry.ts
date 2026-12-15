@@ -1915,7 +1915,7 @@ export const ATOMIC_ACTIONS: readonly AtomicActionSpec[] = [
     },
 
     // =========================================================================
-    // 15. INVERSÃO BILATERAL FSM (Titular → Ajudante · Aceite exclusivo WhatsApp)
+    // 15. INVERSÃO BILATERAL FSM (Titular → Ajudante · Titular × Afetado)
     // =========================================================================
     {
         actionId: 'self.requestFsmRoleInversion',
@@ -1927,6 +1927,21 @@ export const ATOMIC_ACTIONS: readonly AtomicActionSpec[] = [
         risk: 'medium',
         requiresConfirmation: true,
         rpcName: 'request-fsm-role-inversion',
+        uiExposure: {
+            shells: ['conversa', 'mobile'],
+            ui3MiniApp: 'midweek',
+        },
+    },
+    {
+        actionId: 'self.respondFsmRoleInversion',
+        title: 'Aceitar ou recusar pedido de inversão de papéis recebido como parceiro afetado',
+        domain: 'midweek',
+        kind: 'command',
+        requiredCapability: 'self',
+        scopeRule: 'self_only',
+        risk: 'medium',
+        requiresConfirmation: true,
+        rpcName: 'respond-fsm-role-inversion',
         uiExposure: {
             shells: ['conversa', 'mobile'],
             ui3MiniApp: 'midweek',

@@ -7,6 +7,12 @@ interface BriefingModalProps {
   onClose: () => void;
   onConfirmAssignment?: (partId: string) => void | Promise<void>;
   onRefuseAssignment?: (partId: string, reason: string) => void | Promise<void>;
+  onRequestRoleInversion?: (partId: string, partnerName?: string) => void | Promise<void>;
+  onRespondRoleInversion?: (
+    requestId: string,
+    decision: 'accept' | 'decline',
+    requesterName?: string
+  ) => void | Promise<void>;
 }
 
 export const BriefingModal: React.FC<BriefingModalProps> = ({
@@ -14,11 +20,19 @@ export const BriefingModal: React.FC<BriefingModalProps> = ({
   onClose,
   onConfirmAssignment,
   onRefuseAssignment,
+  onRequestRoleInversion,
+  onRespondRoleInversion,
 }) => {
   const [busyPartId, setBusyPartId] = useState<string | null>(null);
   const [refusingPartId, setRefusingPartId] = useState<string | null>(null);
+  const [invertingPartId, setInvertingPartId] = useState<string | null>(null);
   const [refusalReason, setRefusalReason] = useState('');
   const [actionError, setActionError] = useState<string | null>(null);
+
+  const pendingRequestedIds = new Set(
+    (briefing.pendingInversionsRequested || []).map((inv) => inv.titularPartId)
+  );
+  const pendingToRespond = briefing.pendingInversionsToRespond || [];
 
   const handleConfirm = async (partId: string) => {
     if (!onConfirmAssignment) return;
@@ -49,6 +63,37 @@ export const BriefingModal: React.FC<BriefingModalProps> = ({
     }
   };
 
+  const handleRequestInversion = async (partId: string, partnerName?: string) => {
+    if (!onRequestRoleInversion) return;
+    setBusyPartId(partId);
+    setActionError(null);
+    try {
+      await onRequestRoleInversion(partId, partnerName);
+      setInvertingPartId(null);
+    } catch (e: unknown) {
+      setActionError(e instanceof Error ? e.message : 'Não foi possível solicitar a inversão.');
+    } finally {
+      setBusyPartId(null);
+    }
+  };
+
+  const handleRespondInversion = async (
+    requestId: string,
+    decision: 'accept' | 'decline',
+    requesterName?: string
+  ) => {
+    if (!onRespondRoleInversion) return;
+    setBusyPartId(requestId);
+    setActionError(null);
+    try {
+      await onRespondRoleInversion(requestId, decision, requesterName);
+    } catch (e: unknown) {
+      setActionError(e instanceof Error ? e.message : 'Não foi possível responder ao pedido de inversão.');
+    } finally {
+      setBusyPartId(null);
+    }
+  };
+
   return (
     <div className="cv-modal-backdrop" onClick={onClose}>
       <div className="cv-modal-card" onClick={(e) => e.stopPropagation()}>
@@ -71,6 +116,62 @@ export const BriefingModal: React.FC<BriefingModalProps> = ({
 
         {actionError && <div className="cv-inline-error">{actionError}</div>}
 
+        {/* 0. Pedidos de Inversão FSM aguardando resposta do Parceiro Afetado */}
+        {pendingToRespond.length > 0 && (
+          <div style={{ marginBottom: '18px' }} data-testid="briefing-partner-inversions">
+            <div style={{ fontWeight: 600, fontSize: '15px', color: '#1d4ed8', marginBottom: '8px' }}>
+              🔄 PEDIDOS DE INVERSÃO AGUARDANDO SUA RESPOSTA:
+            </div>
+            <div className="cv-list">
+              {pendingToRespond.map((inv) => {
+                const isBusy = busyPartId === inv.id;
+                return (
+                  <div
+                    key={inv.id}
+                    className="cv-list-item"
+                    style={{ flexDirection: 'column', alignItems: 'flex-start', gap: '8px' }}
+                  >
+                    <div style={{ fontSize: '14px', lineHeight: 1.4 }}>
+                      <strong>{inv.requesterPublisherName}</strong> pediu para inverter os papéis em{' '}
+                      <strong>{inv.partTitle || 'Demonstração'}</strong> ({formatDateBr(inv.weekId)}): você passaria a{' '}
+                      <strong>Titular</strong> e ele(a) a <strong>Ajudante</strong>.
+                    </div>
+                    {onRespondRoleInversion && (
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', width: '100%' }}>
+                        <button
+                          type="button"
+                          className="cv-send-btn"
+                          disabled={isBusy}
+                          style={{
+                            fontSize: '14px',
+                            height: '36px',
+                            borderRadius: '6px',
+                            padding: '0 14px',
+                            width: 'auto',
+                            backgroundColor: 'var(--cv-success)',
+                          }}
+                          onClick={() => void handleRespondInversion(inv.id, 'accept', inv.requesterPublisherName)}
+                        >
+                          {isBusy ? 'Confirmando...' : '✅ Aceitar inversão'}
+                        </button>
+                        <button
+                          type="button"
+                          className="cv-choice-btn"
+                          disabled={isBusy}
+                          style={{ fontSize: '14px', padding: '6px 12px', borderRadius: '6px' }}
+                          onClick={() => void handleRespondInversion(inv.id, 'decline', inv.requesterPublisherName)}
+                        >
+                          ❌ Manter como está
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* 1. Designações a Confirmar */}
         {briefing.assignmentsToConfirm.length > 0 && (
           <div style={{ marginBottom: '18px' }}>
@@ -81,6 +182,9 @@ export const BriefingModal: React.FC<BriefingModalProps> = ({
               {briefing.assignmentsToConfirm.map((item) => {
                 const isBusy = busyPartId === item.partId;
                 const isRefusingThis = refusingPartId === item.partId;
+                const isInvertingThis = invertingPartId === item.partId;
+                const hasPendingInv = pendingRequestedIds.has(item.partId);
+                const canInvert = Boolean(item.canRequestRoleInversion && !hasPendingInv && onRequestRoleInversion);
 
                 return (
                   <div
@@ -94,6 +198,12 @@ export const BriefingModal: React.FC<BriefingModalProps> = ({
                         <span style={{ fontSize: '13px', opacity: 0.75 }}> (com {item.partnerName})</span>
                       )}
                     </div>
+
+                    {hasPendingInv && (
+                      <div style={{ fontSize: '12.5px', color: '#1d4ed8', fontWeight: 600 }}>
+                        🔄 Inversão solicitada — aguardando confirmação de {item.partnerName || 'seu parceiro'}
+                      </div>
+                    )}
 
                     {isRefusingThis ? (
                       <div className="cv-refuse-box">
@@ -137,8 +247,41 @@ export const BriefingModal: React.FC<BriefingModalProps> = ({
                           </button>
                         </div>
                       </div>
+                    ) : isInvertingThis ? (
+                      <div className="cv-carousel-s89-inversion-box" style={{ width: '100%', boxSizing: 'border-box' }}>
+                        <div className="cv-carousel-s89-inversion-text">
+                          🔄 Pedir a <strong>{item.partnerName || 'seu parceiro'}</strong> para inverterem (você passa a{' '}
+                          <strong>Ajudante</strong>)? A troca depende da aceitação dele(a) — caso não aceite, nada muda.
+                        </div>
+                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            className="cv-send-btn"
+                            disabled={isBusy}
+                            style={{
+                              fontSize: '13.5px',
+                              height: '34px',
+                              borderRadius: '6px',
+                              padding: '0 12px',
+                              width: 'auto',
+                            }}
+                            onClick={() => void handleRequestInversion(item.partId, item.partnerName)}
+                          >
+                            {isBusy ? 'Enviando...' : '🔄 Enviar pedido'}
+                          </button>
+                          <button
+                            type="button"
+                            className="cv-choice-btn"
+                            disabled={isBusy}
+                            style={{ fontSize: '13.5px', padding: '6px 12px', borderRadius: '6px' }}
+                            onClick={() => setInvertingPartId(null)}
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      </div>
                     ) : (
-                      <div style={{ display: 'flex', gap: '8px', width: '100%' }}>
+                      <div style={{ display: 'flex', gap: '8px', width: '100%', flexWrap: 'wrap' }}>
                         <button
                           type="button"
                           className="cv-send-btn"
@@ -161,12 +304,34 @@ export const BriefingModal: React.FC<BriefingModalProps> = ({
                           style={{ fontSize: '14px', padding: '6px 12px', borderRadius: '6px' }}
                           onClick={() => {
                             setRefusingPartId(item.partId);
+                            setInvertingPartId(null);
                             setRefusalReason('');
                             setActionError(null);
                           }}
                         >
                           Não poderei
                         </button>
+                        {canInvert && (
+                          <button
+                            type="button"
+                            className="cv-choice-btn"
+                            disabled={isBusy}
+                            style={{
+                              fontSize: '14px',
+                              padding: '6px 12px',
+                              borderRadius: '6px',
+                              borderColor: '#2563eb',
+                              color: '#1d4ed8',
+                            }}
+                            onClick={() => {
+                              setInvertingPartId(item.partId);
+                              setRefusingPartId(null);
+                              setActionError(null);
+                            }}
+                          >
+                            🔄 Trocar p/ Ajudante
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
@@ -183,14 +348,82 @@ export const BriefingModal: React.FC<BriefingModalProps> = ({
               ✅ PRÓXIMAS DESIGNAÇÕES A CUMPRIR:
             </div>
             <div className="cv-list">
-              {briefing.assignmentsToFulfill.map((item) => (
-                <div key={item.partId} className="cv-list-item">
-                  <div>
-                    <strong>{formatDateBr(item.dateStr)}</strong> — {item.tipoParte}
+              {briefing.assignmentsToFulfill.map((item) => {
+                const isBusy = busyPartId === item.partId;
+                const isInvertingThis = invertingPartId === item.partId;
+                const hasPendingInv = pendingRequestedIds.has(item.partId);
+                const canInvert = Boolean(item.canRequestRoleInversion && !hasPendingInv && onRequestRoleInversion);
+                return (
+                  <div
+                    key={item.partId}
+                    className="cv-list-item"
+                    style={{ flexDirection: 'column', alignItems: 'flex-start', gap: '8px' }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', gap: '8px' }}>
+                      <div>
+                        <strong>{formatDateBr(item.dateStr)}</strong> — {item.tipoParte}
+                        {item.partnerName && (
+                          <span style={{ fontSize: '13px', opacity: 0.75 }}> (com {item.partnerName})</span>
+                        )}
+                      </div>
+                      <span className="cv-badge cv-badge-success">Confirmada</span>
+                    </div>
+                    {hasPendingInv && (
+                      <div style={{ fontSize: '12.5px', color: '#1d4ed8', fontWeight: 600 }}>
+                        🔄 Inversão solicitada — aguardando confirmação de {item.partnerName || 'seu parceiro'}
+                      </div>
+                    )}
+                    {isInvertingThis ? (
+                      <div className="cv-carousel-s89-inversion-box" style={{ width: '100%', boxSizing: 'border-box' }}>
+                        <div className="cv-carousel-s89-inversion-text">
+                          🔄 Pedir a <strong>{item.partnerName || 'seu parceiro'}</strong> para inverterem (você passa a{' '}
+                          <strong>Ajudante</strong>)? A troca depende da aceitação dele(a) — caso não aceite, nada muda.
+                        </div>
+                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            className="cv-send-btn"
+                            disabled={isBusy}
+                            style={{ fontSize: '13.5px', height: '34px', borderRadius: '6px', padding: '0 12px', width: 'auto' }}
+                            onClick={() => void handleRequestInversion(item.partId, item.partnerName)}
+                          >
+                            {isBusy ? 'Enviando...' : '🔄 Enviar pedido'}
+                          </button>
+                          <button
+                            type="button"
+                            className="cv-choice-btn"
+                            disabled={isBusy}
+                            style={{ fontSize: '13.5px', padding: '6px 12px', borderRadius: '6px' }}
+                            onClick={() => setInvertingPartId(null)}
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      </div>
+                    ) : canInvert ? (
+                      <button
+                        type="button"
+                        className="cv-choice-btn"
+                        disabled={isBusy}
+                        style={{
+                          fontSize: '13.5px',
+                          padding: '5px 11px',
+                          borderRadius: '6px',
+                          borderColor: '#2563eb',
+                          color: '#1d4ed8',
+                        }}
+                        onClick={() => {
+                          setInvertingPartId(item.partId);
+                          setRefusingPartId(null);
+                          setActionError(null);
+                        }}
+                      >
+                        🔄 Trocar p/ Ajudante
+                      </button>
+                    ) : null}
                   </div>
-                  <span className="cv-badge cv-badge-success">Confirmada</span>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}

@@ -92,6 +92,9 @@ export interface AssignmentBoardRow {
   readonly is_tacit_eligible: boolean;
   readonly is_chairman_derived: boolean;
   readonly is_manual_override: boolean;
+  readonly modalidade?: string | null;
+  readonly descricao?: string | null;
+  readonly partner_name?: string | null;
 }
 
 export interface WeekAssignmentBoard {
@@ -277,8 +280,26 @@ export interface RequestFsmRoleInversionResult {
   readonly message: string;
 }
 
+export interface RespondFsmRoleInversionInput {
+  readonly requestId: string;
+  readonly decision: 'accept' | 'decline';
+}
+
+export interface RespondFsmRoleInversionResult {
+  readonly ok: boolean;
+  readonly decision: 'accept' | 'decline';
+  readonly alreadyDecided?: boolean;
+  readonly requestId: string;
+  readonly newTitularName: string;
+  readonly newAssistantName: string;
+  readonly partTitle: string;
+  readonly meetingLabel: string;
+  readonly message: string;
+}
+
 export interface LifecycleDataSource {
   getWeekBoard(params: { weekId?: string | null; limit?: number }): Promise<WeekAssignmentBoard>;
+  listMyUpcomingParts?(): Promise<AssignmentBoardRow[]>;
   explainPart(partId: string): Promise<AssignmentPartExplanation>;
   recordExplanation(input: RecordExplanationInput): Promise<RecordExplanationResult>;
   getRotationAuditMatrix(params: { monthsBack?: number }): Promise<RotationAuditMatrix>;

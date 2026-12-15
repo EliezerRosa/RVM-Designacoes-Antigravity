@@ -11,6 +11,12 @@ import { queryPort } from '../ports/queryPort';
 import { briefingPort, type UserBriefingData } from '../ports/briefingPort';
 import { actionPort } from '../ports/actionPort';
 import { voicePort } from '../ports/voicePort';
+import {
+  runSelfRequestFsmRoleInversion,
+  runSelfRespondFsmRoleInversion,
+  type ActionActorContext,
+} from '../../../core/actions';
+import type { CanonicalCapabilityKey } from '../../../contracts/canonicalPublisherContract';
 import type { DisambiguationCandidate } from '../core/entityResolver';
 import { ConversaShell } from './ConversaShell';
 import { CrossUiSwitcher } from '../../../components/ui/CrossUiSwitcher';
@@ -343,6 +349,139 @@ export const ConversaApp: React.FC = () => {
     await triggerBriefing(true);
   };
 
+  const buildConversaActor = (): ActionActorContext => ({
+    isAdmin: gate.isFullAdmin(),
+    actorPublisherId: selfPublisherId,
+    capabilities: new Set<CanonicalCapabilityKey>(gate.getCapabilities()),
+    legacyAllowedAgentActions: new Set<string>(gate.getAllowedAgentActions()),
+  });
+
+  const handleRequestRoleInversion = async (partId: string, partnerName?: string) => {
+    if (!selfPublisherId) {
+      throw new Error('Seu login ainda não está vinculado a um registro de publicador.');
+    }
+    const res = await runSelfRequestFsmRoleInversion(
+      { partId },
+      buildConversaActor(),
+      {
+        shell: 'conversa',
+        confirmed: true,
+        target: { targetPublisherId: selfPublisherId },
+      }
+    );
+    if (!res.ok || !res.data) {
+      throw new Error(res.error || 'Não foi possível enviar o pedido de inversão.');
+    }
+
+    const invData = res.data;
+    setMessages((prev) =>
+      prev.map((m) => {
+        if (m.cardType !== 'document-carousel' || !Array.isArray(m.cardData?.items)) return m;
+        const updatedItems = m.cardData.items.map((rawItem) => {
+          const item = rawItem as import('../ports/documentPort').DocumentCarouselItem;
+          if (item.docType === 's89' && (item.partId === partId || item.id === `s89-${partId}`)) {
+            return {
+              ...item,
+              canRequestRoleInversion: false,
+              pendingInversion: {
+                id: invData.requestId,
+                requesterPublisherId: selfPublisherId,
+                requesterName: invData.titularName || userDisplayName,
+                partnerPublisherId: '',
+                partnerName: invData.partnerName || partnerName || 'seu parceiro',
+                isCallerPartner: false,
+              },
+            };
+          }
+          return rawItem;
+        });
+        return { ...m, cardData: { ...m.cardData, items: updatedItems } };
+      })
+    );
+
+    if (voiceOutputEnabledRef.current) {
+      voicePort.speak(invData.message);
+    }
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `inv_req_${Date.now()}`,
+        sender: 'assistant',
+        text: invData.message,
+        timestamp: Date.now(),
+        cardType: 'micro-panel',
+        cardData: {
+          status: 'success',
+          title: 'Pedido de Inversão Enviado',
+          description: invData.message,
+        },
+      },
+    ]);
+    await triggerBriefing(true);
+  };
+
+  const handleRespondRoleInversion = async (
+    requestId: string,
+    decision: 'accept' | 'decline',
+    _requesterName?: string
+  ) => {
+    if (!selfPublisherId) {
+      throw new Error('Seu login ainda não está vinculado a um registro de publicador.');
+    }
+    const res = await runSelfRespondFsmRoleInversion(
+      { requestId, decision },
+      buildConversaActor(),
+      {
+        shell: 'conversa',
+        confirmed: true,
+        target: { targetPublisherId: selfPublisherId },
+      }
+    );
+    if (!res.ok || !res.data) {
+      throw new Error(res.error || 'Não foi possível registrar sua resposta ao pedido de inversão.');
+    }
+
+    const respData = res.data;
+    setMessages((prev) =>
+      prev.map((m) => {
+        if (m.cardType !== 'document-carousel' || !Array.isArray(m.cardData?.items)) return m;
+        const updatedItems = m.cardData.items.map((rawItem) => {
+          const item = rawItem as import('../ports/documentPort').DocumentCarouselItem;
+          if (item.docType === 's89' && item.pendingInversion?.id === requestId) {
+            return {
+              ...item,
+              pendingInversion: undefined,
+              isConfirmed: decision === 'accept' ? true : item.isConfirmed,
+              portalResponse: decision === 'accept' ? ('confirmed' as const) : item.portalResponse,
+            };
+          }
+          return rawItem;
+        });
+        return { ...m, cardData: { ...m.cardData, items: updatedItems } };
+      })
+    );
+
+    if (voiceOutputEnabledRef.current) {
+      voicePort.speak(respData.message);
+    }
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `inv_resp_${Date.now()}`,
+        sender: 'assistant',
+        text: respData.message,
+        timestamp: Date.now(),
+        cardType: 'micro-panel',
+        cardData: {
+          status: 'success',
+          title: decision === 'accept' ? 'Inversão Confirmada' : 'Papéis Originais Mantidos',
+          description: respData.message,
+        },
+      },
+    ]);
+    await triggerBriefing(true);
+  };
+
   // 5. Seleção de Candidato em Desambiguação
   const handleSelectCandidate = (_candidate: DisambiguationCandidate, index: number) => {
     void handleSendMessage(`${index + 1}`);
@@ -477,6 +616,8 @@ export const ConversaApp: React.FC = () => {
       onActionCancel={handleActionCancel}
       onConfirmAssignment={handleConfirmAssignment}
       onRefuseAssignment={handleRefuseAssignment}
+      onRequestRoleInversion={handleRequestRoleInversion}
+      onRespondRoleInversion={handleRespondRoleInversion}
       onClearHistory={handleClearHistory}
       onSignOut={() => {
         try {

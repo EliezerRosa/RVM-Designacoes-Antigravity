@@ -80,6 +80,7 @@ import {
 } from '../../../core/secretariat';
 import type { UiShellKey } from '../../../core/directory/capabilityResolver';
 import type { LauncherAgendaEvent, LauncherAppDef } from '../launcher';
+import { MobileMyAssignmentsPanel } from './MobileMyAssignmentsPanel';
 
 function addDaysIso(baseIso: string, days: number): string {
   const [y, m, d] = baseIso.split('-').map(Number);
@@ -1400,7 +1401,22 @@ export function ActionRunnerSheet({
       </div>
 
       <div className="rvm-runner-body">
-        {spec?.kind === 'query' || spec?.actionId === 'calendar.exportIcs' || spec?.actionId === 'territory.renderS13' ? (
+        {spec?.actionId === 'self.queryMyAssignments' ||
+        spec?.actionId === 'self.confirmOrRefuseAssignment' ||
+        spec?.actionId === 'midweek.listFsmRoleInversions' ? (
+          <MobileMyAssignmentsPanel
+            mode={
+              spec.actionId === 'self.confirmOrRefuseAssignment'
+                ? 'confirm-s89'
+                : spec.actionId === 'midweek.listFsmRoleInversions'
+                  ? 'inversions'
+                  : 'assignments'
+            }
+            actor={actor}
+            upcomingEvents={upcomingEvents}
+            onDataMutated={onDataMutated}
+          />
+        ) : spec?.kind === 'query' || spec?.actionId === 'calendar.exportIcs' || spec?.actionId === 'territory.renderS13' ? (
           <>
             {spec?.actionId === 'territory.renderS13' && s13Export ? (
               <div className="rvm-card-box" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -1959,7 +1975,7 @@ export function ActionRunnerSheet({
                     }}
                   >
                     ⚠️ <strong>Importante:</strong> seu parceiro receberá os botões <em>"✅ Aceitar inversão"</em> e{' '}
-                    <em>"❌ Manter como está"</em> no WhatsApp (com lembrete diário às 08h). A troca só acontece se ele(a) confirmar pelo botão no WhatsApp. Na sua próxima 1 demonstração você atuará como Ajudante.
+                    <em>"❌ Manter como está"</em> no WhatsApp (com lembrete diário às 08h) e também poderá responder pelas UIs 2 ou 3. A troca só acontece se ele(a) confirmar. Na sua próxima 1 demonstração você atuará como Ajudante.
                   </div>
                 </>
               )}

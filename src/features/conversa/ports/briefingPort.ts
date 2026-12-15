@@ -10,6 +10,8 @@
 import type { UpcomingAssignmentView } from './queryPort';
 import { queryPort } from './queryPort';
 import { specialEventService } from '../../../services/specialEventService';
+import { supabase } from '../../../lib/supabase';
+import type { FsmRoleInversionRequestRecord, FsmRoleInversionStatus } from '../../../core/lifecycle';
 import { formatDateBr } from '../core/dateFormat';
 
 export interface ConversaSpecialEvent {
@@ -27,6 +29,8 @@ export interface UserBriefingData {
   assignmentsToConfirm: UpcomingAssignmentView[];
   assignmentsToFulfill: UpcomingAssignmentView[];
   upcomingEvents: ConversaSpecialEvent[];
+  pendingInversionsToRespond?: FsmRoleInversionRequestRecord[];
+  pendingInversionsRequested?: FsmRoleInversionRequestRecord[];
   writtenGreeting: string;
   spokenSummary: string;
 }
@@ -35,13 +39,24 @@ export function buildBriefingData(
   userName: string,
   assignmentsToConfirm: UpcomingAssignmentView[] = [],
   assignmentsToFulfill: UpcomingAssignmentView[] = [],
-  upcomingEvents: ConversaSpecialEvent[] = []
+  upcomingEvents: ConversaSpecialEvent[] = [],
+  pendingInversionsToRespond: FsmRoleInversionRequestRecord[] = [],
+  pendingInversionsRequested: FsmRoleInversionRequestRecord[] = []
 ): UserBriefingData {
   const hasPendingItems =
-    assignmentsToConfirm.length > 0 || assignmentsToFulfill.length > 0 || upcomingEvents.length > 0;
+    pendingInversionsToRespond.length > 0 ||
+    assignmentsToConfirm.length > 0 ||
+    assignmentsToFulfill.length > 0 ||
+    upcomingEvents.length > 0;
 
   let writtenGreeting = `Olá, ${userName}! `;
   let spokenSummary = `Olá, ${userName}. `;
+
+  if (pendingInversionsToRespond.length > 0) {
+    const plural = pendingInversionsToRespond.length > 1;
+    writtenGreeting += `Você tem ${pendingInversionsToRespond.length} pedido${plural ? 's' : ''} de inversão de papéis aguardando sua resposta. `;
+    spokenSummary += `Você tem ${pendingInversionsToRespond.length} pedido${plural ? 's' : ''} de inversão aguardando sua resposta. `;
+  }
 
   if (assignmentsToConfirm.length > 0) {
     const plural = assignmentsToConfirm.length > 1;
@@ -55,7 +70,7 @@ export function buildBriefingData(
     const nextLabel = `${next.tipoParte} em ${formatDateBr(next.dateStr)}`;
     writtenGreeting += `Você tem ${assignmentsToFulfill.length} ${noun} a cumprir nas próximas reuniões (próxima: ${nextLabel}). `;
     spokenSummary += `Suas próximas designações estão em dia. `;
-  } else {
+  } else if (pendingInversionsToRespond.length === 0) {
     writtenGreeting += `Tudo em dia com suas designações! Em que posso ajudar? `;
     spokenSummary += `Tudo em dia com suas designações. Como posso ajudar? `;
   }
@@ -75,6 +90,8 @@ export function buildBriefingData(
     assignmentsToConfirm,
     assignmentsToFulfill,
     upcomingEvents,
+    pendingInversionsToRespond,
+    pendingInversionsRequested,
     writtenGreeting: writtenGreeting.trim(),
     spokenSummary: spokenSummary.trim(),
   };
@@ -91,9 +108,25 @@ export const briefingPort = {
   ): Promise<UserBriefingData> {
     let assignmentsToConfirm: UpcomingAssignmentView[] = [];
     let assignmentsToFulfill: UpcomingAssignmentView[] = [];
+    let pendingInversionsToRespond: FsmRoleInversionRequestRecord[] = [];
+    let pendingInversionsRequested: FsmRoleInversionRequestRecord[] = [];
 
     if (publisherId) {
-      const allUpcoming = await queryPort.getPublisherAssignments(publisherId, userName, true);
+      const [allUpcoming, pendingInvRows] = await Promise.all([
+        queryPort.getPublisherAssignments(publisherId, userName, true),
+        typeof supabase.from === 'function'
+          ? Promise.resolve(
+              supabase
+                .from('fsm_role_inversion_requests')
+                .select(
+                  'id, week_id, titular_part_id, assistant_part_id, requester_publisher_id, requester_publisher_name, partner_publisher_id, partner_publisher_name, part_title, status, requested_at, responded_at, response_note'
+                )
+                .eq('status', 'pending')
+                .order('requested_at', { ascending: false })
+            ).then((res) => (Array.isArray(res?.data) ? res.data : []), () => [])
+          : Promise.resolve([]),
+      ]);
+
       assignmentsToConfirm = allUpcoming.filter((a) => {
         if (a.portalResponse === 'confirmed' || a.portalResponse === 'refused') return false;
         const st = (a.status || '').toLowerCase();
@@ -106,6 +139,31 @@ export const briefingPort = {
         const st = (a.status || '').toLowerCase();
         return ['designada', 'confirmada', 'aprovada'].includes(st);
       });
+
+      const mappedInversions: FsmRoleInversionRequestRecord[] = (pendingInvRows as Array<Record<string, unknown>>).map(
+        (row) => ({
+          id: String(row.id),
+          weekId: String(row.week_id),
+          titularPartId: String(row.titular_part_id),
+          assistantPartId: String(row.assistant_part_id),
+          requesterPublisherId: String(row.requester_publisher_id),
+          requesterPublisherName: String(row.requester_publisher_name),
+          partnerPublisherId: String(row.partner_publisher_id),
+          partnerPublisherName: String(row.partner_publisher_name),
+          partTitle: row.part_title ? String(row.part_title) : null,
+          status: String(row.status) as FsmRoleInversionStatus,
+          requestedAt: String(row.requested_at),
+          respondedAt: row.responded_at ? String(row.responded_at) : null,
+          responseNote: row.response_note ? String(row.response_note) : null,
+        })
+      );
+
+      pendingInversionsToRespond = mappedInversions.filter(
+        (inv) => String(inv.partnerPublisherId) === String(publisherId)
+      );
+      pendingInversionsRequested = mappedInversions.filter(
+        (inv) => String(inv.requesterPublisherId) === String(publisherId)
+      );
     }
 
     let upcomingEvents: ConversaSpecialEvent[] = [];
@@ -128,6 +186,13 @@ export const briefingPort = {
       console.warn('[BriefingPort] Falha ao carregar eventos futuros:', e);
     }
 
-    return buildBriefingData(userName, assignmentsToConfirm, assignmentsToFulfill, upcomingEvents);
+    return buildBriefingData(
+      userName,
+      assignmentsToConfirm,
+      assignmentsToFulfill,
+      upcomingEvents,
+      pendingInversionsToRespond,
+      pendingInversionsRequested
+    );
   },
 };

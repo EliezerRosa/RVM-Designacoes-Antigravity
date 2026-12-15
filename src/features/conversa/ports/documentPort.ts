@@ -25,7 +25,7 @@ export interface DocumentCarouselItem {
   imageBase64?: string;
   naturalWidth?: number;
   isInitialFocus?: boolean;
-  /** Metadados do S-89 para ações interativas (Confirmar / Não Poderei) */
+  /** Metadados do S-89 para ações interativas (Confirmar / Não Poderei / Inversão FSM) */
   partId?: string;
   publisherId?: string;
   publisherName?: string;
@@ -34,6 +34,17 @@ export interface DocumentCarouselItem {
   isSelfAssignment?: boolean;
   isConfirmed?: boolean;
   isRefused?: boolean;
+  funcao?: 'Titular' | 'Ajudante';
+  canRequestRoleInversion?: boolean;
+  inversionPartnerName?: string;
+  pendingInversion?: {
+    id: string;
+    requesterPublisherId: string;
+    requesterName: string;
+    partnerPublisherId: string;
+    partnerName: string;
+    isCallerPartner: boolean;
+  };
 }
 
 const MONTHS_PT = [
@@ -289,26 +300,68 @@ function extractPartNumber(text: string): string | null {
   return m ? m[1] : null;
 }
 
+function isFsmDemonstrationPart(part: WorkbookPart): boolean {
+  const norm = (s?: string | null) =>
+    String(s || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim();
+  const titleNorm = norm(part.tituloParte || part.tipoParte);
+  const descNorm = norm(part.descricaoParte);
+  const modNorm = norm(part.modalidade);
+  if (titleNorm.includes('o que voce diria')) return false;
+  if (titleNorm.includes('explicando')) {
+    const descStartsDemo = /^demonstrac/.test(descNorm);
+    const isSpeech =
+      modNorm.includes('discurso') ||
+      (!descStartsDemo && (titleNorm.includes('discurso') || /^discurso\b/.test(descNorm)));
+    return !isSpeech;
+  }
+  if (modNorm.includes('demonstrac')) return true;
+  return (
+    titleNorm.includes('iniciando') ||
+    titleNorm.includes('cultivando') ||
+    titleNorm.includes('fazendo disc')
+  );
+}
+
 function resolveS89CardParams(part: WorkbookPart, weekParts: WorkbookPart[]) {
   const isAjudante = part.funcao === 'Ajudante';
   const currentNum = extractPartNumber(part.tituloParte || part.tipoParte || '');
+  const currentSalaB = part.modalidade?.toLowerCase().includes('b') || false;
   let partForPdf: WorkbookPart = part;
   let assistantName: string | undefined;
+  let partnerPart: WorkbookPart | undefined;
 
   if (isAjudante) {
     const titular = weekParts.find((p) => {
       const pNum = extractPartNumber(p.tituloParte || p.tipoParte || '');
-      return (pNum && pNum === currentNum || p.tipoParte === part.tipoParte) && p.funcao === 'Titular' && p.id !== part.id;
+      const pSalaB = p.modalidade?.toLowerCase().includes('b') || false;
+      return (
+        pSalaB === currentSalaB &&
+        ((pNum && pNum === currentNum) || p.tipoParte === part.tipoParte) &&
+        p.funcao === 'Titular' &&
+        p.id !== part.id
+      );
     });
     if (titular) {
       partForPdf = titular;
+      partnerPart = titular;
       assistantName = part.resolvedPublisherName || part.rawPublisherName || undefined;
     }
   } else {
     const assistant = weekParts.find((p) => {
       const pNum = extractPartNumber(p.tituloParte || p.tipoParte || '');
-      return (pNum && pNum === currentNum || p.tipoParte === part.tipoParte) && p.funcao === 'Ajudante' && p.id !== part.id;
+      const pSalaB = p.modalidade?.toLowerCase().includes('b') || false;
+      return (
+        pSalaB === currentSalaB &&
+        ((pNum && pNum === currentNum) || p.tipoParte === part.tipoParte) &&
+        p.funcao === 'Ajudante' &&
+        p.id !== part.id
+      );
     });
+    partnerPart = assistant;
     assistantName = assistant?.resolvedPublisherName || assistant?.rawPublisherName || undefined;
   }
 
@@ -324,7 +377,7 @@ function resolveS89CardParams(part: WorkbookPart, weekParts: WorkbookPart[]) {
     pType.includes('discípulos') ||
     pType.includes('crenças');
 
-  return { partForPdf, assistantName, isStudent };
+  return { partForPdf, assistantName, partnerPart, isStudent };
 }
 
 export const documentPort = {
@@ -515,30 +568,85 @@ export const documentPort = {
         })
         .slice(0, 16);
 
-      // Consultar status de confirmação/recusa do portal para as semanas alvo
+      // Consultar status de confirmação/recusa do portal e pedidos pendentes de inversão FSM
       const portalMap = new Map<string, 'confirmed' | 'refused'>();
+      const pendingInvByPartId = new Map<
+        string,
+        {
+          id: string;
+          requesterPublisherId: string;
+          requesterName: string;
+          partnerPublisherId: string;
+          partnerName: string;
+        }
+      >();
       const uniqueWeeks = Array.from(new Set(sortedTargets.map((p) => p.weekId).filter(Boolean)));
-      if (uniqueWeeks.length > 0 && typeof supabase.rpc === 'function') {
-        const weekResults = await Promise.all(
-          uniqueWeeks.map((wid) =>
-            Promise.resolve(supabase.rpc('get_portal_responses_for_week', { p_week_id: wid })).then(
-              (res) => (Array.isArray(res?.data) ? res.data : []),
-              () => []
-            )
-          )
-        );
+      if (uniqueWeeks.length > 0) {
+        const [weekResults, pendingInvRows] = await Promise.all([
+          typeof supabase.rpc === 'function'
+            ? Promise.all(
+                uniqueWeeks.map((wid) =>
+                  Promise.resolve(supabase.rpc('get_portal_responses_for_week', { p_week_id: wid })).then(
+                    (res) => (Array.isArray(res?.data) ? res.data : []),
+                    () => []
+                  )
+                )
+              )
+            : Promise.resolve([]),
+          typeof supabase.from === 'function'
+            ? Promise.resolve(
+                supabase
+                  .from('fsm_role_inversion_requests')
+                  .select(
+                    'id, titular_part_id, assistant_part_id, requester_publisher_id, requester_publisher_name, partner_publisher_id, partner_publisher_name'
+                  )
+                  .in('week_id', uniqueWeeks)
+                  .eq('status', 'pending')
+              ).then((res) => (Array.isArray(res?.data) ? res.data : []), () => [])
+            : Promise.resolve([]),
+        ]);
+
         for (const row of weekResults.flat() as Array<{ part_id?: string; response?: string }>) {
           const resp = (row.response || '').toLowerCase();
           if (row.part_id && (resp === 'confirmed' || resp === 'refused')) {
             portalMap.set(row.part_id, resp);
           }
         }
+
+        for (const inv of pendingInvRows as Array<Record<string, unknown>>) {
+          const entry = {
+            id: String(inv.id || ''),
+            requesterPublisherId: String(inv.requester_publisher_id || ''),
+            requesterName: String(inv.requester_publisher_name || ''),
+            partnerPublisherId: String(inv.partner_publisher_id || ''),
+            partnerName: String(inv.partner_publisher_name || ''),
+          };
+          if (entry.id && inv.titular_part_id) pendingInvByPartId.set(String(inv.titular_part_id), entry);
+          if (entry.id && inv.assistant_part_id) pendingInvByPartId.set(String(inv.assistant_part_id), entry);
+        }
+      }
+
+      // Carrega publicadores sob demanda apenas se houver demonstração própria como Titular (validação S-38 client-side)
+      let publishersCache: Publisher[] = [];
+      const hasCandidateTitularDemo = sortedTargets.some(
+        (p) =>
+          p.funcao === 'Titular' &&
+          (p.status === WorkbookStatus.PROPOSTA || p.status === WorkbookStatus.DESIGNADA) &&
+          isFsmDemonstrationPart(p)
+      );
+      if (hasCandidateTitularDemo) {
+        try {
+          const { api } = await import('../../../services/api');
+          publishersCache = await api.loadPublishers().catch(() => []);
+        } catch {
+          publishersCache = [];
+        }
       }
 
       const items: DocumentCarouselItem[] = [];
       for (const part of sortedTargets) {
         const weekParts = byWeek.get(part.weekId) || [];
-        const { partForPdf, assistantName, isStudent } = resolveS89CardParams(part, weekParts);
+        const { partForPdf, assistantName, partnerPart, isStudent } = resolveS89CardParams(part, weekParts);
         const dateBr = formatDateBr(part.date || part.weekId);
         const assigneeName = part.resolvedPublisherName || part.rawPublisherName || 'Designado';
         const titularName = partForPdf.resolvedPublisherName || partForPdf.rawPublisherName || assigneeName;
@@ -578,6 +686,57 @@ export const documentPort = {
           (isSelf && publisherId && part.resolvedPublisherId === publisherId)
         );
 
+        const rawPendingInv = pendingInvByPartId.get(part.id);
+        const pendingInversion = rawPendingInv
+          ? {
+              ...rawPendingInv,
+              isCallerPartner: Boolean(
+                (effectiveSelfId && String(effectiveSelfId) === rawPendingInv.partnerPublisherId) ||
+                  (normSelfName && normalizeSearchName(rawPendingInv.partnerName) === normSelfName)
+              ),
+            }
+          : undefined;
+
+        let canRequestRoleInversion = false;
+        let inversionPartnerName: string | undefined;
+        if (
+          isOwnS89 &&
+          !isRefused &&
+          !pendingInversion &&
+          part.funcao === 'Titular' &&
+          (rawStatus === 'PROPOSTA' || rawStatus === 'DESIGNADA') &&
+          isFsmDemonstrationPart(part) &&
+          partnerPart &&
+          assistantName
+        ) {
+          const partnerPub = publishersCache.find(
+            (p) =>
+              (partnerPart.resolvedPublisherId && String(p.id) === String(partnerPart.resolvedPublisherId)) ||
+              normalizeSearchName(p.name) === normalizeSearchName(assistantName)
+          );
+          const selfPub = publishersCache.find(
+            (p) =>
+              (part.resolvedPublisherId && String(p.id) === String(part.resolvedPublisherId)) ||
+              normalizeSearchName(p.name) === normalizeSearchName(assigneeName)
+          );
+          const partnerOk = partnerPub
+            ? partnerPub.id !== (selfPub?.id || part.resolvedPublisherId) &&
+              partnerPub.isServing !== false &&
+              !partnerPub.isHelperOnly &&
+              !partnerPub.isNotQualified &&
+              !partnerPub.requestedNoParticipation &&
+              String(partnerPub.phone || '').replace(/\D/g, '').length >= 10
+            : true; // sob RLS restrita, a Edge Function valida elegibilidade S-38 completa no servidor
+          const selfOk = selfPub
+            ? selfPub.isServing !== false && !selfPub.isNotQualified && !selfPub.requestedNoParticipation
+            : true;
+
+          if (partnerOk && selfOk) {
+            canRequestRoleInversion = true;
+            inversionPartnerName = assistantName;
+          }
+        }
+
         items.push({
           id: `s89-${part.id}`,
           docType: 's89',
@@ -596,6 +755,10 @@ export const documentPort = {
           isSelfAssignment: isOwnS89,
           isConfirmed,
           isRefused,
+          funcao: part.funcao === 'Ajudante' ? 'Ajudante' : 'Titular',
+          canRequestRoleInversion,
+          inversionPartnerName,
+          pendingInversion,
         });
       }
 

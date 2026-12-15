@@ -13,6 +13,7 @@ import {
   runSelfConfirmOrRefuseAssignment,
   runSelfQueryMyAssignments,
   runSelfRequestFsmRoleInversion,
+  runSelfRespondFsmRoleInversion,
   type ActionActorContext,
 } from '../index';
 import type { DirectoryDataSource, UnifiedPublisherRecord } from '../../directory';
@@ -194,6 +195,18 @@ test('Inversão Bilateral FSM: UI 2/3 restrita a self.requestFsmRoleInversion (T
         message: `Enviado via ${p.shell}`,
       };
     },
+    async respondInversion(p: { requestId: string; decision: 'accept' | 'decline'; shell: 'conversa' | 'mobile' }) {
+      return {
+        ok: true,
+        decision: p.decision,
+        requestId: p.requestId,
+        newTitularName: p.decision === 'accept' ? 'Parceiro Teste' : 'Titular Teste',
+        newAssistantName: p.decision === 'accept' ? 'Titular Teste' : 'Parceiro Teste',
+        partTitle: '4. Iniciando conversas',
+        meetingLabel: 'quinta-feira, 17/12/2026',
+        message: `Respondido (${p.decision}) via ${p.shell}`,
+      };
+    },
     async listInversions() {
       return [];
     },
@@ -245,4 +258,42 @@ test('Inversão Bilateral FSM: UI 2/3 restrita a self.requestFsmRoleInversion (T
   // Leitura de pendências funciona sob RLS
   const listRes = await runMidweekListFsmRoleInversions({}, mobilePub, { shell: 'mobile' }, fakeInv);
   assert.equal(listRes.ok, true);
+
+  // Parceiro afetado responde na UI 2 (conversa) e UI 3 (mobile)
+  const respMobile = await runSelfRespondFsmRoleInversion(
+    { requestId: 'inv-1', decision: 'accept' },
+    mobilePub,
+    { shell: 'mobile', confirmed: true, target: { targetPublisherId: 'pub-1' } },
+    fakeInv
+  );
+  assert.equal(respMobile.ok, true);
+  assert.equal(respMobile.data?.decision, 'accept');
+
+  const respConversa = await runSelfRespondFsmRoleInversion(
+    { requestId: 'inv-1', decision: 'decline' },
+    mobilePub,
+    { shell: 'conversa', confirmed: true, target: { targetPublisherId: 'pub-1' } },
+    fakeInv
+  );
+  assert.equal(respConversa.ok, true);
+  assert.equal(respConversa.data?.decision, 'decline');
+
+  // UI 1 (classic_rvm) e UI 4 (desktop_suite) continuam BLOQUEADAS para aceitar/recusar inversão
+  const blockedRespDesktop = await runSelfRespondFsmRoleInversion(
+    { requestId: 'inv-1', decision: 'accept' },
+    ADMIN_ACTOR,
+    { shell: 'desktop_suite', confirmed: true },
+    fakeInv
+  );
+  assert.equal(blockedRespDesktop.ok, false);
+  assert.equal(blockedRespDesktop.deniedAtLevel, 'ui_gate');
+
+  const blockedRespClassic = await runSelfRespondFsmRoleInversion(
+    { requestId: 'inv-1', decision: 'accept' },
+    ADMIN_ACTOR,
+    { shell: 'classic_rvm', confirmed: true },
+    fakeInv
+  );
+  assert.equal(blockedRespClassic.ok, false);
+  assert.equal(blockedRespClassic.deniedAtLevel, 'ui_gate');
 });

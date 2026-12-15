@@ -29,6 +29,7 @@ export interface UpcomingAssignmentView {
   status: string;
   dateStr: string;
   portalResponse?: 'confirmed' | 'refused';
+  canRequestRoleInversion?: boolean;
 }
 
 function normalizeName(value?: string | null): string {
@@ -318,6 +319,25 @@ export const queryPort = {
             : portalResponse === 'refused'
             ? 'recusada'
             : part.status;
+        const partnerName = findPartnerName(part, weekParts);
+        const rawStatus = String(part.status || '').toUpperCase();
+        const normTitle = normalizeName(part.tituloParte || part.tipoParte);
+        const normMod = normalizeName(part.modalidade);
+        const isFsmDemo =
+          !normTitle.includes('o que voce diria') &&
+          !(normTitle.includes('explicando') && (normMod.includes('discurso') || normTitle.includes('discurso'))) &&
+          (normMod.includes('demonstrac') ||
+            normTitle.includes('iniciando') ||
+            normTitle.includes('cultivando') ||
+            normTitle.includes('fazendo disc') ||
+            normTitle.includes('explicando'));
+        const canRequestRoleInversion = Boolean(
+          part.funcao === 'Titular' &&
+            partnerName &&
+            portalResponse !== 'refused' &&
+            (rawStatus === 'PROPOSTA' || rawStatus === 'DESIGNADA') &&
+            isFsmDemo
+        );
 
         return {
           partId: part.id,
@@ -325,10 +345,11 @@ export const queryPort = {
           tipoParte: part.tipoParte || 'Parte RVM',
           tituloParte: part.tituloParte || undefined,
           role: part.funcao === 'Ajudante' ? 'ajudante' : 'titular',
-          partnerName: findPartnerName(part, weekParts),
+          partnerName,
           status: resolvedStatus,
           dateStr: part.date || part.weekId,
           portalResponse,
+          canRequestRoleInversion,
         };
       });
     } catch (e) {
