@@ -7,6 +7,10 @@ export interface VoiceAgentToolRequest {
     input: Record<string, unknown>;
     /** Escritas nunca podem ser executadas sem confirmação contextual. */
     requiresConfirmation: boolean;
+    /** Human-friendly label set by the host adapter, never by the model. */
+    confirmationLabel?: string;
+    /** Fail-closed rejection set by the host adapter before execution. */
+    rejectionReason?: string;
 }
 
 export interface VoiceAgentToolResult {
@@ -30,5 +34,7 @@ export interface VoiceAgentModelPort {
 }
 
 export interface VoiceAgentToolPort {
+    /** Reclassifica a tool no limite de confiança antes de qualquer execução. */
+    prepare(request: VoiceAgentToolRequest): Promise<VoiceAgentToolRequest>;
     execute(request: VoiceAgentToolRequest): Promise<VoiceAgentToolResult>;
 }

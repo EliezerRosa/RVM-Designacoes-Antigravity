@@ -31,8 +31,8 @@ function isCancel(text: string): boolean {
 function isContextualConfirmation(text: string, request: VoiceAgentToolRequest): boolean {
     const normalized = normalize(text);
     if (!/^confirmo\b/.test(normalized)) return false;
-    const name = normalize(request.name).replace(/[_-]/g, ' ');
-    return normalized.includes(name) || normalized === 'confirmo';
+    const label = normalize(request.confirmationLabel || request.name).replace(/[_-]/g, ' ');
+    return normalized.includes(label);
 }
 
 /**
@@ -42,13 +42,22 @@ function isContextualConfirmation(text: string, request: VoiceAgentToolRequest):
 export class ConversationOrchestrator {
     private pending: PendingConfirmation | null = null;
     private readonly previousTurns: string[] = [];
+    private readonly model: VoiceAgentModelPort;
+    private readonly tools: VoiceAgentToolPort;
+    private readonly identity: VoiceAgentIdentity;
+    private readonly now: () => number;
 
     constructor(
-        private readonly model: VoiceAgentModelPort,
-        private readonly tools: VoiceAgentToolPort,
-        private readonly identity: VoiceAgentIdentity,
-        private readonly now: () => number = () => Date.now(),
-    ) {}
+        model: VoiceAgentModelPort,
+        tools: VoiceAgentToolPort,
+        identity: VoiceAgentIdentity,
+        now: () => number = () => Date.now(),
+    ) {
+        this.model = model;
+        this.tools = tools;
+        this.identity = identity;
+        this.now = now;
+    }
 
     async receive(transcript: string): Promise<VoiceAgentTurn> {
         const text = transcript.trim();
@@ -76,17 +85,22 @@ export class ConversationOrchestrator {
 
         const response = await this.model.respond({ transcript: text, identity: this.identity, previousTurns: this.previousTurns.slice(-8) });
         this.previousTurns.push(`Usuário: ${text}`, `Agente: ${response.spokenText}`);
+        if (this.previousTurns.length > 16) this.previousTurns.splice(0, this.previousTurns.length - 16);
 
         if (!response.tool) return { stage: 'speaking', spokenText: response.spokenText };
-        if (!response.tool.requiresConfirmation) {
-            const result = await this.tools.execute(response.tool);
+        // A tool vinda de um modelo nunca é confiável. O adaptador hospedeiro
+        // decide se ela é leitura ou escrita antes de o núcleo agir.
+        const tool = await this.tools.prepare(response.tool);
+        if (tool.rejectionReason) return { stage: 'speaking', spokenText: tool.rejectionReason, executed: false };
+        if (!tool.requiresConfirmation && tool.kind === 'query') {
+            const result = await this.tools.execute(tool);
             return { stage: 'speaking', spokenText: result.spokenSummary, executed: result.ok };
         }
 
-        this.pending = { request: response.tool, expiresAt: this.now() + CONFIRMATION_TTL_MS };
+        this.pending = { request: tool, expiresAt: this.now() + CONFIRMATION_TTL_MS };
         return {
             stage: 'awaiting_confirmation',
-            spokenText: `${response.spokenText} Para confirmar, diga “confirmo ${response.tool.name.replace(/[_-]/g, ' ')}”.`,
+            spokenText: `${response.spokenText} Para confirmar, diga “confirmo ${tool.confirmationLabel || tool.name.replace(/[_-]/g, ' ')}”.`,
         };
     }
 }

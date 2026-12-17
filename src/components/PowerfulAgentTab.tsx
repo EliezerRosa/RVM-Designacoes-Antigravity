@@ -7,7 +7,7 @@
  * 3. Painel de Controle (Ações/Explicações)
  */
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import type { Publisher, WorkbookPart, HistoryRecord } from '../types';
 import S140PreviewCarousel from './S140PreviewCarousel';
 import TemporalChat from './TemporalChat';
@@ -31,6 +31,12 @@ import { RightPanelDetails } from './ui/RightPanelDetails';
 import type { ChatActionChipItem, PostResponseActionItem, FloatingMicroUiItem } from './ui/agentDrawerTypes';
 import { getTodayWeekIdLocal } from '../utils/dateUtils';
 import { resolveInitialAgentWeekId } from '../utils/agentFocus';
+import { ConversationOrchestrator } from '../features/voice-agent/application/conversationOrchestrator';
+import { deterministicVoiceModel } from '../features/voice-agent/application/deterministicVoiceModel';
+import { ResilientVoiceModel } from '../features/voice-agent/application/resilientVoiceModel';
+import { LocalOllamaModel } from '../features/voice-agent/infra/localOllamaModel';
+import { VoiceChatShell } from '../features/voice-agent/ui/VoiceChatShell';
+import { RvmVoiceToolAdapter } from '../adapters/rvm-voice-agent/rvmVoiceToolAdapter';
 
 interface Props {
     publishers: Publisher[];
@@ -84,6 +90,26 @@ export default function PowerfulAgentTab({ publishers, parts, weekParts, weekOrd
     const actorLabel = isAdmin
         ? 'Administrador'
         : actorPublisher?.funcao || actorPublisher?.condition || 'Publicador';
+    const voiceAgentEnabled = import.meta.env.VITE_VOICE_AGENT_ENABLED === 'true';
+    const [voicePreviewActive, setVoicePreviewActive] = useState(false);
+    const voiceActionResultRef = useRef<(result: ActionResult) => void>(() => undefined);
+    const voiceOrchestrator = useMemo(() => new ConversationOrchestrator(
+        new ResilientVoiceModel(new LocalOllamaModel(), deterministicVoiceModel),
+        new RvmVoiceToolAdapter(() => ({
+            parts,
+            publishers,
+            history: historyRecords,
+            currentWeekId: currentWeekId || undefined,
+            actorPublisherName: actorPublisher?.name,
+            publisherScope: permissions.getPublisherScope(),
+            onActionResult: result => voiceActionResultRef.current(result),
+        })),
+        {
+            userId: profile?.id || null,
+            displayName: actorLabel,
+            capabilities: permissions.getAllowedAgentActions(),
+        },
+    ), [actorLabel, currentWeekId, historyRecords, parts, permissions, profile?.id, publishers]);
     const [activeModal, setActiveModal] = useState<AgentModalType>(null);
     const [activeModalParams, setActiveModalParams] = useState<unknown>(null);
     const [weeklyEvents, setWeeklyEvents] = useState<SpecialEvent[]>([]);
@@ -181,6 +207,7 @@ export default function PowerfulAgentTab({ publishers, parts, weekParts, weekOrd
             }
         }
     };
+    voiceActionResultRef.current = handleAgentAction;
 
     // Callback de navegação do carrossel (Manual)
     // 2026-05-26: valida weekId contra weekOrder antes de aplicar — defesa em
@@ -269,6 +296,28 @@ export default function PowerfulAgentTab({ publishers, parts, weekParts, weekOrd
                             📋
                         </button>
                     )}
+                    {voiceAgentEnabled && (
+                        <button
+                            type="button"
+                            onClick={() => setVoicePreviewActive(active => !active)}
+                            title={voicePreviewActive ? 'Voltar à conversa por texto' : 'Experimentar conversa por voz local'}
+                            aria-label={voicePreviewActive ? 'Voltar à conversa por texto' : 'Experimentar conversa por voz local'}
+                            aria-pressed={voicePreviewActive}
+                            style={{
+                                marginLeft: '6px',
+                                fontSize: '14px',
+                                background: voicePreviewActive ? '#0f766e' : 'transparent',
+                                color: '#ccfbf1',
+                                padding: '2px 6px',
+                                borderRadius: '4px',
+                                border: '1px solid #14b8a6',
+                                cursor: 'pointer',
+                                lineHeight: 1,
+                            }}
+                        >
+                            🎙️
+                        </button>
+                    )}
                     {accessLevel === 'elder' && (<button
                         type="button"
                         onClick={() => setShowSubscriptionModal(true)}
@@ -324,7 +373,7 @@ export default function PowerfulAgentTab({ publishers, parts, weekParts, weekOrd
                             },
                         ] : null}
                     >
-                        <TemporalChat
+                        {voiceAgentEnabled && voicePreviewActive ? <VoiceChatShell orchestrator={voiceOrchestrator} /> : <TemporalChat
                             publishers={publishers}
                             parts={parts}
                             historyRecords={historyRecords} // Passar histórico completo
@@ -345,7 +394,7 @@ export default function PowerfulAgentTab({ publishers, parts, weekParts, weekOrd
                                 setActiveMicroUis(items);
                                 setMicroUiRequest(request);
                             }}
-                        />
+                        />}
                     </ChatDrawerShell>
                 </div>
 
