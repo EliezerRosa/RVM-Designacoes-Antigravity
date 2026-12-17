@@ -10,6 +10,13 @@
 
 ---
 
+## 0.C Voice Agent desacoplado -- fundacao em andamento (2026-12-17)
+
+- Criado `src/features/voice-agent/` como nucleo sem dependencias de React, Supabase, DAV ou UI 1: contratos de porta, `ConversationOrchestrator`, confirmacao falada contextual, cancelamento e expiracao de 60 segundos.
+- O unico acoplamento ao RVM fica em `src/adapters/rvm-voice-agent/rvmVoiceToolAdapter.ts`; ele traduz tools para `agentActionService`, preservando o portao de permissao e a RPC server-side para toda escrita.
+- Primeiro nivel gratuito (`deterministicVoiceModel`) permanece operacional sem provedor de IA; modelo local e shell de voz sao as proximas fatias, sem substituir `TemporalChat` antes da paridade.
+- Validacao desta fatia: `npm.cmd test` -- **358/358 PASS**. Checkpoint remoto anterior: `checkpoint-pre-voice-agent-2026-12-17` -> `8e24dbf`.
+
 ## 0. Glossário Rápido do Projeto (Leitura Obrigatória na 1ª Volta)
 
 - **DAV (*Deterministic Action Vocabulary* — Vocabulário Determinístico de Ações, Paradigma IDD)**: catálogo fechado de **119 micro-funções atômicas** (`113` runners `run*` — 100% executáveis sob guarda de teste `davRegistryCompleteness.test.ts`, [`src/core/actions/actionRegistry.ts`](src/core/actions/actionRegistry.ts)) acopladas a RPCs `SECURITY DEFINER` / Edge Functions autenticadas — nenhuma UI nova ou IA escreve diretamente em tabela fora do DAV.
