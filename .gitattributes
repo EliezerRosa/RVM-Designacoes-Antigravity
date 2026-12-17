@@ -1,3 +1,5 @@
 # Garante terminação LF em hooks Git e scripts shell (evita falha no Git Bash/Windows)
 scripts/git-hooks/* text eol=lf
 *.sh text eol=lf
+# Registro padrão do instalador nativo. O mapa permanece no .gitignore.
+graphify-out/graph.json merge=graphify

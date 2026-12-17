@@ -20,18 +20,10 @@
 
 ## graphify
 
-This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
+Ao receber `/graphify`, consulte primeiro a skill instalada ou [as instruções versionadas](.claude/skills/graphify/SKILL.md).
 
-When the user types `/graphify`, use the installed graphify skill or instructions before doing anything else.
-
-Rules:
-- When graphify-out/graph.json exists, run `graphify query "<question>"` before your first grep, search or source-file read for a codebase question, and put this rule in every subagent prompt that explores code. Read raw files only for lines the graph or an earlier read already located. Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. When the answer is under a Markdown heading, `graphify section "<heading>"` prints that section's text, so the .md need not be opened. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
-- Dirty graphify-out/ files are expected after hooks or incremental updates; dirty graph files are not a reason to skip graphify. Only skip graphify if the task is about stale or incorrect graph output, or the user explicitly says not to use it.
-- If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
-- Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
-- After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
-- A committed graphify-out/graph.json is rewritten whole on every build, so a large diff to it in a pull request is expected. Do not flag it as churn or suggest skipping the graph rebuild or its hooks.
-
-# graphify
-- **graphify** (`.claude/skills/graphify/SKILL.md`) - any input to knowledge graph. Trigger: `/graphify`
-When the user types `/graphify`, use the installed graphify skill or instructions before doing anything else.
+- Após ler o estado canônico, agentes e subagentes devem iniciar investigações de código, arquitetura e impacto com `graphify query "<símbolo ou tema>"` na raiz deste repositório. Aplique a mesma orientação ao delegar. Respeite um pedido explícito para dispensar o mapa.
+- Use `graphify affected "<símbolo>"`, `graphify explain "<símbolo>"` ou `graphify path "<A>" "<B>"` para aprofundar. Abra os trechos indicados e confirme o comportamento no código ativo. Se o mapa falhar, estiver incompleto ou for o objeto da investigação, use buscas pontuais. Reserve o relatório completo para análises amplas.
+- Em cada clone de desenvolvimento, siga o [preparo do Graphify](README.md#graphify) uma vez. Verifique os quatro hooks com `npm run graphify:status`. Se o mapa estiver ausente ou desatualizado, rode `npm run graphify:update`. Se faltar a ferramenta, avise e prossiga com buscas direcionadas.
+- Ao mudar código ou SQL, teste, valide o build e execute `npm run graphify:update` antes do commit. Os hooks também atualizam o mapa em segundo plano após operações do Git. Atualize manualmente para consultar edições ainda não indexadas ou se o cliente ignorar hooks.
+- Mantenha `graphify-out/` local e ignorado pelo Git. A rotina automática usa análise estrutural local. Extração semântica de documentos e mídia, transcrição, rotulagem com IA e envio a serviços externos só com autorização explícita após informar possíveis custos.

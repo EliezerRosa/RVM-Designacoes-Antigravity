@@ -58,6 +58,15 @@ npm install
 npm run dev
 ```
 
+### Graphify
+
+Na raiz do clone principal, com Node 22+, Git e `graphify` no PATH, execute uma vez `npm run hooks:install`. Isso mantém a verificação pré-commit, instala os quatro hooks locais do Graphify e atualiza o mapa. A versão usada neste projeto é `graphifyy 0.9.112`. Em uma máquina nova com uv, use `uv tool install graphifyy==0.9.112 --with tree-sitter-sql==0.3.13` se faltar o CLI. Repita a instalação dos hooks ao trocar de clone ou de ambiente Python.
+
+- Confira `npm run graphify:status`. Os hooks `post-commit`, `post-checkout`, `post-merge` e `post-rewrite` rodam em segundo plano nas operações relevantes, inclusive após rebase. Funcionam entre IDEs que usam os hooks do Git no mesmo clone.
+- Para incluir edições antes de um commit ou confirmar que o processamento terminou, execute `npm run graphify:update`. Ele aguarda o bloqueio local, usa o código do diretório de trabalho e respeita os arquivos de exclusão. Se a IDE bloquear a leitura das exclusões globais do Git, execute no terminal autorizado do proprietário.
+- Experimente `npm run graphify:query -- "VoiceChatShell"`. O limite inicial é de aproximadamente 1.200 tokens de saída por consulta. Ajuste com `--budget` quando necessário. Veja [as regras para os agentes](AGENTS.md#graphify).
+- O diretório `graphify-out/` fica fora do Git. A análise estrutural usa CPU e disco locais, sem chamadas a modelos. Documentos e mídia ficam fora da extração semântica automática.
+
 ## 📚 Documentação
 
 - [Manifesto Técnico do RVM Designações](docs/manifesto_tecnico_rvm_designacoes.md)

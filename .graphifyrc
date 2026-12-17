@@ -1,0 +1,3 @@
+# Limite inicial para consultas no RVM. Use --budget para aprofundar uma busca.
+query_budget=1200
+query_depth=2
