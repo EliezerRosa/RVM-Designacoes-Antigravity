@@ -3,6 +3,7 @@ import { createWhatsAppAutoServiceFromEnv } from './whatsappAutoService';
 import { communicationService } from './communicationService';
 import { publisherDirectoryService } from './publisherDirectoryService';
 import { buildUpcomingAssignmentsSummary } from './publisherUpcomingAssignmentsService';
+import { isS140AuthorizedRecipient } from '../core/dispatch/assignmentDispatchClassifier';
 import type { WorkbookPart, Publisher } from '../types';
 
 export type DispatchType = 'RECIBO_S89' | 'LEMBRETE_D7' | 'LEMBRETE_D2' | 'LEMBRETE_D1' | 'RECUSA_ALERTA' | 'PUBLICACAO_S89' | 'COBRANCA_D9' | 'RESUMO_DESIGNAGOES_FUTURAS';
@@ -377,6 +378,75 @@ class ZApiOrchestrator {
         ]);
         const list = [ajd, srvm, ajdLembretes].filter((x): x is string => !!x && x.trim().length > 0);
         return Array.from(new Set(list));
+    }
+
+    /**
+     * Destinos estritos autorizados para o Pacote S-140 (Ajuste Emergencial 2026-12-18):
+     * EXCLUSIVAMENTE: SRVM + Ajudantes + Admin + Resp. Quadro de Anúncios.
+     * BLOQUEIA EXPLICITAMENTE: Grupos de WhatsApp (@g.us), demais anciãos e servos ministeriais.
+     */
+    async getS140AuthorizedRecipients(): Promise<string[]> {
+        const recipients = new Set<string>();
+
+        // 1. SRVM e Ajudantes
+        const [srvm, ajd, ajdLembretes] = await Promise.all([
+            this.getSrvmPhone(),
+            this.getAjdSrvmPhone(),
+            this.getPhoneByFuncao('Ajudante SRVM Lembretes'),
+        ]);
+        if (srvm && !srvm.includes('@g.us')) recipients.add(srvm);
+        if (ajd && !ajd.includes('@g.us')) recipients.add(ajd);
+        if (ajdLembretes && !ajdLembretes.includes('@g.us')) recipients.add(ajdLembretes);
+
+        // 2. Responsável pelo Quadro de Anúncios
+        const quadroPhone = await this.getPhoneByFuncao('Quadro de Anúncios');
+        if (quadroPhone && !quadroPhone.includes('@g.us')) recipients.add(quadroPhone);
+
+        // 3. Administradores Técnicos (de perfis ou app_settings)
+        try {
+            const { data: adminProfiles } = await supabase
+                .from('profiles')
+                .select('publisher_id')
+                .eq('role', 'admin');
+            
+            if (adminProfiles && adminProfiles.length > 0) {
+                const adminPubIds = (adminProfiles as Array<{ publisher_id?: string | null }>)
+                    .map(p => p.publisher_id)
+                    .filter((id): id is string => Boolean(id));
+                if (adminPubIds.length > 0) {
+                    const { data: adminPubs } = await supabase
+                        .from('publishers')
+                        .select('data')
+                        .in('id', adminPubIds);
+                    
+                    ((adminPubs || []) as Array<{ data?: { phone?: string; contact_phone?: string } }>).forEach(p => {
+                        const phone = p.data?.phone || p.data?.contact_phone;
+                        if (phone && !phone.includes('@g.us')) {
+                            recipients.add(phone.replace(/\D/g, ''));
+                        }
+                    });
+                }
+            }
+        } catch { /* não-crítico */ }
+
+        try {
+            const { data: adminPhonesCfg } = await supabase
+                .from('app_settings')
+                .select('value')
+                .eq('key', 'admin_phones')
+                .maybeSingle();
+
+            if (Array.isArray(adminPhonesCfg?.value)) {
+                for (const raw of adminPhonesCfg.value) {
+                    const clean = String(raw || '').replace(/\D/g, '');
+                    if (clean.length >= 10 && !clean.includes('@g.us')) {
+                        recipients.add(clean);
+                    }
+                }
+            }
+        } catch { /* não-crítico */ }
+
+        return Array.from(recipients).filter(phone => phone && !phone.includes('@g.us'));
     }
 
     /**

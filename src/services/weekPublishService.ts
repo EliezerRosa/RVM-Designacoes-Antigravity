@@ -18,6 +18,7 @@
 import type { WorkbookPart, Publisher } from '../types';
 import { communicationService } from './communicationService';
 import { zapiOrchestrator } from './zapiOrchestrator';
+import { zapiSimplifiedDispatchService } from './zapiSimplifiedDispatchService';
 import { generateS89PngBase64 } from './s89Generator';
 import { api } from './api';
 import { supabase } from '../lib/supabase';
@@ -449,22 +450,34 @@ export async function publishWeek(
                 continue;
             }
 
-            const sent = await zapiOrchestrator.sendS89Direct(
-                card.id,
-                String(phone),
+            const sent = await zapiSimplifiedDispatchService.dispatchS89({
+                partId: card.id,
+                phone: String(phone),
                 content,
                 imageBase64,
-                'PUBLICACAO_S89',
+                partInfo: {
+                    tipo_parte: card.tipoParte,
+                    titulo_parte: card.tituloParte,
+                    descricao_parte: card.descricaoParte,
+                    funcao: card.funcao,
+                    has_assistant: Boolean(assistantName),
+                    assistant_name: assistantName,
+                    secao: card.secao
+                },
+                idempotencyType: 'PUBLICACAO_S89',
                 availabilityUrl,
-                foundPublisher?.id,
-                { canInvertTitularToHelper }
-            );
+                publisherId: foundPublisher?.id,
+                options: { canInvertTitularToHelper }
+            });
+
             if (sent.skipped) {
                 result.s89Skipped++;
             } else if (sent.success) {
                 result.s89Sent++;
                 const pubId = foundPublisher?.id || (card as any).resolvedPublisherId;
-                if (pubId && phone) {
+                // Ajuste emergencial (Requisito 4): só envia resumo de próximas partes se a designação
+                // for do fluxo CLASSIC_FULL (estudante com ajudante ou leitura da bíblia)
+                if (pubId && phone && sent.flow === 'CLASSIC_FULL') {
                     sentPublishersMap.set(pubId, String(phone));
                 }
                 await communicationService.logNotification({
@@ -474,7 +487,7 @@ export async function publishWeek(
                     title: `S-89 (Publicação): ${card.tipoParte}`,
                     content,
                     status: 'SENT',
-                    metadata: { weekId, partId: card.id, isStudent, channel: 'z-api', isPublication: true, messageId: sent.messageId },
+                    metadata: { weekId, partId: card.id, isStudent, channel: 'z-api', isPublication: true, messageId: sent.messageId, flow: sent.flow },
                 });
             } else {
                 result.s89Failed++;
@@ -486,7 +499,7 @@ export async function publishWeek(
         }
     }
 
-    // 1.8) Disparo desacoplado do resumo consolidado de designações futuras (para publicadores com >= 2 partes)
+    // 1.8) Disparo desacoplado do resumo consolidado de designações futuras (para publicadores com >= 2 partes do fluxo clássico)
     for (const [pubId, pubPhone] of sentPublishersMap.entries()) {
         try {
             await zapiOrchestrator.dispatchUpcomingAssignmentsSummary(pubId, pubPhone, { publishers });
@@ -495,9 +508,9 @@ export async function publishWeek(
         }
     }
 
-    // 2) S-140 (imagem + texto) para Ajd SRVM + SRVM + Grupo.
+    // 2) S-140 (imagem + texto) EXCLUSIVO para SRVM + Ajudantes + Admin + Resp. Quadro (Ajuste Emergencial 2026-12-18)
     try {
-        const recipients = await zapiOrchestrator.getBroadcastRecipients();
+        const recipients = await zapiOrchestrator.getS140AuthorizedRecipients();
         if (recipients.length > 0) {
             const { generateS140ImageBase64 } = await import('./s140GeneratorUnified');
             const s140Base64 = await generateS140ImageBase64(weekParts, publishers);

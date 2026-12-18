@@ -23,6 +23,48 @@ const NOISE_PARTS = [
 /** Conditions que gozam de aquiescência tácita (não precisam confirmar para receber lembretes) */
 const ACQUIESCENCE_CONDITIONS = ['Ancião', 'Anciao', 'Servo Ministerial'];
 
+/**
+ * Classifica se a parte é elegível a lembretes automáticos e cobranças (Regra Emergencial 2026-12-18).
+ * Apenas Estudantes com Ajudante na FSM e Leitura da Bíblia recebem lembretes e cobranças.
+ * Discurso de estudante e demais partes individuais NÃO recebem lembretes nem cobrança.
+ */
+function isPartEligibleForReminders(part: { tipo_parte?: string; part_title?: string; funcao?: string }): boolean {
+    const tipo = (part.tipo_parte || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const titulo = (part.part_title || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const funcao = (part.funcao || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+    // 1. Leitura da Bíblia SEMPRE recebe lembretes
+    if (tipo.includes('leitura da biblia') || titulo.includes('leitura da biblia')) {
+        return true;
+    }
+
+    // 2. Se for Ajudante de uma demonstração, recebe lembretes
+    if (funcao === 'ajudante') {
+        return true;
+    }
+
+    // 3. Se for Discurso: é parte individual -> NÃO recebe lembretes
+    if (tipo.includes('discurso') || titulo.includes('discurso')) {
+        return false;
+    }
+
+    // 4. Modalidades de estudante da FSM com diálogo (exigem ajudante) -> recebem lembretes
+    const isDialogue = 
+        tipo.includes('conversa') ||
+        tipo.includes('iniciando') ||
+        tipo.includes('cultivando') ||
+        tipo.includes('explicando') ||
+        tipo.includes('fazendo discipulo') ||
+        tipo.includes('demonstracao');
+
+    if (isDialogue) {
+        return true;
+    }
+
+    // 5. Demais partes individuais (Tesouros, Joias, NVC, EBC, Orações, Presidente) -> NÃO recebem lembretes
+    return false;
+}
+
 const DIAS_PT = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
 const MESES_PT = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 
@@ -319,6 +361,9 @@ async function runContinuousReminderCycle(
     for (const part of parts) {
         if (isNoisePart(part.tipo_parte)) continue;
         if (part.status !== 'PROPOSTA') continue; // only pending confirmation
+
+        // Regra Emergencial 2026-12-18: apenas Estudantes com Ajudante e Leitura da Bíblia recebem cobrança
+        if (!isPartEligibleForReminders(part)) continue;
 
         const s89Sent = await checkDispatched(part.id, 'PUBLICACAO_S89');
         if (!s89Sent) continue;
@@ -1164,6 +1209,9 @@ async function runDailyCycle(
         // ===================== D-9, D-7 e D-2: LEMBRETES =====================
         // Envia lembretes para partes ativas (mesmo se continuam PROPOSTA confirmadas por outro fluxo)
         if (!['DESIGNADA', 'PROPOSTA'].includes(part.status)) continue;
+
+        // Regra Emergencial 2026-12-18: apenas Estudantes com Ajudante e Leitura da Bíblia recebem lembretes
+        if (!isPartEligibleForReminders(part)) continue;
 
         // Bloqueio Defensivo: Não enviar lembretes para partes que estão aguardando substituição
         // Isso evita cobrar um publicador que já recusou a parte, mas cujo status foi

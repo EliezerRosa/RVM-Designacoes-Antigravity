@@ -38,7 +38,10 @@ async function getRecipientsPhones(): Promise<string[]> {
   const targetRoles = [
     'Superintendente da Reunião Vida e Ministério',
     'Ajudante do Superintendente da Reunião Vida e Ministério',
-    'Ajudante SRVM Lembretes'
+    'Ajudante SRVM Lembretes',
+    'Quadro de Anúncios',
+    'Resp. Quadro Anúncios',
+    'Responsável pelo Quadro de Anúncios'
   ];
 
   const { data, error } = await supabase.from('publishers').select('data');
@@ -49,9 +52,14 @@ async function getRecipientsPhones(): Promise<string[]> {
 
   const phones = new Set<string>();
   data.forEach((p: any) => {
-    if (p.data && targetRoles.includes(p.data.funcao)) {
-      const phone = p.data.phone || p.data.contact_phone;
-      if (phone) phones.add(phone.replace(/\D/g, ''));
+    if (p.data) {
+      const isTargetRole = targetRoles.includes(p.data.funcao) || p.data.role === 'admin';
+      if (isTargetRole) {
+        const phone = p.data.phone || p.data.contact_phone;
+        if (phone && !phone.includes('@g.us')) {
+          phones.add(phone.replace(/\D/g, ''));
+        }
+      }
     }
   });
 

@@ -203,50 +203,51 @@ export const s140PackageService = {
 
     /**
      * Resolve todos os destinatários institucionais do PACOTE COMPLETO:
-     * - Grupo WhatsApp da liderança
      * - Equipe RVM (Admin, SRVM, Ajudante do SRVM)
      * - Responsável pelo Quadro de Anúncios
+     * Regra Emergencial 2026-12-18: Grupos WhatsApp (@g.us), demais anciãos e SMs NÃO recebem.
      */
     async resolveFullPackageRecipients(publishers: Publisher[]): Promise<string[]> {
         await congregationRoleService.ensureGroupSettingsSynced();
 
         const recipients = new Set<string>();
 
-        // 1. Grupo de Notificações
-        const groupId = await zapiOrchestrator.getAdminGroupId();
-        if (groupId) recipients.add(groupId);
-
-        // 2. SRVM e Ajudante do SRVM
+        // 1. SRVM e Ajudante do SRVM
         const [srvmPhone, ajdPhone] = await Promise.all([
             zapiOrchestrator.getSrvmPhone(),
             zapiOrchestrator.getAjdSrvmPhone(),
         ]);
-        if (srvmPhone) recipients.add(srvmPhone);
-        if (ajdPhone) recipients.add(ajdPhone);
+        if (srvmPhone && !srvmPhone.includes('@g.us')) recipients.add(srvmPhone);
+        if (ajdPhone && !ajdPhone.includes('@g.us')) recipients.add(ajdPhone);
 
-        // 3. Admins cadastrados em app_settings ou perfis
+        // 2. Admins cadastrados em app_settings ou perfis
         try {
             const { data: appSettings } = await supabase.from('app_settings').select('value').eq('key', 'admin_phones').maybeSingle();
             if (appSettings?.value && Array.isArray(appSettings.value)) {
                 for (const ph of appSettings.value) {
-                    if (typeof ph === 'string' && ph.trim().length > 0) recipients.add(ph.trim());
+                    if (typeof ph === 'string' && ph.trim().length > 0 && !ph.includes('@g.us')) {
+                        recipients.add(ph.trim());
+                    }
                 }
             }
         } catch {}
 
         for (const p of publishers) {
-            if (p.active !== false && (p as any).data?.role === 'admin' && p.phone) {
+            const hasAdminRole = p.role === 'admin' || (p as { data?: { role?: string } }).data?.role === 'admin';
+            if (p.active !== false && hasAdminRole && p.phone && !p.phone.includes('@g.us')) {
                 recipients.add(p.phone.trim());
             }
         }
 
-        // 4. Responsável pelo Quadro de Anúncios
+        // 3. Responsável pelo Quadro de Anúncios
         const quadroPhones = congregationRoleService.getQuadroAnunciosPhones(publishers);
         for (const qp of quadroPhones) {
-            recipients.add(qp.trim());
+            if (qp && !qp.includes('@g.us')) {
+                recipients.add(qp.trim());
+            }
         }
 
-        return Array.from(recipients).filter(x => !!x && x.length > 0);
+        return Array.from(recipients).filter(x => !!x && x.length > 0 && !x.includes('@g.us'));
     },
 
     /**
