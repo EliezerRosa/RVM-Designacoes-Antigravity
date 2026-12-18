@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { updateGraph } from "./graphify.mjs";
 import { extractTasks, filterTasks, isTaskSource } from "./graphify-tasks.mjs";
@@ -36,6 +40,40 @@ test("separa indícios, conclusões e exemplos de documentação", () => {
   assert.equal(extractTasks("src/a.ts", "// todo dia\n// TODO: corrigir\nconst s = 'FIXME';").length, 1);
 });
 import { createQueue, refreshGraph, relevantChange } from "./graphify-watch.mjs";
+
+test("as duas tarefas usam o iniciador sem console, sem abrir um shell", () => {
+  const installer = readFileSync(new URL("./graphify-windows.mjs", import.meta.url), "utf8");
+  const launcher = readFileSync(new URL("./graphify-launcher.py", import.meta.url), "utf8");
+  assert.equal(installer.match(/New-ScheduledTaskAction -Execute \$pythonw /g)?.length, 2);
+  assert.match(installer, /Get-Command pythonw\.exe/);
+  assert.match(launcher, /creationflags=subprocess\.CREATE_NO_WINDOW/);
+});
+
+test("o Python sem console preserva caminhos, modos e códigos de saída do Node", { skip: process.platform !== "win32" }, t => {
+  const dir = mkdtempSync(join(tmpdir(), "RVM ação & teste "));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const launcher = join(dir, "graphify-launcher.py");
+  copyFileSync(new URL("./graphify-launcher.py", import.meta.url), launcher);
+  const run = (mode, ...args) => {
+    const result = spawnSync("pythonw.exe", ["-I", "-S", launcher, mode, process.execPath, ...args], {
+      cwd: dir, windowsHide: true, timeout: 30000,
+    });
+    if (result.error) throw result.error;
+    return result.status;
+  };
+  const binary = join(dir, "graphify.exe");
+  for (const [mode, code, args] of [["watch", 17, [binary]], ["alerts", 23, []]]) {
+    writeFileSync(join(dir, "graphify-" + mode + ".mjs"),
+      `import { writeFileSync } from 'node:fs';
+       writeFileSync('${mode}.json', JSON.stringify(process.argv.slice(2)));
+       process.exitCode = ${code};`);
+    assert.equal(run(mode, ...args), code);
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, mode + ".json"))), mode === "watch" ? ["--background", binary] : []);
+  }
+  assert.equal(run("watch"), 2);
+  assert.equal(run("alerts", binary), 2);
+  assert.equal(run("arbitrary"), 2);
+});
 
 test("somente a execução manual herda o terminal", async () => {
   for (const background of [true, false]) {

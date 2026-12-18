@@ -1,5 +1,11 @@
 # Graphify entre IDEs · 17/12/2026
 
+## Inicialização sem console no Windows · 18/12/2026
+
+O Agendador abria o PowerShell no login para iniciar o monitor e a cada minuto para verificar os alertas. A janela podia aparecer antes de o PowerShell aplicar `-WindowStyle Hidden`. O [instalador](../../scripts/graphify-windows.mjs) agora copia [o iniciador](../../scripts/graphify-launcher.py) para `.git/rvm-graphify/`. As duas tarefas o executam com `pythonw.exe` em modo isolado. Ele abre o Node sem console, aguarda o fim do processo e devolve o código de saída ao Agendador.
+
+Em cada clone com as tarefas antigas, execute `npm run graphify:watch:install` para substituí-las. O instalador localiza `pythonw.exe` pelo `PATH`. A verificação de alertas continua independente do monitor e preserva as notificações do Windows. A execução manual com `npm run graphify:watch` continua no terminal.
+
 ## Política comum do VS Code · 18/12/2026
 
 Claude Code, Codex e Copilot Chat compartilham o validador de leitura e terminal. O arquivo Graphify.code-workspace versiona as preferências do Chat. Os anexos do Claude Code foram desligados nas preferências de usuário do VS Code. No Codex, confira IDE context no compositor e use /ide se estiver ligado. Os hooks só alcançam ferramentas que o cliente encaminha. A validação usa eventos simulados de cada canal.
