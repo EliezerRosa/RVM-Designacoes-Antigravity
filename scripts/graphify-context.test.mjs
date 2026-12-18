@@ -143,13 +143,44 @@ test("uma consulta com erro não conta como prova nem libera leitura", t => {
 
 test("leitura canônica, regras, reparos, Git, build e testes continuam disponíveis", t => {
   const { event } = fixture(t);
-  for (const file_path of ["_ESTADO-ATUAL.md", "memories/repo/_ESTADO-ATUAL.md", "AGENTS.md", "scripts/graphify-watch.mjs", "../externo.ts"]) {
+  for (const file_path of ["_ESTADO-ATUAL.md", "memories/repo/_ESTADO-ATUAL.md", "AGENTS.md"]) {
     assert.equal(guard({ ...event, tool_input: { file_path } }), undefined, file_path);
   }
   for (const command of ["git status", "npm test", "npm run build", "npm run graphify:update", "Get-Content _ESTADO-ATUAL.md"]) {
     assert.equal(guard({ ...event, tool_name: "Bash", tool_input: { command } }), undefined, command);
   }
   assert.match(guard(fixture(t, false).event), /graphify:query/);
+});
+
+test("Claude, Codex e Chat não compartilham a prova e aplicam a mesma política de terminal", t => {
+  const { event, query } = fixture(t);
+  for (const host of ["claude", "codex", "copilot"]) {
+    const e = {...event, session_id: host};
+    const run = command => guard({...e, tool_name:"Bash", tool_input:{command}}, Date.now(), host);
+    for (const cmd of ["cat src/a.ts", "Get-Content src/a.ts", "rg symbol", "node -e '1'", "python -c '1'",
+      "npm test && cat src/a.ts", "cat AGENTS.md src/a.ts", "git show HEAD:src/a.ts",
+      "Get-Content scripts/graphify-watch.mjs", "cat ../src/a.ts"]) {
+      assert.match(run(cmd), /graphify:query/, host + " " + cmd);
+    }
+    assert.match(guard({...e, tool_name:"read_file"}, Date.now(),host), /graphify:query/);
+    assert.equal(run(query.tool_input.command), undefined);
+    finish(begin(e.cwd, "a"), "ok", 120);
+    assert.equal(run("Get-Content src/a.ts"), undefined);
+    assert.match(guard(e, Date.now(), host === "codex" ? "claude" : "codex"), /graphify:query/);
+  }
+});
+
+test("o workspace desativa anexos automáticos e os três hooks recebem todas as ferramentas", () => {
+  const read = f => JSON.parse(readFileSync(new URL("../" + f, import.meta.url), "utf8"));
+  const {settings} = read("Graphify.code-workspace");
+  assert.equal(settings["chat.implicitContext.enabled"].panel, "never");
+  for (const key of ["chat.implicitContext.includeActiveEditor", "chat.implicitContext.suggestedContext"]) {
+    assert.equal(settings[key], false);
+  }
+  assert.equal(settings["chat.useHooks"], true);
+  for (const path of [".codex/hooks.json", ".claude/settings.json", ".github/hooks/graphify.json"]) {
+    assert.equal(read(path).hooks.PreToolUse[0].matcher, undefined);
+  }
 });
 
 test("autorização exige confirmação e vale para um arquivo e uma leitura", t => {

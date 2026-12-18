@@ -2,17 +2,6 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|Grep",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node scripts/graphify-context.mjs --host=claude",
-            "timeout": 5
-          }
-        ]
-      },
-      {
-        "matcher": "Read|Glob",
         "hooks": [
           {
             "type": "command",

@@ -20,6 +20,8 @@
 
 ## Graphify
 
+No VS Code, abra `Graphify.code-workspace`. Para Claude Code, Codex e Chat, mantenha o contexto automático desligado e não anexe abas nem seleções antes da consulta. No Codex, confira o controle **IDE context** antes de iniciar a conversa. A mesma política vale para comandos de terminal, interpretadores e ferramentas de leitura.
+
 Execute cada consulta de código em comando separado. Repita ao mudar de tarefa ou ao atingir oito chamadas de leitura ou busca. Use `npm run graphify:audit` para conferir os eventos locais e [a documentação de auditoria](README.md#auditoria-local) para interpretar os limites e exceções.
 
 Para identificar prioridades, bloqueios e trabalho restante, consulte `npm run graphify:tasks` e confira a origem de cada registro. Registre mudanças no item de origem conforme o [formato de pendências](README.md#pendências). A consulta ao código continua obrigatória antes da investigação técnica.

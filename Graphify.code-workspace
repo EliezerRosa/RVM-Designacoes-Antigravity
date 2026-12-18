@@ -1,0 +1,9 @@
+{
+  "folders": [{ "path": "." }],
+  "settings": {
+    "chat.implicitContext.enabled": { "panel": "never" },
+    "chat.implicitContext.includeActiveEditor": false,
+    "chat.implicitContext.suggestedContext": false,
+    "chat.useHooks": true
+  }
+}

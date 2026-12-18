@@ -1,6 +1,6 @@
 import { context, inspect, record, request } from "./graphify-audit.mjs";
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const prompt = 'Execute npm run graphify:query -- "<tema>" na raiz do projeto antes de ler ou buscar código. Depois repita a operação.';
@@ -8,7 +8,7 @@ const searchTools = /^(?:grep|glob|search|search_files|rg|find|codebase_search|l
 const readTools = /^(?:read|readfile|read_file|read_many_files|view|cat|openfile|beforeReadFile)$/i;
 const shellTools = /^(?:bash|shell|powershell|run_shell_command|exec_command|run_in_terminal|beforeShellExecution)$/i;
 const query = /(?:^|&&\s*|;\s*)\s*(?:npm(?:\.cmd)?\s+run\s+graphify:query\s+--|node(?:\.exe)?\s+[^\s]*graphify-watch\.mjs\s+--query)\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))/i;
-const inspection = /(?:^|[;&|\s])(?:rg|grep|egrep|fgrep|find|fd|ack|ag|select-string|cat|type|get-content|head|tail|sed|more|less|bat|ls|get-childitem)(?:\.exe)?(?:\s|$)/i;
+const maintenance = /^(?:git (?:status(?: -(?:s|sb|b|-short))?|branch|rev-parse --show-toplevel)|npm(?:\.cmd)? (?:test|run (?:build|test:gate|verify:gate|graphify:(?:audit|tasks|status|update|authorize|query)))(?: -- [^;&|`$<>\r\n]+)?)$/i;
 
 export function parseHookPayload(raw) {
   if (raw && typeof raw === "object") return raw;
@@ -38,40 +38,28 @@ function exempt(value) {
   return /(?:^|[\/\\\s"'])(?:memories|docs-local|\.agents|\.claude|\.codex|\.cursor|\.roo|\.gemini|graphify-out)(?:[\/\\\s"']|$)|\b(?:AGENTS|CLAUDE|GEMINI|copilot-instructions|_ESTADO-ATUAL)\.md\b|scripts[\/\\]graphify(?:[-.]\w+)*\.mjs\b/i.test(value);
 }
 
-function outside(root, path) {
-  const rel = relative(root, resolve(root, path));
-  return isAbsolute(rel) || rel === ".." || rel.startsWith(".." + sep);
-}
-
-function shellSearch(command, root) {
-  return command.split(/[;&|\n]/).some(part => {
-    if (!inspection.test(part) || exempt(part)) return false;
-    const file = part.match(/["']([a-z]:[\\/][^"']+)["']|(?:^|\s)([a-z]:[\\/][^\s"']+)/i);
-    return !file || !outside(root, file[1] ?? file[2]);
-  });
+function governance(path) {
+  return typeof path === "string" && !/[;&|`$<>*?\r\n]/.test(path) &&
+    !path.includes("..") && exempt(path) && /\.(?:md|mdc)$/i.test(path);
 }
 
 export function evaluateGraphifyContext(event, now = Date.now(), host = "local") {
   const input = parseHookPayload(event.tool_input ?? event.toolInput ?? event.tool_args ?? event.toolArgs ?? event);
   const name = event.tool_name ?? event.toolName ?? event.hook_event_name ?? "";
-  const command = String(input.command ?? input.cmd ?? "");
-  let target = input.file_path ?? input.filePath ?? input.path ?? input.file ?? input.filename;
-  const shell = shellTools.test(name) || Boolean(command);
+  const command = String(input.command ?? input.cmd ?? input.script ?? "").trim();
+  let target = input.file_path ?? input.filePath ?? input.path ?? input.file ?? input.filename ?? input.uri;
+  const shell = shellTools.test(name) || Boolean(command) || /exec_command|shell|terminal|powershell|bash|run_command/i.test(name);
   const topic = shell && command.match(query)?.slice(1).find(Boolean);
   if (!shell && !readTools.test(name) && !searchTools.test(name) && !target && !/search|grep|read|list_dir|codebase/i.test(name)) return;
   const root = projectRoot(event);
-  if (!root) return;
+  if (!root) return prompt;
   const ctx = context(root, host, event);
   const out = join(root, "graphify-out");
   const graph = mtime(join(out, "graph.json"));
   if (shell) {
     if (topic && !/^pend[eê]ncias?(?:\s|$)/i.test(topic)) {
-      if (host === "copilot" && /[;&|`$<>\n]/.test(command)) {
+      if (/[;&|`$<>\r\n]/.test(command)) {
         record(ctx, "bloqueada", "comando_composto");
-        return prompt;
-      }
-      if (shellSearch(command.replace(query, ""), root)) {
-        record(ctx, "bloqueada", "consulta_e_leitura_juntas");
         return prompt;
       }
       request(ctx, topic);
@@ -79,16 +67,12 @@ export function evaluateGraphifyContext(event, now = Date.now(), host = "local")
     }
     const single = command.trim().match(/^(?:cat|get-content|type)\s+(?:-literalpath\s+)?(?:"([^"$]+)"|'([^']+)'|([^\s;&|$<>]+))$/i);
     target = single?.slice(1).find(Boolean);
-    if (target && exempt(target) && !target.includes("..") && !/\.(?:[cm]?[tj]sx?|sql|py)$/i.test(target)) return record(ctx, "dispensada", "manutencao");
-    if (host === "copilot") {
-      if (/^(?:git (?:status|branch|rev-parse)|npm(?:\.cmd)? (?:test|run (?:build|test:gate|verify:gate|graphify:(?:audit|tasks|status|update|authorize|query))))(?:\s|$)/i.test(command.trim()) &&
-          !/[;&|`$<>\n]/.test(command)) return;
-    } else if (!shellSearch(command, root)) return;
-  } else if (typeof target === "string" && (outside(root, target) ||
-      (exempt(target) && !target.includes("..") && (host !== "copilot" || !/\.(?:[cm]?[tj]sx?|sql|py)$/i.test(target))))) {
-    return record(ctx, "dispensada", "manutencao_ou_externo");
+    if (governance(target)) return record(ctx, "dispensada", "manutencao");
+    if (maintenance.test(command)) return;
+  } else if (readTools.test(name) && governance(target) && !input.paths && !input.files) {
+    return record(ctx, "dispensada", "manutencao");
   }
-  const path = typeof target === "string" ? resolve(root, target) : null;
+  const path = typeof target === "string" ? resolve(event.cwd || root, target) : null;
   const touched = path ? mtime(path) : 0;
   const stat = path && statSync(path, { throwIfNoEntry: false });
   let dirty = 0;

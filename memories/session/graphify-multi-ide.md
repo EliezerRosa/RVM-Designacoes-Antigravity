@@ -1,5 +1,9 @@
 # Graphify entre IDEs · 17/12/2026
 
+## Política comum do VS Code · 18/12/2026
+
+Claude Code, Codex e Copilot Chat compartilham o validador de leitura e terminal. O arquivo Graphify.code-workspace versiona as preferências do Chat. Os anexos do Claude Code foram desligados nas preferências de usuário do VS Code. No Codex, confira IDE context no compositor e use /ide se estiver ligado. Os hooks só alcançam ferramentas que o cliente encaminha. A validação usa eventos simulados de cada canal.
+
 ## Alertas e autorização de leitura · 18/12/2026
 
 O monitor e a verificação independente de alertas estão instalados no Windows. A regra exige evidência e autorização antes de consultar diretamente o fonte sem uma resposta válida do mapa. O bloqueio gera um pedido individual para arquivos identificados. A confirmação é local e de uso único. A opção de hooks foi ativada na configuração local do VS Code deste clone. O README descreve a cobertura e os limites da fiscalização.

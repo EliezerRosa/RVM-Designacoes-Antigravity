@@ -1,5 +1,7 @@
 # Status Atual do Projeto — RVM Designações
 
+> **Contexto no VS Code (18/12/2026)** — Use `Graphify.code-workspace` para abrir a raiz do clone. Mantenha **IDE context** desligado no Codex. Claude Code, Codex e Copilot Chat compartilham o controle de terminal e leitura.
+
 > **Graphify e VS Code (18/12/2026)** — Alertas locais ativos no Windows. Para ler diretamente o código sem consulta válida, apresente as evidências e peça autorização ao usuário para cada arquivo. Aguarde confirmação. Consulte a seção de auditoria local no README.
 
 > **Auditoria Graphify (18/12/2026)** — Consulte `npm run graphify:audit` para ver a conformidade das chamadas observadas. Use a consulta de código por tarefa em comando separado. Renove após oito operações reconhecidas, mudança de mapa ou 30 minutos. Consulte as limitações no README.
