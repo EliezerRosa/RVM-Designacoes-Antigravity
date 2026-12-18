@@ -80,6 +80,23 @@ export class ZapiSimplifiedDispatchService {
   }
 
   /**
+   * Constrói a URL final resolvendo placeholders contextuais do publicador em foco:
+   * Suporta {{publisherId}}, {{publisher_id}}, {{phone}}, {{partId}}, {{part_id}}.
+   */
+  buildResolvedAppUrl(templateUrl: string, params: DispatchS89Params): string {
+    if (!templateUrl) return templateUrl;
+    
+    const cleanPhone = (params.phone || '').replace(/\D/g, '');
+    const pubId = params.publisherId || '';
+    const partId = params.partId || '';
+
+    return templateUrl
+      .replace(/\{\{\s*(publisherId|publisher_id)\s*\}\}/gi, encodeURIComponent(pubId))
+      .replace(/\{\{\s*phone\s*\}\}/gi, encodeURIComponent(cleanPhone))
+      .replace(/\{\{\s*(partId|part_id)\s*\}\}/gi, encodeURIComponent(partId));
+  }
+
+  /**
    * Despacha o S-89 direcionando para o fluxo correto de acordo com a classificação da parte.
    */
   async dispatchS89(params: DispatchS89Params): Promise<DispatchS89Result> {
@@ -139,13 +156,14 @@ export class ZapiSimplifiedDispatchService {
 
     // 2. Carrega a configuração dinâmica do botão do app externo
     const appConfig = await this.getExternalAppConfig();
+    const resolvedUrl = this.buildResolvedAppUrl(appConfig.url, params);
 
     const singleButton = [
       {
         id: `OPEN_APP:${params.partId}`,
         type: 'URL' as const,
         label: appConfig.buttonText,
-        url: appConfig.url
+        url: resolvedUrl
       }
     ];
 
@@ -154,7 +172,7 @@ export class ZapiSimplifiedDispatchService {
 
     if (!msgRes.success) {
       console.warn('[ZapiSimplifiedDispatchService] Falha em sendButtonActionsDirect simplificado, tentando texto com link:', msgRes.error);
-      const textWithLink = `${params.content}\n\n👉 *${appConfig.buttonText}:*\n${appConfig.url}`;
+      const textWithLink = `${params.content}\n\n👉 *${appConfig.buttonText}:*\n${resolvedUrl}`;
       msgRes = await zapiOrchestrator.sendTextDirect(params.phone, textWithLink);
     }
 

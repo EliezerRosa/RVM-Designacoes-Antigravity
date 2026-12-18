@@ -108,4 +108,18 @@ describe('ZapiSimplifiedDispatchService', () => {
       zapiOrchestrator.logDispatch = origLogDispatch;
     }
   });
+
+  it('4. buildResolvedAppUrl interpola corretamente publisherId e phone para levar à aba de designações do publicador em foco', () => {
+    const template = 'https://app.externo.com/portal/designacoes?pub={{publisher_id}}&tel={{phone}}&part={{part_id}}';
+    const resolved = zapiSimplifiedDispatchService.buildResolvedAppUrl(template, {
+      partId: 'part-xyz',
+      phone: '(27) 99888-7766',
+      content: '',
+      imageBase64: '',
+      publisherId: 'pub-uuid-1234',
+      partInfo: { tipo_parte: 'Discurso' }
+    });
+
+    assert.equal(resolved, 'https://app.externo.com/portal/designacoes?pub=pub-uuid-1234&tel=27998887766&part=part-xyz');
+  });
 });
