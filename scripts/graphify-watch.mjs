@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { graphifyOptions, updateGraph } from "./graphify.mjs";
+import { buildTasks, isTaskSource, queryTasks } from "./graphify-tasks.mjs";
 
 const graph = "graphify-out/graph.json";
 const stateFile = "graphify-out/.rvm-watch.json";
@@ -108,9 +109,23 @@ function startWatcher(binary = "graphify", background = false) {
     if (status === "ready") lastSuccess = at;
     writeFileSync(stateFile, JSON.stringify({ pid: process.pid, mode, status, at, lastSuccess, lastFailure }));
   };
-  const schedule = createQueue(() => refreshGraph(binary, background), report);
+  let codeDirty = true;
+  const schedule = createQueue(async () => {
+    if (codeDirty) {
+      codeDirty = false;
+      try {
+        await refreshGraph(binary, background);
+      } catch (error) {
+        codeDirty = true;
+        throw error;
+      }
+    }
+    buildTasks();
+  }, report);
   watch(".", { recursive: true }, (event, file) => {
-    if (relevantChange(file, event)) schedule();
+    if (relevantChange(file, event)) codeDirty = true;
+    else if (!isTaskSource(file)) return;
+    schedule();
   });
   schedule();
   setInterval(() => {
@@ -152,6 +167,10 @@ async function main([operation, ...args]) {
   } catch (error) {
     if (!existsSync(graph)) throw error;
     console.warn("[Graphify] Mapa possivelmente desatualizado.", error.message);
+  }
+  if (/^pend[eê]ncias?(?:\s|$)/i.test(args[0])) {
+    queryTasks([args[0].replace(/^\S+\s*/, ""), ...args.slice(1)]);
+    return;
   }
   const result = spawnSync("graphify", ["query", ...args], graphifyOptions());
   // O CLI 0.9.112 retorna 1 quando o tema não tem nós correspondentes.

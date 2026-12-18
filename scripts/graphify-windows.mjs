@@ -18,9 +18,23 @@ $owner = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 $description = "RVM Graphify - $root - $owner"
 $task = Get-ScheduledTask -TaskPath '\' -TaskName $name -ErrorAction SilentlyContinue
 if ($task -and $task.Description -ne $description) { throw "Tarefa existente de outro projeto ou usuario." }
+$watchPath = Join-Path $root '.git\rvm-graphify\graphify-watch.mjs'
+function Stop-RvmGraphifyMonitor {
+  Stop-ScheduledTask -InputObject $task
+  # O filho iniciado com Start-Process pode sobreviver ao supervisor.
+  $prefix = '"' + $env:RVM_GRAPH_NODE + '" "' + $watchPath + '" --background "'
+  foreach ($child in Get-CimInstance Win32_Process -Filter "Name='node.exe'") {
+    if (!$child.CommandLine -or !$child.CommandLine.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { continue }
+    if ($child.ExecutablePath -ne $env:RVM_GRAPH_NODE) { continue }
+    $proc = Get-Process -Id $child.ProcessId -ErrorAction SilentlyContinue
+    if (!$proc -or [Math]::Abs(($proc.StartTime - $child.CreationDate).TotalSeconds) -gt 1) { continue }
+    Stop-Process -InputObject $proc -ErrorAction Stop
+    if (!$proc.WaitForExit(5000)) { throw "O monitor antigo ainda esta ativo." }
+  }
+}
 if ($env:RVM_GRAPH_OP -eq 'remove') {
   if ($task) {
-    Stop-ScheduledTask -InputObject $task
+    Stop-RvmGraphifyMonitor
     Unregister-ScheduledTask -InputObject $task -Confirm:$false
   }
   Write-Output "Monitor desinstalado. $name"
@@ -32,7 +46,7 @@ if (!$git.PSIsContainer -or $git.LinkType) { throw "Use o clone principal do RVM
 $dir = Join-Path $git.FullName 'rvm-graphify'
 if (!(Test-Path -LiteralPath $dir)) { [void][IO.Directory]::CreateDirectory($dir) }
 if ((Get-Item -LiteralPath $dir -Force).LinkType) { throw "Pasta de destino invalida." }
-foreach ($file in 'graphify.mjs', 'graphify-watch.mjs') {
+foreach ($file in 'graphify.mjs', 'graphify-watch.mjs', 'graphify-tasks.mjs') {
   $src = Join-Path (Join-Path $root 'scripts') $file
   $dst = Join-Path $dir $file
   if ((Test-Path -LiteralPath $dst) -and (Get-Item -LiteralPath $dst -Force).LinkType) { throw "Destino vinculado." }
@@ -54,15 +68,16 @@ $action = New-ScheduledTaskAction -Execute $shell -Argument $arguments -WorkingD
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $owner
 $principal = New-ScheduledTaskPrincipal -UserId $owner -LogonType Interactive -RunLevel Limited
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
-if ($task) { Stop-ScheduledTask -InputObject $task }
+if ($task) { Stop-RvmGraphifyMonitor }
 Register-ScheduledTask -TaskName $name -Description $description -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
+$started = Get-Date
 Start-ScheduledTask -TaskName $name
 $statePath = Join-Path $root 'graphify-out\.rvm-watch.json'
 for ($i = 0; $i -lt 60; $i++) {
   Start-Sleep -Milliseconds 500
   if (!(Test-Path -LiteralPath $statePath)) { continue }
   try { $state = Get-Content -Raw -LiteralPath $statePath | ConvertFrom-Json } catch { continue }
-  if ($state.mode -eq 'background' -and $state.pid -gt 0 -and (Get-Process -Id $state.pid -ErrorAction SilentlyContinue)) {
+  if ($state.mode -eq 'background' -and $state.pid -gt 0 -and (Get-Process -Id $state.pid -ErrorAction SilentlyContinue).StartTime -ge $started) {
     Write-Output "Monitor em segundo plano para a sessao atual e os proximos logins. $name"
     exit 0
   }

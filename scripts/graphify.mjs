@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { buildTasks } from "./graphify-tasks.mjs";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -50,6 +51,7 @@ export function updateGraph(args = [], { install = false, run = spawnSync, exist
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     updateGraph(process.argv.slice(2));
+    buildTasks();
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;

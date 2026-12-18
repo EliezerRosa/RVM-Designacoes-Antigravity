@@ -20,6 +20,8 @@
 
 ## Graphify
 
+Para identificar prioridades, bloqueios e trabalho restante, consulte `npm run graphify:tasks` e confira a origem de cada registro. Registre mudanças no item de origem conforme o [formato de pendências](README.md#pendências). A consulta ao código continua obrigatória antes da investigação técnica.
+
 Ao receber `/graphify`, consulte primeiro a skill instalada ou [as instruções versionadas](.claude/skills/graphify/SKILL.md).
 
 Após ler o estado canônico, **todos os modelos, agentes e subagentes** devem consultar o mapa antes de buscar contexto sobre código, arquitetura, dependências ou impacto. Execute o comando abaixo na raiz do repositório a cada novo tema técnico.

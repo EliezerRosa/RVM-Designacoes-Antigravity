@@ -69,6 +69,18 @@ Na raiz do clone principal, com Node 22+, Git e `graphify` no PATH, execute uma 
 - Para recuperar uma atualização, use `npm run graphify:update`. Se a IDE bloquear a leitura das exclusões globais do Git, execute no terminal autorizado do proprietário.
 - O diretório `graphify-out/` fica fora do Git. A análise estrutural usa CPU e disco locais, sem chamadas a modelos. Documentos e mídia ficam fora da extração semântica automática.
 
+#### Pendências
+
+Execute `npm run graphify:tasks` para ver os primeiros dez registros ou filtre com `npm run graphify:tasks -- proxima`, `npm run graphify:tasks -- bloqueada`, `npm run graphify:tasks -- concluida` ou `npm run graphify:query -- "pendências U4"`. Os filtros combinam palavras sem distinguir acentos. O índice auxiliar `graphify-out/pendencias.json` contém todos os itens, caminhos e linhas, dependências e ligações por arquivo com o grafo de código. O HTML nativo continua mostrando a estrutura do código.
+
+O monitor acompanha o estado canônico, Markdown em `memories/`, `docs/`, `.agents/`, o arquivo `AGENTS.md` e marcadores em comentários de código. Ao mudar o monitor, reinstale a tarefa do Windows. A consulta também recalcula o índice local. O Plano Mestre usa a indicação da próxima onda no estado atual. Checklists abertos e comentários TODO, FIXME e HACK entram como `revisar`, pois podem estar desatualizados. Confirme cada item na fonte.
+
+Use uma linha por item e mantenha o identificador único. Atualize a linha original para registrar a conclusão. Os marcadores aceitos são PENDENTE, BLOQUEADA, CONCLUÍDA, DECISÃO e PRÓXIMA ETAPA. Campos opcionais ficam em branco quando não declarados.
+
+~~~text
+BLOQUEADA: Conferir atalhos | id=CHAT-01 | prioridade=P1 | depende=U4 | arquivos=src/features/conversa/ | aceite=Quatro atalhos validados
+~~~
+
 #### Uso obrigatório por agentes de IA
 
 Abra a raiz do clone para que o cliente encontre as configurações do projeto. Em clientes com os hooks do projeto ativos e autorizados, [a verificação de contexto](scripts/graphify-context.mjs) intercepta leituras e buscas de código reconhecidas. Uma consulta ao mapa deve preceder a leitura. Tentar a mesma leitura de novo sem consultar o mapa continua bloqueado. Uma consulta sem resultados permite a busca pontual. As leituras iniciais de estado, os comandos de manutenção, o Git, os testes e o build continuam disponíveis.

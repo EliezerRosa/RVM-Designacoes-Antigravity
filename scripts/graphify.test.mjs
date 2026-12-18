@@ -2,6 +2,39 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { test } from "node:test";
 import { updateGraph } from "./graphify.mjs";
+import { extractTasks, filterTasks, isTaskSource } from "./graphify-tasks.mjs";
+
+test("a consulta de próxima etapa exclui citações em etapas concluídas", () => {
+  const rows = [{ status: "concluida", title: "Próxima U4" }, { status: "proxima", key: "U4" }];
+  assert.deepEqual(filterTasks(rows, ["próxima"]), [rows[1]]);
+  assert.deepEqual(filterTasks(rows, ["U4"]), [rows[1]]);
+});
+
+test("ondas concluídas em colunas diferentes e etapa opcional", () => {
+  const rows = [
+    "| **F0 — Base** | ✅ **CONCLUÍDA** | arquivos | impacto | teste |",
+    "| **U3 — Redução** | arquivos | ✅ **CONCLUÍDA** | ganho |",
+    "| **U4 — Chat** | `src/chat/` | atalhos | quatro |",
+    "| **U5 — Polimento (Opcional)** | css | cores | contraste |",
+  ];
+  const items = extractTasks("memories/repo/plano.md", rows.join("\n"));
+  assert.deepEqual(items.map(t => t.status), ["concluida", "concluida", "pendente", "opcional"]);
+  assert.deepEqual(items[2].files, ["src/chat/"]);
+});
+
+test("marcadores explícitos preservam origem, prioridade, dependência e aceite", () => {
+  const [t] = extractTasks("memories/session/teste.md", "BLOQUEADA: Chat | id=C | prioridade=P1 | depende=U4 | arquivos=src/a.ts | aceite=OK");
+  assert.deepEqual([t.id, t.status, t.key, t.priority, t.depends, t.files, t.criteria],
+    ["memories/session/teste.md:1", "bloqueada", "C", "P1", ["U4"], ["src/a.ts"], "OK"]);
+  assert.ok(isTaskSource("memories\\session\\teste.md"));
+  assert.ok(!isTaskSource("docs-local/secreto.md"));
+});
+
+test("separa indícios, conclusões e exemplos de documentação", () => {
+  const doc = "- [ ] validar\n- [x] feito\n~~~\nPENDENTE: exemplo\n~~~";
+  assert.deepEqual(extractTasks("docs/test.md", doc).map(t => t.status), ["revisar", "concluida"]);
+  assert.equal(extractTasks("src/a.ts", "// todo dia\n// TODO: corrigir\nconst s = 'FIXME';").length, 1);
+});
 import { createQueue, refreshGraph, relevantChange } from "./graphify-watch.mjs";
 
 test("somente a execução manual herda o terminal", async () => {

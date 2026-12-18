@@ -1,5 +1,13 @@
 # Graphify entre IDEs · 17/12/2026
 
+## Pendências locais · 18/12/2026
+
+DECISÃO: Manter o índice de pendências local e separado do grafo nativo para preservar as atualizações estruturais. | id=RVM-GRAFO | arquivos=scripts/graphify-tasks.mjs
+
+Na reinstalação, o supervisor anterior encerrou sem parar o Node. O instalador passou a conferir o executável e o caminho do monitor deste clone, encerrar o filho remanescente e verificar a criação de um novo processo. Validados o build e 33 testes de manutenção.
+
+O índice auxiliar cruza o Plano Mestre com o estado canônico, lê marcadores de trabalho e associa referências de arquivos ao mapa estrutural. Execute `npm run graphify:tasks -- proxima` e consulte a origem indicada. A U4 é a próxima onda registrada. A U5 continua opcional. Comentários e checklists abertos precisam de confirmação. O índice é regenerável e fica fora do Git. Consulte o formato no README.
+
 O objetivo é reduzir a leitura repetida de código. A [política comum](../../AGENTS.md#graphify) orienta os agentes a consultar o grafo antes de explorar arquivos e confirmar os trechos relevantes no código. A [configuração do clone](../../README.md#graphify) explica a instalação, a consulta e a recuperação de um mapa defasado.
 
 O [instalador](../../scripts/install-git-hooks.mjs) preserva o gate pré-commit e chama os hooks nativos. O [comando de atualização](../../scripts/graphify.mjs) restringe a rotina ao grafo local de código. A automação dispensa credenciais de IA. As regras do Git e do Graphify continuam válidas. Em ambiente isolado com acesso negado às exclusões globais, use o terminal do proprietário para atualizar o mapa sem alterar as permissões do perfil.
