@@ -1,5 +1,7 @@
 # Status Atual do Projeto — RVM Designações
 
+> **Graphify e VS Code (18/12/2026)** — Alertas locais ativos no Windows. Para ler diretamente o código sem consulta válida, apresente as evidências e peça autorização ao usuário para cada arquivo. Aguarde confirmação. Consulte a seção de auditoria local no README.
+
 > **Auditoria Graphify (18/12/2026)** — Consulte `npm run graphify:audit` para ver a conformidade das chamadas observadas. Use a consulta de código por tarefa em comando separado. Renove após oito operações reconhecidas, mudança de mapa ou 30 minutos. Consulte as limitações no README.
 
 > **Pendências (18/12/2026)** — Consulte `npm run graphify:tasks` para priorizar trabalho e `npm run graphify:tasks -- proxima` para a próxima etapa. Confira a origem dos itens. Consulte o mapa de código antes de investigar a implementação.

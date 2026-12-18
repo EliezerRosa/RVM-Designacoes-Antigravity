@@ -16,6 +16,9 @@ $root = $env:RVM_GRAPH_ROOT
 $name = $env:RVM_GRAPH_TASK
 $owner = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 $description = "RVM Graphify - $root - $owner"
+$alertName = $name + '-Alertas'
+$alertTask = Get-ScheduledTask -TaskPath '\' -TaskName $alertName -ErrorAction SilentlyContinue
+if ($alertTask -and $alertTask.Description -ne $description) { throw "Tarefa de alertas pertence a outro projeto." }
 $task = Get-ScheduledTask -TaskPath '\' -TaskName $name -ErrorAction SilentlyContinue
 if ($task -and $task.Description -ne $description) { throw "Tarefa existente de outro projeto ou usuario." }
 $watchPath = Join-Path $root '.git\rvm-graphify\graphify-watch.mjs'
@@ -33,6 +36,7 @@ function Stop-RvmGraphifyMonitor {
   }
 }
 if ($env:RVM_GRAPH_OP -eq 'remove') {
+  if ($alertTask) { Unregister-ScheduledTask -InputObject $alertTask -Confirm:$false }
   if ($task) {
     Stop-RvmGraphifyMonitor
     Unregister-ScheduledTask -InputObject $task -Confirm:$false
@@ -46,7 +50,7 @@ if (!$git.PSIsContainer -or $git.LinkType) { throw "Use o clone principal do RVM
 $dir = Join-Path $git.FullName 'rvm-graphify'
 if (!(Test-Path -LiteralPath $dir)) { [void][IO.Directory]::CreateDirectory($dir) }
 if ((Get-Item -LiteralPath $dir -Force).LinkType) { throw "Pasta de destino invalida." }
-foreach ($file in 'graphify.mjs', 'graphify-watch.mjs', 'graphify-tasks.mjs') {
+foreach ($file in 'graphify.mjs', 'graphify-watch.mjs', 'graphify-tasks.mjs', 'graphify-alerts.mjs') {
   $src = Join-Path (Join-Path $root 'scripts') $file
   $dst = Join-Path $dir $file
   if ((Test-Path -LiteralPath $dst) -and (Get-Item -LiteralPath $dst -Force).LinkType) { throw "Destino vinculado." }
@@ -72,6 +76,13 @@ if ($task) { Stop-RvmGraphifyMonitor }
 Register-ScheduledTask -TaskName $name -Description $description -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
 $started = Get-Date
 Start-ScheduledTask -TaskName $name
+$alertScript = Join-Path $dir 'graphify-alerts.mjs'
+$alertLaunch = '& ' + (ConvertTo-RvmLiteral $env:RVM_GRAPH_NODE) + ' ' + (ConvertTo-RvmLiteral $alertScript) + '; exit $LASTEXITCODE'
+$alertArgs = '-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -Command "' + $alertLaunch + '"'
+$alertAction = New-ScheduledTaskAction -Execute $shell -Argument $alertArgs -WorkingDirectory $root
+$periodic = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 1)
+$alertSettings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Seconds 55)
+Register-ScheduledTask -TaskName $alertName -Description $description -Action $alertAction -Trigger $periodic -Principal $principal -Settings $alertSettings -Force | Out-Null
 $statePath = Join-Path $root 'graphify-out\.rvm-watch.json'
 for ($i = 0; $i -lt 60; $i++) {
   Start-Sleep -Milliseconds 500

@@ -32,6 +32,6 @@ Após ler o estado canônico, **todos os modelos, agentes e subagentes** devem c
 
 - O comando mantém o mapa estrutural local sincronizado quando necessário e retorna os elementos e conexões relevantes. Confirme os achados nos arquivos ativos apontados antes de concluir.
 - Para aprofundar, use `graphify affected "<símbolo>"`, `graphify explain "<símbolo>"` ou `graphify path "<A>" "<B>"`. Reserve o relatório completo para análises amplas.
-- Sem resultado, com mapa indisponível ou durante o reparo da ferramenta, avise e use busca pontual. Respeite um pedido explícito do usuário para dispensar o mapa.
+- Antes de ir direto ao fonte sem consulta válida, apresente evidências, explique por que o arquivo é necessário e peça autorização explícita ao usuário. Aguarde a aprovação para cada arquivo.
 - Siga o [preparo do Graphify](README.md#graphify) por clone. Confira `npm run graphify:status`. O monitor atualiza o mapa ao salvar código ou SQL. Execute os testes e valide o build antes do commit. O pré-commit verifica a sincronização. Use `npm run graphify:update` para recuperação manual.
 - Mantenha `graphify-out/` local e ignorado pelo Git. Extração semântica de documentos e mídia, transcrição, rotulagem com IA e envio a serviços externos exigem autorização explícita após informar possíveis custos.

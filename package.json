@@ -20,6 +20,7 @@
     "graphify:update": "node scripts/graphify.mjs",
     "graphify:tasks": "node scripts/graphify-tasks.mjs",
     "graphify:audit": "node scripts/graphify-audit.mjs",
+    "graphify:authorize": "node scripts/graphify-authorize.mjs",
     "graphify:status": "node scripts/graphify-watch.mjs --status",
     "graphify:query": "node scripts/graphify-watch.mjs --query",
     "graphify:watch": "node scripts/graphify-watch.mjs --watch",

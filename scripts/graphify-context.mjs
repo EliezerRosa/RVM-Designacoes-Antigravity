@@ -55,10 +55,10 @@ export function evaluateGraphifyContext(event, now = Date.now(), host = "local")
   const input = parseHookPayload(event.tool_input ?? event.toolInput ?? event.tool_args ?? event.toolArgs ?? event);
   const name = event.tool_name ?? event.toolName ?? event.hook_event_name ?? "";
   const command = String(input.command ?? input.cmd ?? "");
-  const target = input.file_path ?? input.filePath ?? input.path ?? input.file ?? input.filename;
-  const shell = shellTools.test(name) || (!name && command);
+  let target = input.file_path ?? input.filePath ?? input.path ?? input.file ?? input.filename;
+  const shell = shellTools.test(name) || Boolean(command);
   const topic = shell && command.match(query)?.slice(1).find(Boolean);
-  if (!shell && !readTools.test(name) && !searchTools.test(name) && !(!name && target)) return;
+  if (!shell && !readTools.test(name) && !searchTools.test(name) && !target && !/search|grep|read|list_dir|codebase/i.test(name)) return;
   const root = projectRoot(event);
   if (!root) return;
   const ctx = context(root, host, event);
@@ -66,6 +66,10 @@ export function evaluateGraphifyContext(event, now = Date.now(), host = "local")
   const graph = mtime(join(out, "graph.json"));
   if (shell) {
     if (topic && !/^pend[eê]ncias?(?:\s|$)/i.test(topic)) {
+      if (host === "copilot" && /[;&|`$<>\n]/.test(command)) {
+        record(ctx, "bloqueada", "comando_composto");
+        return prompt;
+      }
       if (shellSearch(command.replace(query, ""), root)) {
         record(ctx, "bloqueada", "consulta_e_leitura_juntas");
         return prompt;
@@ -73,13 +77,17 @@ export function evaluateGraphifyContext(event, now = Date.now(), host = "local")
       request(ctx, topic);
       return;
     }
-    if (inspection.test(command) && !shellSearch(command, root)) return record(ctx, "dispensada", "manutencao_ou_externo");
-    if (!shellSearch(command, root)) return;
-  } else if (typeof target === "string" && (outside(root, target) || exempt(target))) {
+    const single = command.trim().match(/^(?:cat|get-content|type)\s+(?:-literalpath\s+)?(?:"([^"$]+)"|'([^']+)'|([^\s;&|$<>]+))$/i);
+    target = single?.slice(1).find(Boolean);
+    if (target && exempt(target) && !target.includes("..") && !/\.(?:[cm]?[tj]sx?|sql|py)$/i.test(target)) return record(ctx, "dispensada", "manutencao");
+    if (host === "copilot") {
+      if (/^(?:git (?:status|branch|rev-parse)|npm(?:\.cmd)? (?:test|run (?:build|test:gate|verify:gate|graphify:(?:audit|tasks|status|update|authorize|query))))(?:\s|$)/i.test(command.trim()) &&
+          !/[;&|`$<>\n]/.test(command)) return;
+    } else if (!shellSearch(command, root)) return;
+  } else if (typeof target === "string" && (outside(root, target) ||
+      (exempt(target) && !target.includes("..") && (host !== "copilot" || !/\.(?:[cm]?[tj]sx?|sql|py)$/i.test(target))))) {
     return record(ctx, "dispensada", "manutencao_ou_externo");
   }
-  if (event.user_initiated === true) return record(ctx, "dispensada", "usuario");
-  if (!graph) return record(ctx, "excecao", "sem_mapa");
   const path = typeof target === "string" ? resolve(root, target) : null;
   const touched = path ? mtime(path) : 0;
   const stat = path && statSync(path, { throwIfNoEntry: false });
@@ -91,8 +99,13 @@ export function evaluateGraphifyContext(event, now = Date.now(), host = "local")
     // Um clone sem monitor ainda pode usar o mapa e os hooks do Git.
   }
   const reason = inspect(ctx, now, Math.max(graph, touched, dirty), stat?.isFile() ? stat.size : 0,
-    stat?.isFile() ? path : undefined);
-  if (reason) return (reason === "limite" ? "Limite de leituras atingido. " : "") + prompt;
+    stat?.isFile() && (readTools.test(name) || shell) ? path : undefined, !graph);
+  if (reason) {
+    const [why, key] = reason.split(" ");
+    return (why === "limite" ? "Limite de leituras atingido. " : "") + prompt +
+      " Se o acesso direto for justificável, apresente as evidências e peça autorização ao usuário." +
+      (key ? ' Para confirmar, use npm run graphify:authorize -- ' + key + ' "<arquivo>" "<justificativa>".' : " Solicite apenas um arquivo por vez.");
+  }
 }
 
 export function hookResponse(message, host) {

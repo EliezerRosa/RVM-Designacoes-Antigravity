@@ -102,12 +102,19 @@ function startWatcher(binary = "graphify", background = false) {
   if (readState()) throw new Error("Já há um monitor Graphify neste clone.");
   mkdirSync("graphify-out", { recursive: true });
   const mode = background ? "background" : "foreground";
-  let lastFailure, lastSuccess;
+  let lastFailure, lastSuccess, dirtySince, failures = 0;
   const report = (status, error) => {
     const at = new Date().toISOString();
-    if (error) lastFailure = { at, message: error.message };
-    if (status === "ready") lastSuccess = at;
-    writeFileSync(stateFile, JSON.stringify({ pid: process.pid, mode, status, at, lastSuccess, lastFailure }));
+    if (error) {
+      lastFailure = { at, message: error.message };
+      failures++;
+    }
+    if (status === "ready") {
+      lastSuccess = at;
+      dirtySince = undefined;
+      failures = 0;
+    } else dirtySince ??= Date.now();
+    writeFileSync(stateFile, JSON.stringify({ pid: process.pid, mode, status, at, lastSuccess, lastFailure, dirtySince, failures }));
   };
   let codeDirty = true;
   const schedule = createQueue(async () => {

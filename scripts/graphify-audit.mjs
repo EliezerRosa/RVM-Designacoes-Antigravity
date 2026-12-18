@@ -65,12 +65,13 @@ export function finish({ ctx, ref }, reason, bytes, now = Date.now()) {
   writeFileSync(pathFor(ctx, ref), JSON.stringify({ reason, now }));
 }
 
-export function inspect(ctx, now, changed, bytes, file) {
+export function inspect(ctx, now, changed, bytes, file, missing = false) {
   const ref = load(pathFor(ctx, ctx.task))?.ref;
   const proof = ref && /^[a-f0-9-]{36}$/.test(ref) && load(pathFor(ctx, ref));
   let reason;
-  if (!proof) reason = "sem_consulta";
-  else if (!["ok", "sem_resultado", "cli_ausente"].includes(proof.reason)) reason = "consulta_invalida";
+  if (missing) reason = "sem_mapa";
+  else if (!proof) reason = "sem_consulta";
+  else if (proof.reason !== "ok") reason = ["sem_resultado", "cli_ausente"].includes(proof.reason) ? proof.reason : "consulta_invalida";
   else if (proof.now < changed) reason = "mapa_alterado";
   else if (now < proof.now || now - proof.now > ttl) reason = "expirada";
   else {
@@ -78,13 +79,48 @@ export function inspect(ctx, now, changed, bytes, file) {
     for (let i = 0; i < limit; i++) {
       try { writeFileSync(pathFor(ctx, ref + "-" + i), "", { flag: "wx" }); }
       catch (error) { if (error.code === "EEXIST") continue; throw error; }
-      record(ctx, proof.reason === "ok" ? "liberada" : "excecao", proof.reason, bytes, ref, file);
+      record(ctx, "liberada", proof.reason, bytes, ref, file);
       return;
     }
     reason = "limite";
   }
+  if (file && ctx.scope !== "cliente") {
+    const key = hash([ctx.task, file]);
+    const permit = pathFor(ctx, "permit-" + key);
+    const grant = load(permit);
+    if (grant?.until >= now && grant.at <= now && grant.changed === changed) {
+      try {
+        unlinkSync(permit);
+        record(ctx, "excecao", "autorizada", bytes, key, file);
+        return;
+      } catch (error) { if (error.code !== "ENOENT") throw error; }
+    }
+    record(ctx, "bloqueada", reason, bytes, key, file);
+    const { root, ...identity } = ctx;
+    writeFileSync(pathFor(ctx, "ask-" + key), JSON.stringify({ ...identity, changed, now, reason }));
+    return reason + " " + key;
+  }
   record(ctx, "bloqueada", reason, bytes, ref, file);
   return reason;
+}
+
+export function authorize(root, key, file, evidence, confirm) {
+  if (!/^[a-f0-9]{24}$/.test(key) || !file || !evidence?.trim() || evidence.length > 400 ||
+      /[\x00-\x1f\u202a-\u202e\u2066-\u2069]/.test(file + evidence)) throw new Error("Informe pedido, arquivo e justificativa.");
+  const pending = join(folder(root), "ask-" + key);
+  const item = load(pending);
+  const target = resolve(root, file);
+  if (!item || hash([item.task, target]) !== key || Date.now() - item.now > 300000)
+    throw new Error("Pedido ausente, expirado ou arquivo diferente.");
+  unlinkSync(pending);
+  const ctx = { ...item, root };
+  const accepted = confirm([item.client, "Arquivo: " + target, "Motivo: " + item.reason,
+    "Justificativa do agente: " + evidence, "Autorizar uma leitura nos próximos cinco minutos?"].join("\n\n"));
+  record(ctx, "decisao", accepted ? "sim" : "nao", 0, key);
+  if (!accepted) return false;
+  const at = Date.now();
+  writeFileSync(pathFor(ctx, "permit-" + key), JSON.stringify({ at, until: at + 300000, changed: item.changed }));
+  return true;
 }
 
 export function report(root) {

@@ -7,7 +7,7 @@ description: Diretrizes FinOps Multi-Agente — Graphify local, Gate Determinís
 
 1. **Consulta obrigatória ao Graphify antes de explorar o código**
    - Após a leitura canônica e antes de cada novo tema técnico, todos os agentes e subagentes executam, na raiz, `npm run graphify:query -- "<símbolo ou tema>"` e confirmam o resultado no código ativo.
-   - Sem resultado, indisponibilidade, reparo da ferramenta ou opt-out explícito do usuário, avisam e usam busca pontual. O monitor sincroniza ao salvar código/SQL e o gate antes do commit. `npm run graphify:update` é o atalho manual.
+   - Antes de ir direto ao fonte sem consulta válida, apresente evidências, explique por que o arquivo é necessário e peça autorização explícita ao usuário. Aguarde a aprovação para cada arquivo. O monitor sincroniza ao salvar código/SQL e o gate antes do commit. `npm run graphify:update` é o atalho manual.
    - Nunca acionar automaticamente extração semântica, transcrição, rotulagem por IA ou processamento pago/externo.
 
 2. **Gate Determinístico antes do commit (Custo `$0`, local + CI server-side)**:

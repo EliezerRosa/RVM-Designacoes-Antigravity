@@ -6,7 +6,8 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { evaluateGraphifyContext as guard, hookResponse, parseHookPayload } from "./graphify-context.mjs";
-import { begin, finish, report, limit } from "./graphify-audit.mjs";
+import { begin, finish, report, limit, authorize } from "./graphify-audit.mjs";
+import { alerts } from "./graphify-alerts.mjs";
 
 function fixture(t, withMap = true) {
   const temp = realpathSync(tmpdir());
@@ -18,7 +19,12 @@ function fixture(t, withMap = true) {
   const out = join(cwd, "graphify-out");
   mkdirSync(join(out, "cache"), { recursive: true });
   const map = join(out, "graph.json");
-  if (withMap) writeFileSync(map, "{}");
+  if (withMap) {
+    writeFileSync(map, "{}");
+    // A geração anterior precede a consulta mesmo com timestamps fracionários no NTFS.
+    const earlier = new Date(Date.now() - 1000);
+    utimesSync(map, earlier, earlier);
+  }
   const event = { cwd, session_id: "a", tool_name: "Read", tool_input: { file_path: "src/a.ts" } };
   const query = { ...event, tool_name: "Bash", tool_input: { command: 'npm.cmd run graphify:query -- "a"' } };
   return { event, query, map, out };
@@ -84,11 +90,11 @@ test("o limite exige nova consulta e a auditoria preserva a privacidade", t => {
   assert.match(guard(event), /Limite/);
   guard(query);
   finish(begin(event.cwd, "tema reservado"), "sem_resultado", 20);
-  assert.equal(guard(event), undefined);
+  assert.match(guard(event), /autorização/);
   const [g] = report(event.cwd).grupos;
   assert.equal(g.liberadas, limit);
-  assert.equal(g.bloqueadas, 1);
-  assert.equal(g.excecoes, 1);
+  assert.equal(g.bloqueadas, 2);
+  assert.equal(g.excecoes, 0);
   assert.equal(g.tokensRespostaEstimados, 105);
   const log = readFileSync(join(out, "cache", "rvm-audit", "events.jsonl"), "utf8");
   assert.doesNotMatch(log, /tema reservado|sessao-reservada|src\/a.ts|npm run/);
@@ -105,11 +111,11 @@ test("uma consulta de outro tema ou outra tarefa não libera uma reserva", t => 
   assert.equal(guard(event), undefined);
 });
 
-test("ausência do grafo é contabilizada como exceção", t => {
+test("ausência do grafo bloqueia a leitura", t => {
   const { event } = fixture(t, false);
-  assert.equal(guard(event), undefined);
+  assert.match(guard(event), /autorização/);
   const [g] = report(event.cwd).grupos;
-  assert.equal(g.motivos["excecao/sem_mapa"], 1);
+  assert.equal(g.motivos["bloqueada/sem_mapa"], 1);
   assert.equal(g.conformidadePct, 0);
 });
 
@@ -143,7 +149,45 @@ test("leitura canônica, regras, reparos, Git, build e testes continuam disponí
   for (const command of ["git status", "npm test", "npm run build", "npm run graphify:update", "Get-Content _ESTADO-ATUAL.md"]) {
     assert.equal(guard({ ...event, tool_name: "Bash", tool_input: { command } }), undefined, command);
   }
-  assert.equal(guard(fixture(t, false).event), undefined);
+  assert.match(guard(fixture(t, false).event), /graphify:query/);
+});
+
+test("autorização exige confirmação e vale para um arquivo e uma leitura", t => {
+  const {event} = fixture(t);
+  mkdirSync(join(event.cwd, "src"));
+  writeFileSync(join(event.cwd, "src/a.ts"), "a");
+  const check = () => guard(event, Date.now(), "copilot");
+  const id = check().match(/-- ([0-9a-f]{24})/)[1];
+  assert.throws(() => authorize(event.cwd, id, "src/b.ts", "teste", () => true));
+  assert.equal(authorize(event.cwd, id, "src/a.ts", "teste", () => false), false);
+  assert.match(check(), /autorização/);
+  assert.equal(authorize(event.cwd, id, "src/a.ts", "teste", () => true), true);
+  assert.match(guard(event, Date.now() + 301000, "copilot"), /autorização/);
+  assert.equal(authorize(event.cwd, id, "src/a.ts", "teste", () => true), true);
+  assert.equal(check(), undefined);
+  assert.match(check(), /autorização/);
+});
+
+test("Copilot bloqueia a leitura direta mesmo sem resultados ou com comando misto", t => {
+  const {event, query} = fixture(t);
+  guard(query, Date.now(), "copilot");
+  finish(begin(event.cwd, "a"), "sem_resultado", 0);
+  for (const command of ["Get-Content src/a.ts", "node reader.mjs", "npm run graphify:query -- a && cat src/a.ts"]) {
+    assert.match(guard({...query, tool_input:{command}}, Date.now(), "copilot"), /graphify:query/);
+  }
+});
+
+test("alertas evitam repetição e indicam recuperação somente quando pronto", () => {
+  const now = Date.now();
+  const down = alerts(null, [], {}, now);
+  assert.equal(down.messages.length, 1);
+  assert.equal(alerts(null, [], down.next, now + 60000).messages.length, 0);
+  assert.match(alerts({status:"ready"}, [], down.next, now + 120000).messages[0], /recuperado/);
+  assert.equal(alerts({failures:3,dirtySince:now-900000}, [], {}, now).messages.length, 2);
+  const rows = Array.from({length:10}, (_,i) => ({at:new Date(now), actor:"a", action:i<3?"bloqueada":"liberada"}));
+  assert.equal(alerts({}, rows, {}, now).messages.length, 2);
+  assert.equal(alerts({}, rows.slice(1), {}, now).messages.length, 0);
+  assert.equal(alerts({}, rows, {}, now+3600001).messages.length, 0);
 });
 
 test("reconhece as ferramentas de busca e os formatos de entrada de cada IDE", t => {
