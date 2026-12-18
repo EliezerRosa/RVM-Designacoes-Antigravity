@@ -1,8 +1,8 @@
 ---
 trigger: always_on
-description: Consult the graphify knowledge graph at graphify-out/ for codebase and architecture questions.
+description: Consulte o mapa local antes de buscar novo contexto técnico.
 ---
 
-## graphify
+## Graphify
 
-Após ler o estado canônico, consulte primeiro `graphify query "<símbolo ou tema>"` para investigar código e dependências. Confira os trechos relevantes no código atual. Siga [a política do projeto](../../AGENTS.md#graphify). Use `npm run graphify:update` para atualizar código e SQL localmente. Extração semântica exige autorização explícita.
+Após a leitura canônica, todos os agentes e subagentes usam, na raiz, `npm run graphify:query -- "<símbolo ou tema>"` antes de cada novo tema técnico. Confirme no código ativo os achados retornados. Sem resultado, indisponibilidade, reparo da ferramenta ou opt-out explícito do usuário, avise e use busca pontual. O monitor sincroniza ao salvar código/SQL e o gate antes do commit. `npm run graphify:update` permite sincronização manual. Nunca acione extração semântica, transcrição, rotulagem por IA ou processamento pago automaticamente.

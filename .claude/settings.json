@@ -6,8 +6,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "graphify hook-guard search",
-            "timeout": 10
+            "command": "node scripts/graphify-context.mjs --host=claude",
+            "timeout": 5
           }
         ]
       },
@@ -16,8 +16,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "graphify hook-guard read",
-            "timeout": 10
+            "command": "node scripts/graphify-context.mjs --host=claude",
+            "timeout": 5
           }
         ]
       }

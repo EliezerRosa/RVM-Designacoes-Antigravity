@@ -1,15 +1,14 @@
 ---
 trigger: always_on
-description: Diretrizes FinOps Multi-Agente — Graphify primeiro ($0), Gate Determinístico Fase 0 ($0) e economia de tokens.
+description: Diretrizes FinOps Multi-Agente — Graphify local, Gate Determinístico Fase 0 ($0) e economia de tokens.
 ---
 
 ## FinOps Multi-Agente & Economia de Tokens (Fase 0 / Opção Z)
 
-1. **Graphify antes de leitura bruta (Custo `$0`)**:
-   - Antes de varrer ou abrir múltiplos arquivos em `src/` ou `supabase/`, consulte o grafo AST em `graphify-out/`:
-     - `graphify query "<pergunta>"` / `graphify explain "<conceito>"` / `graphify path "<A>" "<B>"`
-   - Após qualquer edição de código/SQL na sessão, atualize o grafo sem custo de LLM:
-     - `GRAPHIFY_BACKEND=none graphify update .` (ou `npm run graphify:update`).
+1. **Consulta obrigatória ao Graphify antes de explorar o código**
+   - Após a leitura canônica e antes de cada novo tema técnico, todos os agentes e subagentes executam, na raiz, `npm run graphify:query -- "<símbolo ou tema>"` e confirmam o resultado no código ativo.
+   - Sem resultado, indisponibilidade, reparo da ferramenta ou opt-out explícito do usuário, avisam e usam busca pontual. O monitor sincroniza ao salvar código/SQL e o gate antes do commit. `npm run graphify:update` é o atalho manual.
+   - Nunca acionar automaticamente extração semântica, transcrição, rotulagem por IA ou processamento pago/externo.
 
 2. **Gate Determinístico antes do commit (Custo `$0`, local + CI server-side)**:
    - O hook `.git/hooks/pre-commit` (instalável via `npm run hooks:install`) executa `scripts/deterministic-gate.mjs --staged`:

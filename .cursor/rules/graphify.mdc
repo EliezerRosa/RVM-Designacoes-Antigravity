@@ -1,6 +1,6 @@
 ---
-description: Consultar o mapa local do RVM antes de explorar o código
+description: Consultar o mapa local do RVM antes de buscar contexto técnico
 alwaysApply: true
 ---
 
-Após ler o estado canônico, consulte primeiro `graphify query "<símbolo ou tema>"` para investigar código e dependências. Confira os trechos relevantes no código atual. Siga [a política do projeto](../../AGENTS.md#graphify). Use `npm run graphify:update` para atualizar código e SQL localmente. Extração semântica exige autorização explícita.
+Após a leitura canônica, todos os agentes/subagentes executam, na raiz, `npm run graphify:query -- "<símbolo ou tema>"` antes de cada novo tema técnico e confirmam no código ativo. Sem resultado, indisponibilidade, reparo ou opt-out explícito, avisam e usam busca pontual. O monitor sincroniza ao salvar código/SQL e o gate antes do commit. `npm run graphify:update` é manual. Nunca execute processamento semântico, pago ou externo automaticamente.

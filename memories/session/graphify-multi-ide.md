@@ -7,3 +7,11 @@ O [instalador](../../scripts/install-git-hooks.mjs) preserva o gate pré-commit 
 Validação em 17/12/2026. Os quatro hooks foram instalados e reconhecidos na reinstalação. Em um repositório isolado, o commit de uma função TypeScript tornou o símbolo consultável. No RVM, a atualização encontrou o agente de voz e o relatório indicou zero tokens de modelo. A segunda execução detectou sete arquivos modificados. O build passou, com 371 testes de aplicação e 14 do gate e da integração aprovados.
 
 O Graphify sinalizou possível extração parcial em `scripts/jevPatch.ts`, `scripts/truthVerificationPatch.ts` e `test_edge.js`. Confira diretamente esses arquivos quando relevantes. A redução de contexto por consulta não mede a economia total de créditos de uma sessão.
+
+## Atualização ao salvar e consulta obrigatória
+
+O [monitor](../../scripts/graphify-watch.mjs) agrupa eventos durante três segundos e repete a análise se outro arquivo mudar enquanto ela estiver em curso. O pré-commit aguarda a sincronização. A [instalação por usuário](../../scripts/graphify-windows.mjs) iniciou o monitor do clone principal no Windows e registrou o início nos próximos logins com privilégios limitados. Ao mudar o monitor, reinstale a tarefa com `npm run graphify:watch:install`. Em outros ambientes, veja o [README](../../README.md#graphify).
+
+Depois de ler o estado canônico, cada agente consulta `npm run graphify:query -- "<tema>"` antes de buscar contexto novo. Os hooks das IDEs verificam as leituras e buscas reconhecidas em clientes que os carregam e autorizam. A identificação de mudanças de assunto continua a cargo do agente. A consulta espera pela atualização do monitor e registra apenas a tentativa local. O mapa e os registros de controle permanecem ignorados pelo Git.
+
+Em 17/12/2026, o monitor indexou uma função TypeScript temporária sem commit. O CLI devolveu o arquivo e a linha esperados. A remoção do arquivo eliminou o símbolo na atualização automática seguinte. O build e os 371 testes da aplicação passaram. Os testes de manutenção cobrem salvamentos próximos, nova edição durante uma atualização, repetição após falha, consultas por sessão e os formatos dos hooks. A validação dos protocolos usa eventos simulados e dispensa abrir as IDEs.

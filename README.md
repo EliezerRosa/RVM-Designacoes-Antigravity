@@ -62,10 +62,18 @@ npm run dev
 
 Na raiz do clone principal, com Node 22+, Git e `graphify` no PATH, execute uma vez `npm run hooks:install`. Isso mantém a verificação pré-commit, instala os quatro hooks locais do Graphify e atualiza o mapa. A versão usada neste projeto é `graphifyy 0.9.112`. Em uma máquina nova com uv, use `uv tool install graphifyy==0.9.112 --with tree-sitter-sql==0.3.13` se faltar o CLI. Repita a instalação dos hooks ao trocar de clone ou de ambiente Python.
 
-- Confira `npm run graphify:status`. Os hooks `post-commit`, `post-checkout`, `post-merge` e `post-rewrite` rodam em segundo plano nas operações relevantes, inclusive após rebase. Funcionam entre IDEs que usam os hooks do Git no mesmo clone.
-- Para incluir edições antes de um commit ou confirmar que o processamento terminou, execute `npm run graphify:update`. Ele aguarda o bloqueio local, usa o código do diretório de trabalho e respeita os arquivos de exclusão. Se a IDE bloquear a leitura das exclusões globais do Git, execute no terminal autorizado do proprietário.
-- Experimente `npm run graphify:query -- "VoiceChatShell"`. O limite inicial é de aproximadamente 1.200 tokens de saída por consulta. Ajuste com `--budget` quando necessário. Veja [as regras para os agentes](AGENTS.md#graphify).
+- No Windows, execute `npm run graphify:watch:install` uma vez por clone. A tarefa local `RVM-Graphify-…` inicia agora e em cada login do usuário, com privilégios limitados. Ela usa uma cópia dos scripts em `.git/rvm-graphify/`. Repita o comando para atualizar essa cópia ao mudar o monitor ou o caminho do CLI. Antes de mover o clone, remova a tarefa com `npm run graphify:watch:remove`.
+- Para uma sessão em primeiro plano em qualquer sistema compatível, use `npm run graphify:watch` e encerre com Ctrl+C. Basta um monitor por clone, compartilhado pelas IDEs. Ele agrupa salvamentos, renomeações e remoções por três segundos e executa a mesma atualização estrutural de `npm run graphify:update`. Se houver uma edição durante o processamento, o monitor executa outra passada.
+- Confira `npm run graphify:status`. O estado `ready` indica que a atualização terminou. O pré-commit aguarda o monitor e tenta sincronizar se ele estiver inativo. Os hooks `post-commit`, `post-checkout`, `post-merge` e `post-rewrite` continuam cobrindo operações do Git.
+- Após a leitura canônica, agentes e subagentes devem executar `npm run graphify:query -- "VoiceChatShell"` substituindo o símbolo por cada novo tema de investigação. A consulta aguarda o monitor e tenta atualizar o mapa se necessário. Use `--budget` para limitar a resposta. Veja [as regras para os agentes](AGENTS.md#graphify).
+- Para recuperar uma atualização, use `npm run graphify:update`. Se a IDE bloquear a leitura das exclusões globais do Git, execute no terminal autorizado do proprietário.
 - O diretório `graphify-out/` fica fora do Git. A análise estrutural usa CPU e disco locais, sem chamadas a modelos. Documentos e mídia ficam fora da extração semântica automática.
+
+#### Uso obrigatório por agentes de IA
+
+Abra a raiz do clone para que o cliente encontre as configurações do projeto. Em clientes com os hooks do projeto ativos e autorizados, [a verificação de contexto](scripts/graphify-context.mjs) intercepta leituras e buscas de código reconhecidas. Uma consulta ao mapa deve preceder a leitura. Tentar a mesma leitura de novo sem consultar o mapa continua bloqueado. Uma consulta sem resultados permite a busca pontual. As leituras iniciais de estado, os comandos de manutenção, o Git, os testes e o build continuam disponíveis.
+
+O controle usa marcas de tempo locais, válidas por até 30 minutos e invalidadas por uma nova geração do mapa. Quando a IDE envia o identificador de sessão, o controle também verifica se aquela sessão iniciou uma consulta. O registro da sessão usa um hash, sem o texto do pedido. Cada novo tema exige nova consulta pelas regras do projeto, mesmo dentro desse intervalo. As IDEs sem hooks dependem da adesão do agente às instruções. Nenhum ajuste global de confiança é feito pelo instalador.
 
 ## 📚 Documentação
 

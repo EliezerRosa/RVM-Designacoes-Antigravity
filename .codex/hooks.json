@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Read|Grep|Glob",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node scripts/graphify-context.mjs --host=codex",
+            "timeout": 5,
+            "statusMessage": "Verificando contexto Graphify"
+          }
+        ]
+      }
+    ]
+  }
+}

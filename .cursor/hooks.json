@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "hooks": {
+    "preToolUse": [
+      {
+        "matcher": "^(Grep|Glob|Search)$",
+        "command": "node scripts/graphify-context.mjs --host=cursor",
+        "timeout": 5
+      }
+    ],
+    "beforeShellExecution": [
+      {
+        "command": "node scripts/graphify-context.mjs --host=cursor",
+        "timeout": 5
+      }
+    ],
+    "beforeReadFile": [
+      {
+        "command": "node scripts/graphify-context.mjs --host=cursor",
+        "timeout": 5
+      }
+    ]
+  }
+}

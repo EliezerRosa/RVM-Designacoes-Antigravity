@@ -1,0 +1,61 @@
+// Instalação explícita por clone. Nenhum script de login é lido da branch ativa.
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { realpathSync } from "node:fs";
+
+const operation = process.argv[2];
+if (process.platform !== "win32" || !["install", "remove"].includes(operation)) {
+  console.error("Use install ou remove no Windows. Nos outros sistemas, use npm run graphify:watch.");
+  process.exit(1);
+}
+const root = realpathSync(".");
+const id = createHash("sha256").update(root.toLowerCase()).digest("hex").slice(0, 12);
+const script = String.raw`
+$ErrorActionPreference = "Stop"
+$root = $env:RVM_GRAPH_ROOT
+$name = $env:RVM_GRAPH_TASK
+$owner = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+$description = "RVM Graphify - $root - $owner"
+$task = Get-ScheduledTask -TaskPath '\' -TaskName $name -ErrorAction SilentlyContinue
+if ($task -and $task.Description -ne $description) { throw "Tarefa existente de outro projeto ou usuario." }
+if ($env:RVM_GRAPH_OP -eq 'remove') {
+  if ($task) {
+    Stop-ScheduledTask -InputObject $task
+    Unregister-ScheduledTask -InputObject $task -Confirm:$false
+  }
+  Write-Output "Monitor desinstalado. $name"
+  exit 0
+}
+$binary = (Get-Command graphify.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+$git = Get-Item -LiteralPath (Join-Path $root '.git') -Force
+if (!$git.PSIsContainer -or $git.LinkType) { throw "Use o clone principal do RVM." }
+$dir = Join-Path $git.FullName 'rvm-graphify'
+if (!(Test-Path -LiteralPath $dir)) { [void][IO.Directory]::CreateDirectory($dir) }
+if ((Get-Item -LiteralPath $dir -Force).LinkType) { throw "Pasta de destino invalida." }
+foreach ($file in 'graphify.mjs', 'graphify-watch.mjs') {
+  $src = Join-Path (Join-Path $root 'scripts') $file
+  $dst = Join-Path $dir $file
+  if ((Test-Path -LiteralPath $dst) -and (Get-Item -LiteralPath $dst -Force).LinkType) { throw "Destino vinculado." }
+  Copy-Item -LiteralPath $src -Destination $dst -Force
+}
+$watch = Join-Path $dir 'graphify-watch.mjs'
+$arguments = '"' + $watch + '" --watch "' + $binary + '"'
+$action = New-ScheduledTaskAction -Execute $env:RVM_GRAPH_NODE -Argument $arguments -WorkingDirectory $root
+$trigger = New-ScheduledTaskTrigger -AtLogOn -User $owner
+$principal = New-ScheduledTaskPrincipal -UserId $owner -LogonType Interactive -RunLevel Limited
+$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+if ($task) { Stop-ScheduledTask -InputObject $task }
+Register-ScheduledTask -TaskName $name -Description $description -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
+Start-ScheduledTask -TaskName $name
+Write-Output "Monitor instalado para a sessao atual e os proximos logins. $name"
+`;
+const result = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
+  windowsHide: true,
+  stdio: "inherit",
+  env: {
+    ...process.env, RVM_GRAPH_ROOT: root, RVM_GRAPH_TASK: "RVM-Graphify-" + id,
+    RVM_GRAPH_NODE: process.execPath, RVM_GRAPH_OP: operation,
+  },
+});
+if (result.error) throw result.error;
+process.exitCode = result.status ?? 1;

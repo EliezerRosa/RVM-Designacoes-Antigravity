@@ -1,6 +1,66 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { updateGraph } from "./graphify.mjs";
+import { createQueue, relevantChange } from "./graphify-watch.mjs";
+
+test("o monitor detecta código, SQL, exclusões e renomeações entre IDEs", () => {
+  for (const file of ["src\\view.tsx", "scripts/check.mjs", "supabase/migrations/a.sql", ".gitignore", ".graphifyignore"]) {
+    assert.equal(relevantChange(file, "change"), true, file);
+    assert.equal(relevantChange(file, "rename"), true, file);
+  }
+  assert.equal(relevantChange("src/componentes", "rename"), true);
+  assert.equal(relevantChange(null, "change"), true);
+});
+
+test("as próprias saídas, segredos e pastas externas não disparam outra atualização", () => {
+  for (const file of ["graphify-out/graph.json", "graphify-out\\.rvm-watch.json", "graphify-out/cache/rvm-query-attempt",
+    ".git/index", "dist/index.js", "node_modules/dep/src.ts", "docs-local/conf.json", "desktop-ui/src/view.ts",
+    ".env.local", "whatsapp_session_data/user.json", "public/territories/index.json", "backup_rvm_1.json", "main.min.mjs"]) {
+    assert.equal(relevantChange(file, "rename"), false, file);
+  }
+});
+
+test("rajadas são agrupadas e uma edição durante o processamento gera só mais uma passada", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const statuses = [];
+  let done;
+  const refresh = t.mock.fn(() => new Promise(resolve => { done = resolve; }));
+  const schedule = createQueue(refresh, state => statuses.push(state));
+  schedule();
+  t.mock.timers.tick(2000);
+  schedule();
+  t.mock.timers.tick(2999);
+  assert.equal(refresh.mock.callCount(), 0);
+  t.mock.timers.tick(1);
+  schedule();
+  schedule();
+  t.mock.timers.tick(4000);
+  assert.equal(refresh.mock.callCount(), 1);
+  done();
+  await Promise.resolve();
+  t.mock.timers.tick(3000);
+  assert.equal(refresh.mock.callCount(), 2);
+  done();
+  await Promise.resolve();
+  assert.deepEqual(statuses, ["pending", "updating", "pending", "updating", "ready"]);
+});
+
+test("o monitor tenta novamente após falha transitória", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.method(console, "error", () => {});
+  const statuses = [];
+  let attempt = 0;
+  const schedule = createQueue(async () => {
+    if (++attempt === 1) throw new Error("erro transitório");
+  }, state => statuses.push(state));
+  schedule();
+  t.mock.timers.tick(3000);
+  await Promise.resolve();
+  assert.equal(statuses.at(-1), "failed");
+  t.mock.timers.tick(60000);
+  await Promise.resolve();
+  assert.equal(statuses.at(-1), "ready");
+});
 
 test("o instalador prepara os hooks e o mapa sem chamar extração semântica", () => {
   const calls = [];
@@ -10,6 +70,8 @@ test("o instalador prepara os hooks e o mapa sem chamar extração semântica", 
     assert.equal(env.GRAPHIFY_BACKEND, "none");
     assert.equal(env.GRAPHIFY_OUT, "graphify-out");
     assert.equal(env.GRAPHIFY_FORCE, "0");
+    assert.equal(env.GRAPHIFY_MAX_WORKERS, process.env.GRAPHIFY_MAX_WORKERS || "1");
+    assert.equal(env.PYTHONHASHSEED, "0");
     calls.push(args);
     return { status: 0 };
   };

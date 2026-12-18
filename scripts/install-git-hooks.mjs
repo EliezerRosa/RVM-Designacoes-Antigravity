@@ -14,13 +14,11 @@ import { updateGraph } from "./graphify.mjs";
 const START_MARKER = "# >>> rvm-deterministic-gate >>>";
 const END_MARKER = "# <<< rvm-deterministic-gate <<<";
 
-const BLOCK = [
-  START_MARKER,
-  'if [ -f "scripts/deterministic-gate.mjs" ]; then',
-  "  node scripts/deterministic-gate.mjs --staged || exit 1",
-  "fi",
-  END_MARKER,
-].join("\n");
+const template = readFileSync(new URL("./git-hooks/pre-commit", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+const BLOCK = template.slice(template.indexOf(START_MARKER)).trimEnd();
+if (!BLOCK.startsWith(START_MARKER) || !BLOCK.endsWith(END_MARKER)) {
+  throw new Error("Marcadores inválidos no modelo do pre-commit.");
+}
 
 const repoRoot = process.cwd();
 const hooksDir = path.join(repoRoot, ".git", "hooks");

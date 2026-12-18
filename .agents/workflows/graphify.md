@@ -1,10 +1,8 @@
 ---
 name: graphify
-description: Turn any folder of files into a navigable knowledge graph
+description: Consultar o mapa local do repositório
 ---
 
-# Workflow: graphify
+# Consulta ao Graphify
 
-Use a skill Graphify conforme [a política do projeto](../../AGENTS.md#graphify).
-Para código e SQL na raiz, use `npm run graphify:update` e consulte com `graphify query "<tema>"`.
-Informe os possíveis custos e obtenha autorização explícita antes de executar extração semântica, transcrição ou rotulagem por IA.
+Após a leitura canônica, antes de cada novo tema técnico, execute na raiz `npm run graphify:query -- "<símbolo ou tema>"`. Confirme os achados no código ativo. Sem resultado, indisponibilidade, reparo ou opt-out explícito, avise e faça busca pontual. O monitor sincroniza ao salvar código/SQL e o gate antes do commit. `npm run graphify:update` é manual. Não execute processamento semântico, pago ou externo sem autorização explícita.

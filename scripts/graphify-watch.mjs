@@ -1,0 +1,145 @@
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, statSync, utimesSync, watch, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { graphifyOptions, updateGraph } from "./graphify.mjs";
+
+const graph = "graphify-out/graph.json";
+const stateFile = "graphify-out/.rvm-watch.json";
+const excluded = /(^|\/)(\.git|graphify-out|node_modules|dist|dist-ssr|coverage|\.venv|\.tmp|\.vercel|playwright-report|test-results|backups|scratch|docs-local|desktop-ui|hg-sync|_hg-local|_backups-local|whatsapp_session_data|public\/territories)(\/|$)/i;
+
+// Só filtramos eventos. O próprio Graphify aplica as exclusões do projeto ao indexar.
+export function relevantChange(filename, event) {
+  if (!filename) return true; // fs.watch admite eventos sem nome.
+  const path = filename.replaceAll("\\", "/");
+  if (excluded.test(path) || /(^|\/)(\.env($|\.)|backup_rvm_.*\.json$|vercel_fetch\.js$)|\.min\.m?js$|_aa0414e/i.test(path)) return false;
+  if (/(^|\/)(\.gitignore|\.graphifyignore|\.graphifyrc)$/.test(path)) return true;
+  // Inclui movimentações de diretórios e substituições atômicas dos editores.
+  return (event === "rename" && !path.split("/").at(-1).includes(".")) ||
+    /\.(?:[cm]?[jt]sx?|sql|py|json|ya?ml|html?|vue|svelte|sh|ps1|rs|go|java|cs|cpp|c|h|rb|php|css|scss)$/i.test(path);
+}
+
+// Reúne salvamentos consecutivos. Uma alteração durante a atualização agenda
+// outra passada sem iniciar dois processos ao mesmo tempo.
+export function createQueue(refresh, report, debounce = 3000) {
+  let timer, running = false, pending = false;
+  function schedule() {
+    if (!pending) report("pending");
+    pending = true;
+    clearTimeout(timer);
+    if (!running) timer = setTimeout(flush, debounce);
+  }
+  async function flush() {
+    running = true;
+    pending = false;
+    report("updating");
+    try {
+      await refresh();
+      if (!pending) report("ready");
+    } catch (error) {
+      console.error("[Graphify]", error.message);
+      if (!pending) {
+        report("failed");
+        timer = setTimeout(flush, 60000);
+      }
+    } finally {
+      running = false;
+      if (pending) schedule();
+    }
+  }
+  return schedule;
+}
+
+function readState() {
+  try {
+    // Um PID pode ser reutilizado depois de fechar a sessão ou reiniciar o Windows.
+    if (Date.now() - statSync(stateFile).mtimeMs > 90000) return null;
+    const state = JSON.parse(readFileSync(stateFile, "utf8"));
+    if (!Number.isSafeInteger(state.pid) || state.pid <= 0) return null;
+    try { process.kill(state.pid, 0); } catch (error) {
+      if (error.code !== "EPERM") return null;
+    }
+    return state;
+  } catch {
+    return null;
+  }
+}
+
+function startWatcher(binary = "graphify") {
+  if (readState()) throw new Error("Já há um monitor Graphify neste clone.");
+  mkdirSync("graphify-out", { recursive: true });
+  const report = (status) => writeFileSync(stateFile, JSON.stringify({
+    pid: process.pid, status, at: new Date().toISOString(),
+  }));
+  const refresh = () => new Promise((done, fail) => {
+    const child = spawn(binary, ["update", "."], {
+      ...graphifyOptions(), timeout: 600000,
+    });
+    child.once("error", fail);
+    child.once("close", code => {
+      if (code === 0 && existsSync(graph)) done();
+      else fail(new Error(`graphify update (status ${code}). Nova tentativa em um minuto.`));
+    });
+  });
+  const schedule = createQueue(refresh, report);
+  watch(".", { recursive: true }, (event, file) => {
+    if (relevantChange(file, event)) schedule();
+  });
+  schedule();
+  setInterval(() => {
+    const now = new Date();
+    utimesSync(stateFile, now, now);
+  }, 30000).unref();
+  console.log("Graphify ativo neste clone. Use Ctrl+C para encerrar o monitor em primeiro plano.");
+}
+
+async function synchronize() {
+  // A consulta pode chegar durante os três segundos de espera do monitor.
+  const deadline = Date.now() + 600000;
+  let state = readState();
+  while (["pending", "updating"].includes(state?.status)) {
+    if (Date.now() >= deadline) throw new Error("O monitor ainda está processando os arquivos.");
+    await delay(500);
+    state = readState();
+  }
+  if (state?.status !== "ready" || !existsSync(graph)) updateGraph();
+}
+
+async function main([operation, ...args]) {
+  if (operation === "--watch") return startWatcher(args[0]);
+  if (operation === "--status") {
+    console.log("Monitor Graphify", readState() ?? "inativo");
+    const result = spawnSync("graphify", ["hook", "status"], graphifyOptions());
+    if (result.error) throw result.error;
+    process.exitCode = result.status ?? 1;
+    return;
+  }
+  if (operation === "--ensure") return synchronize();
+  if (operation !== "--query" || !args[0]?.trim() || args[0].startsWith("-") ||
+      args.some(arg => /^--graph(?:=|$)/.test(arg))) {
+    throw new Error('Uso: npm run graphify:query -- "tema"');
+  }
+  try {
+    await synchronize();
+  } catch (error) {
+    if (!existsSync(graph)) throw error;
+    console.warn("[Graphify] Mapa possivelmente desatualizado.", error.message);
+  }
+  const result = spawnSync("graphify", ["query", ...args], graphifyOptions());
+  // O CLI 0.9.112 retorna 1 quando o tema não tem nós correspondentes.
+  // Uma falha de instalação também deve permitir diagnóstico e busca pontual.
+  if ([0, 1, 3, 4].includes(result.status) || result.error?.code === "ENOENT") {
+    mkdirSync("graphify-out/cache", { recursive: true });
+    writeFileSync("graphify-out/cache/rvm-query-attempt", String(Date.now()));
+  }
+  if (result.error) throw result.error;
+  process.exitCode = result.status ?? 1;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main(process.argv.slice(2)).catch(error => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
+}

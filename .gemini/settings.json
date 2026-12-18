@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "BeforeTool": [
+      {
+        "matcher": "^(?:read_.*|glob|grep_search|search_.*|list_directory|run_shell_command)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node scripts/graphify-context.mjs --host=gemini",
+            "timeout": 10000
+          }
+        ]
+      }
+    ]
+  }
+}

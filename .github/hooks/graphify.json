@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "hooks": {
+    "PreToolUse": [
+      {
+        "type": "command",
+        "matcher": "Bash|Read|Grep|Glob|bash|powershell|view|grep|glob|read_file|run_in_terminal",
+        "bash": "node scripts/graphify-context.mjs --host=copilot",
+        "powershell": "node scripts/graphify-context.mjs --host=copilot",
+        "cwd": ".",
+        "timeoutSec": 10
+      }
+    ]
+  }
+}
