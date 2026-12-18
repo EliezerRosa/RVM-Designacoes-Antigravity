@@ -1,5 +1,11 @@
 # Graphify entre IDEs · 17/12/2026
 
+## Auditoria de contexto · 18/12/2026
+
+DECISÃO: Associar consultas locais a leituras reconhecidas por cliente, sessão, agente e tarefa conforme os identificadores disponíveis. | id=RVM-AUDIT | arquivos=scripts/graphify-audit.mjs,scripts/graphify-context.mjs
+
+O resumo fica em `npm run graphify:audit`. As evidências locais são eventos pseudonimizados e dispensam modelos de IA. O limite inicial é de oito operações reconhecidas por consulta. A documentação registra a fórmula de conformidade, a estimativa hipotética de volume e as limitações dos hooks. Os registros não medem créditos faturados.
+
 ## Pendências locais · 18/12/2026
 
 DECISÃO: Manter o índice de pendências local e separado do grafo nativo para preservar as atualizações estruturais. | id=RVM-GRAFO | arquivos=scripts/graphify-tasks.mjs

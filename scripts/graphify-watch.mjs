@@ -162,23 +162,32 @@ async function main([operation, ...args]) {
       args.some(arg => /^--graph(?:=|$)/.test(arg))) {
     throw new Error('Uso: npm run graphify:query -- "tema"');
   }
+  const tasksOnly = /^pend[eê]ncias?(?:\s|$)/i.test(args[0]);
+  const { begin, finish } = await import("./graphify-audit.mjs");
+  const ticket = tasksOnly ? null : begin(process.cwd(), args[0]);
+  let stale = false;
   try {
     await synchronize();
   } catch (error) {
-    if (!existsSync(graph)) throw error;
+    if (!existsSync(graph)) {
+      if (ticket) finish(ticket, "sem_mapa", 0);
+      throw error;
+    }
+    stale = true;
     console.warn("[Graphify] Mapa possivelmente desatualizado.", error.message);
   }
-  if (/^pend[eê]ncias?(?:\s|$)/i.test(args[0])) {
+  if (tasksOnly) {
     queryTasks([args[0].replace(/^\S+\s*/, ""), ...args.slice(1)]);
     return;
   }
-  const result = spawnSync("graphify", ["query", ...args], graphifyOptions());
-  // O CLI 0.9.112 retorna 1 quando o tema não tem nós correspondentes.
-  // Uma falha de instalação também deve permitir diagnóstico e busca pontual.
-  if ([0, 1, 3, 4].includes(result.status) || result.error?.code === "ENOENT") {
-    mkdirSync("graphify-out/cache", { recursive: true });
-    writeFileSync("graphify-out/cache/rvm-query-attempt", String(Date.now()));
-  }
+  const result = spawnSync("graphify", ["query", ...args], {
+    ...graphifyOptions(), stdio: ["ignore", "pipe", "inherit"], maxBuffer: 16 * 1024 * 1024,
+  });
+  if (result.stdout) process.stdout.write(result.stdout);
+  const outcome = result.error?.code === "ENOENT" ? "cli_ausente" :
+    stale ? "mapa_desatualizado" : result.status === 0 ? "ok" :
+    result.status === 1 && result.stdout?.includes("No matching nodes") ? "sem_resultado" : "falha";
+  finish(ticket, outcome, result.stdout?.length ?? 0);
   if (result.error) throw result.error;
   process.exitCode = result.status ?? 1;
 }

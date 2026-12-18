@@ -85,7 +85,17 @@ BLOQUEADA: Conferir atalhos | id=CHAT-01 | prioridade=P1 | depende=U4 | arquivos
 
 Abra a raiz do clone para que o cliente encontre as configurações do projeto. Em clientes com os hooks do projeto ativos e autorizados, [a verificação de contexto](scripts/graphify-context.mjs) intercepta leituras e buscas de código reconhecidas. Uma consulta ao mapa deve preceder a leitura. Tentar a mesma leitura de novo sem consultar o mapa continua bloqueado. Uma consulta sem resultados permite a busca pontual. As leituras iniciais de estado, os comandos de manutenção, o Git, os testes e o build continuam disponíveis.
 
-O controle usa marcas de tempo locais, válidas por até 30 minutos e invalidadas por uma nova geração do mapa. Quando a IDE envia o identificador de sessão, o controle também verifica se aquela sessão iniciou uma consulta. O registro da sessão usa um hash, sem o texto do pedido. Cada novo tema exige nova consulta pelas regras do projeto, mesmo dentro desse intervalo. As IDEs sem hooks dependem da adesão do agente às instruções. Nenhum ajuste global de confiança é feito pelo instalador.
+Execute `npm run graphify:query -- "tema"` em um comando separado. O hook registra a solicitação e o comando confirma a execução local. A consulta de pendências e as marcas globais do CLI não liberam leituras de código. O limite é de **8 chamadas reconhecidas por consulta**, por até 30 minutos. Uma busca pode abranger vários arquivos. Uma alteração detectada ou um novo mapa exige nova consulta. A consulta sem resultado ou a ausência do CLI permite buscas pontuais registradas como exceção. Se o mapa faltar, o diagnóstico fica disponível.
+
+#### Auditoria local
+
+Use `npm run graphify:audit` para o resumo ou `npm run --silent graphify:audit -- --json` para os motivos e volumes por grupo. O agrupamento usa cliente, sessão, agente e tarefa ou turno quando a IDE informa esses identificadores. Sem tarefa, vale a sessão. Sem identificadores, o escopo pode abranger todo o cliente. Os códigos de agente são pseudônimos e não comprovam o nome do modelo. A cada mudança de assunto, repita a consulta.
+
+O arquivo local `graphify-out/cache/rvm-audit/events.jsonl` registra horário, decisão, motivo, volumes e identificadores opacos. O campo `ref` liga pedido, resposta e leituras. Consultas feitas fora dos hooks aparecem como locais. A associação usa um resumo do tema e uma reserva de até 60 segundos. Consultas simultâneas idênticas podem exigir repetição. Os registros permanecem no clone até a limpeza do cache e são editáveis por quem tem acesso local.
+
+A conformidade mede chamadas liberadas com resposta válida divididas por liberadas, bloqueadas e excepcionais. Dispensas de governança e manutenção ficam fora do denominador. Sem chamadas observadas não há percentual. O controle cobre apenas eventos reconhecidos em clientes com hooks habilitados. Não verifica se o agente leu a resposta ou se escolheu um tema pertinente.
+
+O indicador de volume estima um token por quatro bytes da resposta. O saldo hipotético considera uma leitura integral por arquivo bloqueado distinto que não recebeu autorização posterior no grupo e desconta as respostas do mapa. Sem esse cenário o saldo é nulo. Buscas sem arquivo identificado, leitura parcial, cache do modelo e ferramentas externas impedem medir créditos ou economia real. A auditoria não chama modelos nem registra os textos dos pedidos, comandos, caminhos ou respostas.
 
 ## 📚 Documentação
 

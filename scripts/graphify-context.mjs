@@ -1,14 +1,13 @@
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { context, inspect, record, request } from "./graphify-audit.mjs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const prompt = 'Execute npm run graphify:query -- "<tema>" na raiz do projeto antes de ler ou buscar código. Depois repita a operação.';
-const ttl = 30 * 60 * 1000;
 const searchTools = /^(?:grep|glob|search|search_files|rg|find|codebase_search|list_directory|grep_search|file_search|textsearch|filesearch)$/i;
 const readTools = /^(?:read|readfile|read_file|read_many_files|view|cat|openfile|beforeReadFile)$/i;
 const shellTools = /^(?:bash|shell|powershell|run_shell_command|exec_command|run_in_terminal|beforeShellExecution)$/i;
-const query = /(?:\b(?:npm(?:\.cmd)?\s+run\s+graphify:query\s+--|graphify(?:\.exe)?\s+query|graphify-watch\.mjs\s+--query))\s+\S/i;
+const query = /(?:^|&&\s*|;\s*)\s*(?:npm(?:\.cmd)?\s+run\s+graphify:query\s+--|node(?:\.exe)?\s+[^\s]*graphify-watch\.mjs\s+--query)\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))/i;
 const inspection = /(?:^|[;&|\s])(?:rg|grep|egrep|fgrep|find|fd|ack|ag|select-string|cat|type|get-content|head|tail|sed|more|less|bat|ls|get-childitem)(?:\.exe)?(?:\s|$)/i;
 
 export function parseHookPayload(raw) {
@@ -52,40 +51,38 @@ function shellSearch(command, root) {
   });
 }
 
-// O hook registra só o instante em que esta sessão iniciou a consulta. O CLI
-// precisa também ter produzido uma marca após a geração atual do mapa.
-export function evaluateGraphifyContext(event, now = Date.now()) {
+export function evaluateGraphifyContext(event, now = Date.now(), host = "local") {
   const input = parseHookPayload(event.tool_input ?? event.toolInput ?? event.tool_args ?? event.toolArgs ?? event);
   const name = event.tool_name ?? event.toolName ?? event.hook_event_name ?? "";
   const command = String(input.command ?? input.cmd ?? "");
   const target = input.file_path ?? input.filePath ?? input.path ?? input.file ?? input.filename;
   const shell = shellTools.test(name) || (!name && command);
-  const isQuery = shell && query.test(command);
+  const topic = shell && command.match(query)?.slice(1).find(Boolean);
   if (!shell && !readTools.test(name) && !searchTools.test(name) && !(!name && target)) return;
   const root = projectRoot(event);
-  if (!root || event.user_initiated === true) return;
+  if (!root) return;
+  const ctx = context(root, host, event);
   const out = join(root, "graphify-out");
-  const cache = join(out, "cache");
   const graph = mtime(join(out, "graph.json"));
-  if (!graph) return; // É preciso permitir o diagnóstico e a instalação inicial.
-
-  const id = event.session_id ?? event.sessionId ?? event.conversation_id ?? event.conversationId;
-  const key = id && createHash("sha256")
-    .update(JSON.stringify([id, event.agent_id ?? event.agentId, event.turn_id ?? event.turnId])).digest("hex");
-  const session = key && join(cache, "rvm-context", key);
-  if (isQuery && session) {
-    mkdirSync(dirname(session), { recursive: true });
-    writeFileSync(session, "");
-  }
-
   if (shell) {
+    if (topic && !/^pend[eê]ncias?(?:\s|$)/i.test(topic)) {
+      if (shellSearch(command.replace(query, ""), root)) {
+        record(ctx, "bloqueada", "consulta_e_leitura_juntas");
+        return prompt;
+      }
+      request(ctx, topic);
+      return;
+    }
+    if (inspection.test(command) && !shellSearch(command, root)) return record(ctx, "dispensada", "manutencao_ou_externo");
     if (!shellSearch(command, root)) return;
   } else if (typeof target === "string" && (outside(root, target) || exempt(target))) {
-    return;
+    return record(ctx, "dispensada", "manutencao_ou_externo");
   }
-  const checked = Math.max(mtime(join(cache, "last_query_stamp")), mtime(join(cache, "rvm-query-attempt")));
-  const started = session ? mtime(session) : checked;
-  const touched = typeof target === "string" ? mtime(resolve(root, target)) : 0;
+  if (event.user_initiated === true) return record(ctx, "dispensada", "usuario");
+  if (!graph) return record(ctx, "excecao", "sem_mapa");
+  const path = typeof target === "string" ? resolve(root, target) : null;
+  const touched = path ? mtime(path) : 0;
+  const stat = path && statSync(path, { throwIfNoEntry: false });
   let dirty = 0;
   try {
     const state = JSON.parse(readFileSync(join(out, ".rvm-watch.json"), "utf8"));
@@ -93,9 +90,9 @@ export function evaluateGraphifyContext(event, now = Date.now()) {
   } catch {
     // Um clone sem monitor ainda pode usar o mapa e os hooks do Git.
   }
-  if (started && checked >= started && checked >= Math.max(graph, touched, dirty) &&
-      now >= checked && now - started <= ttl && now - checked <= ttl) return;
-  return prompt;
+  const reason = inspect(ctx, now, Math.max(graph, touched, dirty), stat?.isFile() ? stat.size : 0,
+    stat?.isFile() ? path : undefined);
+  if (reason) return (reason === "limite" ? "Limite de leituras atingido. " : "") + prompt;
 }
 
 export function hookResponse(message, host) {
@@ -113,9 +110,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const host = process.argv.find(arg => arg.startsWith("--host="))?.slice(7);
   let message;
   try {
-    message = evaluateGraphifyContext(parseHookPayload(readFileSync(0, "utf8")));
+    message = evaluateGraphifyContext(parseHookPayload(readFileSync(0, "utf8")), Date.now(), host);
   } catch {
-    // Mesmo uma falha de leitura do cache deve deixar os comandos de reparo disponíveis.
+    message = "Falha na auditoria local do Graphify. Verifique o cache e repare o monitor.";
   }
   process.stdout.write(JSON.stringify(hookResponse(message, host)));
 }
