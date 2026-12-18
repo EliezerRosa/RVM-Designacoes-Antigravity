@@ -38,16 +38,36 @@ foreach ($file in 'graphify.mjs', 'graphify-watch.mjs') {
   if ((Test-Path -LiteralPath $dst) -and (Get-Item -LiteralPath $dst -Force).LinkType) { throw "Destino vinculado." }
   Copy-Item -LiteralPath $src -Destination $dst -Force
 }
+# O Agendador abre um terminal para um executavel de console interativo.
+# Inicie o Node sem janela e mantenha o processo supervisor ligado a tarefa.
+$shell = Join-Path $PSHOME 'powershell.exe'
 $watch = Join-Path $dir 'graphify-watch.mjs'
-$arguments = '"' + $watch + '" --watch "' + $binary + '"'
-$action = New-ScheduledTaskAction -Execute $env:RVM_GRAPH_NODE -Argument $arguments -WorkingDirectory $root
+function ConvertTo-RvmLiteral([string]$value) {
+  return "'" + [System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($value) + "'"
+}
+$launch = '$ErrorActionPreference = ''Stop''; $q = [char]34; $argsNode = $q + ' + (ConvertTo-RvmLiteral $watch) +
+  ' + $q + '' --background '' + $q + ' + (ConvertTo-RvmLiteral $binary) + ' + $q; ' +
+  '$monitor = Start-Process -WindowStyle Hidden -Wait -PassThru -FilePath ' + (ConvertTo-RvmLiteral $env:RVM_GRAPH_NODE) +
+  ' -ArgumentList $argsNode -WorkingDirectory (Get-Location).Path; exit $monitor.ExitCode'
+$arguments = '-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -Command "' + $launch + '"'
+$action = New-ScheduledTaskAction -Execute $shell -Argument $arguments -WorkingDirectory $root
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $owner
 $principal = New-ScheduledTaskPrincipal -UserId $owner -LogonType Interactive -RunLevel Limited
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
 if ($task) { Stop-ScheduledTask -InputObject $task }
 Register-ScheduledTask -TaskName $name -Description $description -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
 Start-ScheduledTask -TaskName $name
-Write-Output "Monitor instalado para a sessao atual e os proximos logins. $name"
+$statePath = Join-Path $root 'graphify-out\.rvm-watch.json'
+for ($i = 0; $i -lt 60; $i++) {
+  Start-Sleep -Milliseconds 500
+  if (!(Test-Path -LiteralPath $statePath)) { continue }
+  try { $state = Get-Content -Raw -LiteralPath $statePath | ConvertFrom-Json } catch { continue }
+  if ($state.mode -eq 'background' -and $state.pid -gt 0 -and (Get-Process -Id $state.pid -ErrorAction SilentlyContinue)) {
+    Write-Output "Monitor em segundo plano para a sessao atual e os proximos logins. $name"
+    exit 0
+  }
+}
+throw "A tarefa foi registrada mas o monitor nao confirmou o inicio. Consulte npm run graphify:status."
 `;
 const result = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
   windowsHide: true,

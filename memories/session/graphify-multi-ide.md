@@ -15,3 +15,9 @@ O [monitor](../../scripts/graphify-watch.mjs) agrupa eventos durante três segun
 Depois de ler o estado canônico, cada agente consulta `npm run graphify:query -- "<tema>"` antes de buscar contexto novo. Os hooks das IDEs verificam as leituras e buscas reconhecidas em clientes que os carregam e autorizam. A identificação de mudanças de assunto continua a cargo do agente. A consulta espera pela atualização do monitor e registra apenas a tentativa local. O mapa e os registros de controle permanecem ignorados pelo Git.
 
 Em 17/12/2026, o monitor indexou uma função TypeScript temporária sem commit. O CLI devolveu o arquivo e a linha esperados. A remoção do arquivo eliminou o símbolo na atualização automática seguinte. O build e os 371 testes da aplicação passaram. Os testes de manutenção cobrem salvamentos próximos, nova edição durante uma atualização, repetição após falha, consultas por sessão e os formatos dos hooks. A validação dos protocolos usa eventos simulados e dispensa abrir as IDEs.
+
+## Monitor do Windows em segundo plano · 18/12/2026
+
+A tarefa de login abria o Node em um terminal visível. A versão atual inicia o monitor sem janela, conserva os privilégios limitados do usuário e mantém o terminal disponível na execução manual. A instalação substituiu o processo antigo. A inspeção do Windows confirmou um único monitor, sem janela principal nele ou no iniciador. O comando `npm run graphify:status` mostrou `background` e `ready`.
+
+O registro anterior exibia `status null` e a tentativa seguinte concluiu a atualização. A causa da interrupção original ficou indeterminada. O limite de dez minutos agora conta os intervalos executados pelo monitor para tolerar a suspensão do Windows. Em caso de falha, o estado local registra o último diagnóstico e o horário. Sinais de encerramento, erros do CLI, mapa ausente e limite de tempo têm mensagens próprias. O build e os 29 testes de manutenção passaram.

@@ -1,7 +1,65 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import { test } from "node:test";
 import { updateGraph } from "./graphify.mjs";
-import { createQueue, relevantChange } from "./graphify-watch.mjs";
+import { createQueue, refreshGraph, relevantChange } from "./graphify-watch.mjs";
+
+test("somente a execução manual herda o terminal", async () => {
+  for (const background of [true, false]) {
+    const child = new EventEmitter();
+    const done = refreshGraph("graphify", background, (command, args, options) => {
+      assert.equal(command, "graphify");
+      assert.deepEqual(args, ["update", "."]);
+      assert.equal(options.windowsHide, true);
+      assert.equal(options.stdio, background ? "ignore" : "inherit");
+      return child;
+    }, () => true);
+    child.emit("close", 0);
+    await done;
+  }
+});
+
+test("o diagnóstico diferencia sinal, erro do CLI e ausência do mapa", async () => {
+  for (const [code, signal, reason] of [
+    [null, "SIGINT", /interrompido por SIGINT/],
+    [null, null, /sem código de saída/],
+    [2, null, /código de saída 2/],
+    [0, null, /graph.json ausente/],
+  ]) {
+    const child = new EventEmitter();
+    const done = refreshGraph("graphify", true, () => child, () => false);
+    child.emit("close", code, signal);
+    await assert.rejects(done, reason);
+  }
+});
+
+test("o relógio pode avançar durante a suspensão sem encerrar o processo", async t => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const before = Date.now();
+  const child = new EventEmitter();
+  child.kill = t.mock.fn(() => true);
+  const done = refreshGraph("graphify", true, () => child, () => true);
+  t.mock.method(Date, "now", () => before + 8 * 3600 * 1000);
+  t.mock.timers.tick(10000);
+  assert.equal(child.kill.mock.callCount(), 0);
+  child.emit("close", 0);
+  await done;
+});
+
+test("o limite de tempo identifica a interrupção e evita novas tentativas de encerrar o filho", async t => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const child = new EventEmitter();
+  child.kill = t.mock.fn(() => true);
+  const done = refreshGraph("graphify", true, () => child);
+  for (let i = 0; i < 59; i++) t.mock.timers.tick(10000);
+  assert.equal(child.kill.mock.callCount(), 0);
+  t.mock.timers.tick(10000);
+  assert.equal(child.kill.mock.callCount(), 1);
+  child.emit("close", null, "SIGTERM");
+  await assert.rejects(done, /tempo limite/);
+  t.mock.timers.tick(10000);
+  assert.equal(child.kill.mock.callCount(), 1);
+});
 
 test("o monitor detecta código, SQL, exclusões e renomeações entre IDEs", () => {
   for (const file of ["src\\view.tsx", "scripts/check.mjs", "supabase/migrations/a.sql", ".gitignore", ".graphifyignore"]) {

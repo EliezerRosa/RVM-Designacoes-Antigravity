@@ -38,9 +38,9 @@ export function createQueue(refresh, report, debounce = 3000) {
       await refresh();
       if (!pending) report("ready");
     } catch (error) {
-      console.error("[Graphify]", error.message);
+      report(pending ? "pending" : "failed", error);
+      console.error("[Graphify]", error.message, pending ? "Há alterações na fila." : "Nova tentativa em um minuto.");
       if (!pending) {
-        report("failed");
         timer = setTimeout(flush, 60000);
       }
     } finally {
@@ -66,23 +66,49 @@ function readState() {
   }
 }
 
-function startWatcher(binary = "graphify") {
-  if (readState()) throw new Error("Já há um monitor Graphify neste clone.");
-  mkdirSync("graphify-out", { recursive: true });
-  const report = (status) => writeFileSync(stateFile, JSON.stringify({
-    pid: process.pid, status, at: new Date().toISOString(),
-  }));
-  const refresh = () => new Promise((done, fail) => {
-    const child = spawn(binary, ["update", "."], {
-      ...graphifyOptions(), timeout: 600000,
+export function refreshGraph(binary, background, run = spawn, hasGraph = () => existsSync(graph)) {
+  return new Promise((done, fail) => {
+    const started = Date.now();
+    const child = run(binary, ["update", "."], {
+      ...graphifyOptions(), stdio: background ? "ignore" : "inherit",
     });
-    child.once("error", fail);
-    child.once("close", code => {
-      if (code === 0 && existsSync(graph)) done();
-      else fail(new Error(`graphify update (status ${code}). Nova tentativa em um minuto.`));
+    // Contar os intervalos efetivamente executados evita que uma suspensão
+    // longa do computador esgote o limite assim que o Windows voltar.
+    let ticks = 0, timedOut = false;
+    const timer = setInterval(() => {
+      if (++ticks < 60) return;
+      clearInterval(timer);
+      timedOut = child.kill();
+    }, 10000);
+    child.once("error", error => {
+      clearInterval(timer);
+      fail(error);
+    });
+    child.once("close", (code, signal) => {
+      clearInterval(timer);
+      if (code === 0 && hasGraph()) return done();
+      const reason = timedOut ? "tempo limite de 10 minutos atingido"
+        : signal ? "interrompido por " + signal
+        : code === 0 ? "graph.json ausente"
+        : code == null ? "encerrado sem código de saída" : "código de saída " + code;
+      const seconds = Math.round((Date.now() - started) / 1000);
+      fail(new Error(`graphify update — ${reason} (após ${seconds} s).`));
     });
   });
-  const schedule = createQueue(refresh, report);
+}
+
+function startWatcher(binary = "graphify", background = false) {
+  if (readState()) throw new Error("Já há um monitor Graphify neste clone.");
+  mkdirSync("graphify-out", { recursive: true });
+  const mode = background ? "background" : "foreground";
+  let lastFailure, lastSuccess;
+  const report = (status, error) => {
+    const at = new Date().toISOString();
+    if (error) lastFailure = { at, message: error.message };
+    if (status === "ready") lastSuccess = at;
+    writeFileSync(stateFile, JSON.stringify({ pid: process.pid, mode, status, at, lastSuccess, lastFailure }));
+  };
+  const schedule = createQueue(() => refreshGraph(binary, background), report);
   watch(".", { recursive: true }, (event, file) => {
     if (relevantChange(file, event)) schedule();
   });
@@ -91,7 +117,7 @@ function startWatcher(binary = "graphify") {
     const now = new Date();
     utimesSync(stateFile, now, now);
   }, 30000).unref();
-  console.log("Graphify ativo neste clone. Use Ctrl+C para encerrar o monitor em primeiro plano.");
+  if (!background) console.log("Graphify ativo neste clone. Use Ctrl+C para encerrar o monitor em primeiro plano.");
 }
 
 async function synchronize() {
@@ -108,6 +134,7 @@ async function synchronize() {
 
 async function main([operation, ...args]) {
   if (operation === "--watch") return startWatcher(args[0]);
+  if (operation === "--background") return startWatcher(args[0], true);
   if (operation === "--status") {
     console.log("Monitor Graphify", readState() ?? "inativo");
     const result = spawnSync("graphify", ["hook", "status"], graphifyOptions());
