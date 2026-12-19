@@ -1423,65 +1423,8 @@ async function runMonthlyCycle(publishers: PublisherData[], todayRef?: Date): Pr
         }
     }
 
-    // --- M2: RECONVITE DELICADO MENSAL — requestedNoParticipation (1 botão nativo) ---
-    // NÃO enviar para quem está inativo ou com flag NÃO APTO (isNotQualified)
-    const noParticipationPubs = publishers.filter(
-        p => p.isServing && p.requestedNoParticipation && p.phone && !p.isNotQualified
-    );
-    for (const pub of noParticipationPubs) {
-        const dispatchKey = `RECONVITE_MENSAL_${currentMonth}_${pub.id}`;
-        if (await checkDispatched(pub.id, dispatchKey)) continue;
-
-        const dearLabel = pub.gender === 'sister' ? 'Querida irmã' : 'Querido irmão';
-        const greeting = getGreeting();
-        const portalUrl = `${APP_BASE_URL}/?portal=preferences&action=rejoin&pubId=${pub.id}`;
-        const msg =
-            `${greeting}, ${dearLabel} *${pub.name}*! 🌸\n\n` +
-            `Notamos com todo carinho que você pediu para não participar nas designações da Reunião Nossa Vida e Ministério Cristão. ` +
-            `Apenas como um lembrete delicado: caso já se sinta à vontade para voltar a participar, basta tocar no botão abaixo.\n\n` +
-            `Se preferir continuar como está no momento, fique totalmente tranquilo(a) — não precisa responder nada. ` +
-            `Fique certo(a) do nosso apoio! (Salmo 134:3) 🙏\n\n` +
-            `_Caso esteja no computador e o botão não apareça, também pode atualizar por aqui:_\n${portalUrl}`;
-
-        let sendRes = await sendButtonActionsViaEdge(pub.phone, msg, [
-            { id: `REVERTER_NAO_PARTICIPAR:${pub.id}`, type: 'REPLY', label: '✅ Voltar a participar' },
-        ]);
-        if (!sendRes.ok) {
-            sendRes = await sendTextViaEdge(pub.phone, msg);
-        }
-        await logDispatchDirect(pub.id, dispatchKey, pub.phone, sendRes.ok ? 'SUCCESS' : 'ERROR', sendRes.messageId, pub.id);
-        if (sendRes.ok) reports.push(`🔁 Reconvite mensal enviado para ${pub.name} (não participa).`);
-    }
-
-    // --- M3: RECONVITE DELICADO MENSAL — isHelperOnly (1 botão nativo) ---
-    // NÃO enviar para quem está inativo ou com flag NÃO APTO (isNotQualified)
-    const helperOnlyPubs = publishers.filter(
-        p => p.isServing && p.isHelperOnly && p.phone && !p.isNotQualified
-    );
-    for (const pub of helperOnlyPubs) {
-        const dispatchKey = `RECONVITE_HELPER_${currentMonth}_${pub.id}`;
-        if (await checkDispatched(pub.id, dispatchKey)) continue;
-
-        const dearLabel = pub.gender === 'sister' ? 'Querida irmã' : 'Querido irmão';
-        const greeting = getGreeting();
-        const portalUrl = `${APP_BASE_URL}/?portal=preferences&action=full-participation&pubId=${pub.id}`;
-        const msg =
-            `${greeting}, ${dearLabel} *${pub.name}*! 🌸\n\n` +
-            `Notamos com todo carinho que consta no seu cadastro a opção de participar *apenas como Ajudante* nas partes de estudantes da Reunião Nossa Vida e Ministério Cristão. ` +
-            `Apenas como um lembrete delicado: caso já se sinta à vontade para participar também como Titular, basta tocar no botão abaixo.\n\n` +
-            `Se preferir continuar participando só como ajudante no momento, fique totalmente tranquilo(a) — não precisa responder nada. ` +
-            `Agradecemos muito pelo seu apoio! (Salmo 134:3) 🙏\n\n` +
-            `_Caso esteja no computador e o botão não apareça, também pode atualizar por aqui:_\n${portalUrl}`;
-
-        let sendRes = await sendButtonActionsViaEdge(pub.phone, msg, [
-            { id: `REVERTER_SO_AJUDANTE:${pub.id}`, type: 'REPLY', label: '✅ Aceitar ser Titular também' },
-        ]);
-        if (!sendRes.ok) {
-            sendRes = await sendTextViaEdge(pub.phone, msg);
-        }
-        await logDispatchDirect(pub.id, dispatchKey, pub.phone, sendRes.ok ? 'SUCCESS' : 'ERROR', sendRes.messageId, pub.id);
-        if (sendRes.ok) reports.push(`🔁 Reconvite mensal enviado para ${pub.name} (só ajudante).`);
-    }
+    // M2/M3 legados desativados: reconvites precisam de autorizacao expressa separada.
+    // M4 continua sendo o relatorio distinto para a lideranca.
 
     // --- M4: RELATÓRIO À COMISSÃO DE SERVIÇO ---
     const impedidos = publishers.filter(p => p.isNotQualified);

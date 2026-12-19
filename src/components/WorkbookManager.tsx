@@ -818,7 +818,7 @@ export function WorkbookManager({ publishers, isActive, initialPartId, focusPart
         }
     };
 
-    const executePublisherUpdate = async (partId: string, newId: string, newName: string, part: WorkbookPart) => {
+    const executePublisherUpdate = async (partId: string, newId: string, newName: string, part: WorkbookPart, requirePersistence = false) => {
         try {
 
             // Determinar novos valores e se precisa mudar status
@@ -892,6 +892,8 @@ export function WorkbookManager({ publishers, isActive, initialPartId, focusPart
             console.error('Erro ao atualizar publicador:', e);
             const msg = e instanceof Error ? e.message : 'Erro desconhecido';
 
+            if (requirePersistence) throw e;
+
             if (msg.includes('Failed to fetch dynamically imported module')) {
                 console.warn('[WorkbookManager] Refreshing page to load new app version...');
                 window.location.reload();
@@ -912,11 +914,11 @@ export function WorkbookManager({ publishers, isActive, initialPartId, focusPart
 
         try {
             // 1. Otimismo na UI
-            await executePublisherUpdate(partId, newId, newName, part);
+            const { replacementOrchestratorService } = await import('../services/replacementOrchestratorService');
+            await replacementOrchestratorService.assertManualReplacementStillEligible(part, newId || undefined);
+            await executePublisherUpdate(partId, newId, newName, part, true);
 
             console.log('[ManualReplacement] Update otimista concluído. Iniciando Orchestrator com opções:', options);
-
-            const { replacementOrchestratorService } = await import('../services/replacementOrchestratorService');
 
             // Define o provider local que tira a "foto" da S-89 via PDF.js (já importado neste arquivo)
             const s89LocalProvider = async (
@@ -929,7 +931,7 @@ export function WorkbookManager({ publishers, isActive, initialPartId, focusPart
                 return generateS89PngBase64(titularPartForPdf, assistantNameForPdf, undefined, isStudent);
             };
 
-            await replacementOrchestratorService.executeManualReplacement(
+            const replacementOutcome = await replacementOrchestratorService.executeManualReplacement(
                 partId,
                 newId,
                 newName,
@@ -940,6 +942,9 @@ export function WorkbookManager({ publishers, isActive, initialPartId, focusPart
                 { ...options, actorName },
                 s89LocalProvider
             );
+            if (replacementOutcome.pauseSaved === false) {
+                setError('Troca registrada, mas a pausa nao foi confirmada. Revise o cadastro sem repetir a troca.');
+            }
 
         } catch (e) {
             console.error('Erro ao processar substituição manual:', e);

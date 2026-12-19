@@ -228,7 +228,7 @@ export function ManualReplacementModal({
                             style={{ marginTop: '3px', width: '16px', height: '16px', accentColor: '#EF4444' }}
                         />
                         <div>
-                            <div style={{ color: '#F8FAFC', fontWeight: '500' }}>Pausar publicador retirado (tempo indeterminado)?</div>
+                            <div style={{ color: '#F8FAFC', fontWeight: '500' }}>Pausar publicador retirado por tempo indeterminado (decisão administrativa)?</div>
                             <div style={{ fontSize: '0.78rem', color: '#94A3B8' }}>Atualiza o cadastro definindo como Indisponível/Ausente (e bloqueia nesta semana).</div>
                         </div>
                     </label>

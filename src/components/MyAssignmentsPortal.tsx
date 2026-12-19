@@ -18,6 +18,7 @@
  */
 
 import { useState, useEffect, useMemo, useCallback } from 'react';
+import { ReinviteConsentCard } from './ReinviteConsentCard';
 import { supabase } from '../lib/supabase';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
@@ -712,6 +713,10 @@ export function MyAssignmentsPortal({ publisherId, token }: Props) {
                         })}
                     </div>
                 ))
+            )}
+
+            {import.meta.env.VITE_RVM_REINVITE_CONSENT === '1' && !isAdminAccess && (
+                <ReinviteConsentCard key={publisherId} publisherId={publisherId} token={token} />
             )}
 
             {/* Footer: availability + sign out */}

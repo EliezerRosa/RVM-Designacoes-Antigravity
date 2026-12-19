@@ -465,7 +465,10 @@ export function PublisherStatusForm({ token, isAdminAccess = false, partsLoader,
         await Promise.all(ids.map(async id => {
             const original = publishers.find(p => p.id === id);
             if (!original) return;
-            const updated = getEffective(original);
+            const effective = getEffective(original);
+            const updated = !original.isIndefinitelyPaused && effective.isIndefinitelyPaused
+                ? { ...effective, indefinitePauseOrigin: changes.get(id)?.indefinitePauseOrigin ?? ('administrative' as const) }
+                : effective;
             try {
                 await api.updatePublisher(updated);
                 setPublishers(prev => prev.map(p => p.id === id ? updated : p));
@@ -1080,6 +1083,19 @@ export function PublisherStatusForm({ token, isAdminAccess = false, partsLoader,
                                                         disabled={!canEditOtherStatus || !eff.isIndefinitelyPaused}
                                                         style={reasonInputStyle(!canEditOtherStatus || !eff.isIndefinitelyPaused)}
                                                     />
+                                                    {isAdminAccess && eff.isIndefinitelyPaused && (
+                                                        <select
+                                                            aria-label="Origem da pausa"
+                                                            value={changes.get(pub.id)?.indefinitePauseOrigin ??
+                                                                (pub.isIndefinitelyPaused ? pub.indefinitePauseOrigin ?? 'unknown' : 'administrative')}
+                                                            disabled={!canEditOtherStatus}
+                                                            onChange={e => setField(pub.id, 'indefinitePauseOrigin', e.target.value)}
+                                                        >
+                                                            <option value="administrative">Administrativa</option>
+                                                            <option value="voluntary">Voluntaria (pedido confirmado)</option>
+                                                            <option value="unknown">Origem desconhecida</option>
+                                                        </select>
+                                                    )}
                                                 </td>
                                                 <td style={tdCenter}>
                                                     <Toggle
