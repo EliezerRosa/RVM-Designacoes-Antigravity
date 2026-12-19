@@ -83,6 +83,7 @@ export interface Publisher {
     requestedNoParticipation?: boolean; // "PEDIRAM PARA NÃO PARTICIPAR"
     noParticipationReason?: string;     // Motivo (ex: "Viagem", "Problemas pessoais")
     isIndefinitelyPaused?: boolean;     // Pausa por tempo indeterminado (definido pelo admin)
+    indefinitePauseOrigin?: 'voluntary' | 'administrative' | 'unknown';
     indefinitePauseReason?: string;     // Motivo da pausa por tempo indeterminado
     /**
      * Regra temporária (1-shot) pós-pedido de inversão Titular → Ajudante em demonstração FSM:

@@ -409,7 +409,9 @@ export const replacementOrchestratorService = {
             ? part.resolvedPublisherId
             : undefined;
 
+        let pauseSaved: boolean | null = null;
         if (options.pauseOldPublisher) {
+            pauseSaved = false;
             const oldPub = findPublisherByNameOrId(publishers, [oldPublisherName, part.substitutedPublisherName], oldPublisherId);
             if (oldPub) {
                 console.log(`[ReplacementOrchestrator] Pausando publicador antigo ${oldPub.name}...`);
@@ -418,7 +420,8 @@ export const replacementOrchestratorService = {
                 const { data: dbPub } = await supabase.from('publishers').select('data').eq('id', oldPub.id).single();
                 if (dbPub && dbPub.data) {
                     const newData = { ...dbPub.data, isIndefinitelyPaused: true, indefinitePauseReason: pauseReasonToSave };
-                    await supabase.from('publishers').update({ data: newData }).eq('id', oldPub.id);
+                    const pause = await supabase.from('publishers').update({ data: newData }).eq('id', oldPub.id).select('id').maybeSingle();
+                    pauseSaved = !pause.error && Boolean(pause.data);
                 }
             }
         }
@@ -488,7 +491,27 @@ export const replacementOrchestratorService = {
             console.warn('[ReplacementOrchestrator] Falha ao importar s140PackageService:', s140Err);
         }
 
-        return { success: true };
+        return { success: true, pauseSaved };
+    },
+
+    async assertManualReplacementStillEligible(part: WorkbookPart, candidateId: string | undefined) {
+        if (!candidateId) return;
+        const [freshPart, candidate] = await Promise.all([
+            supabase.from('workbook_parts').select('resolved_publisher_id,status').eq('id', part.id).single(),
+            supabase.from('publishers').select('data').eq('id', candidateId).single(),
+        ]);
+        if (freshPart.error || !freshPart.data || candidate.error || !candidate.data?.data) {
+            throw new Error('Nao foi possivel revalidar a troca. Recarregue a Apostila.');
+        }
+        if ((freshPart.data.resolved_publisher_id || null) !== (part.resolvedPublisherId || null) ||
+            (part.status && freshPart.data.status !== part.status)) {
+            throw new Error('A designacao mudou enquanto o modal estava aberto. Recarregue e selecione novamente.');
+        }
+        const status = candidate.data.data;
+        if (status.isServing === false || status.isNotQualified === true ||
+            status.isIndefinitelyPaused === true || status.requestedNoParticipation === true) {
+            throw new Error('O substituto nao esta mais elegivel para esta troca.');
+        }
     },
 
     async directExecutePublisherUpdate(

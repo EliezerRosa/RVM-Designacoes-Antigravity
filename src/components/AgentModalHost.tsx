@@ -343,17 +343,18 @@ export default function AgentModalHost({ modal, onClose, publishers, weekParts, 
                 const handleConfirmReplacement = async (options: ManualReplacementConfirmOptions) => {
                     try {
                         // 1. Executar no banco via Hand unificada
+                        const { replacementOrchestratorService } = await import('../services/replacementOrchestratorService');
+                        await replacementOrchestratorService.assertManualReplacementStillEligible(part, newId || undefined);
                         const designationRes = await unifiedActionService.executeDesignation(partId, newName, 'MANUAL', 'Substituição Manual via Agente', newId || undefined);
                         if (!designationRes.success) {
                             throw new Error(designationRes.error || 'Falha ao gravar nova designação.');
                         }
 
                         // 2. Delegar bloqueio M-12 + notificações Z-API + S-89 + resumo ao mesmo orchestrator do WorkbookManager (R3)
-                        const { replacementOrchestratorService } = await import('../services/replacementOrchestratorService');
                         const { generateS89PngBase64 } = await import('../services/s89Generator');
                         const allParts = Object.values(weekParts).flat();
 
-                        await replacementOrchestratorService.executeManualReplacement(
+                        const replacementOutcome = await replacementOrchestratorService.executeManualReplacement(
                             partId,
                             newId,
                             newName,
@@ -368,6 +369,9 @@ export default function AgentModalHost({ modal, onClose, publishers, weekParts, 
 
                         if (onDataChange) onDataChange();
                         handleClose();
+                        if (replacementOutcome.pauseSaved === false) {
+                            alert('Troca registrada, mas a pausa nao foi confirmada. Revise o cadastro sem repetir a troca.');
+                        }
                     } catch (e) {
                         alert('Erro ao processar substituição: ' + (e instanceof Error ? e.message : String(e)));
                     }
