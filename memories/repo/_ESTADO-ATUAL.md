@@ -1799,3 +1799,6 @@ Para elevar o monitoramento ao mais alto padrão de usabilidade e governança te
 Em 19/12/2026, o servidor local rvm_graphify voltou a responder após instalar graphifyy[mcp]==0.9.112 no ambiente uv da ferramenta. A chamada MCP direta a graph_stats retornou 6.358 nós e 15.220 arestas no mapa de 89d0cb3, possivelmente defasado. Sem regeneração. Reabrir o Codex para testar a integração em nova sessão.
 
 U4 em 19/12/2026 — [Proposta de busca por nome no celular](memories/session/proposta-u4-celular.md) registrada para discussão. Implementação em aberto.
+
+### 19/12/2026 — Análise dos reconvites Z-API
+Graphify e conferência de cron-whatsapp-reminders (runMonthlyCycle e runWeeklyCycle), PublisherStatusForm e zapi-smart-webhook. Supabase consultado somente para leitura. Último RECONVITE_MENSAL registrado em 01/09, sem registros de outubro a dezembro. LEMBRETE_PAUSADOS interno registrado em 19/12. A causa da interrupção permanece aberta. O ciclo exige a manhã do dia 1 e não recupera dias perdidos. O filtro exclui inativos e impedidos, mas não verifica pausa administrativa. Distinguir origem voluntária explicitamente antes de oferecer retorno e preservar restrições da CS/Admin. Sem alteração funcional ou envio.
