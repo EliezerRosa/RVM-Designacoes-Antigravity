@@ -1791,3 +1791,7 @@ Para elevar o monitoramento ao mais alto padrão de usabilidade e governança te
 - Todas as IDEs do operador utilizam este mesmo workspace local único (`C:\Antigravity - RVM Designações\rvm-designacoes-unified`), já limpo e realinhado a `origin/main` (nenhum realinhamento pendente em outras IDEs). Permanecem apenas acompanhamentos externos fora do código (dispositivo WhatsApp antigo e resposta do GitHub Support).
 - Pendências e decisões de integrações externas locais continuam exclusivamente em `docs-local/_ESTADO-LOCAL.md`; não misturar com o backlog público do RVM.
 
+
+## Graphify MCP em 19/12/2026
+
+Em 19/12/2026, o servidor local rvm_graphify voltou a responder após instalar graphifyy[mcp]==0.9.112 no ambiente uv da ferramenta. A chamada MCP direta a graph_stats retornou 6.358 nós e 15.220 arestas no mapa de 89d0cb3, possivelmente defasado. Sem regeneração. Reabrir o Codex para testar a integração em nova sessão.
