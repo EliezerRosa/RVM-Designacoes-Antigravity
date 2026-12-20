@@ -1,5 +1,6 @@
 # Status Atual do Projeto — RVM Designações
 
+> 20/12/2026 — [Consulta do Graphify](memories/session/consulta-20261220.md) confirma U4 como próxima etapa.
 > **Pendências em 19/12/2026** — A próxima etapa do Plano 2 é a U4 (celular e Conversa). A fila registra duas pendências de relatórios, consolidação dos atrasados no S-1 e visão anual do S-4 por ano de serviço. A U5 é opcional. Nenhum bloqueio registrado. O MCP Graphify respondeu na nova sessão. [Conferência e limites da verificação](memories/session/graphify-mcp-20261219.md).
 
 > **Contexto no VS Code (18/12/2026)** — Use `Graphify.code-workspace` para abrir a raiz do clone. Mantenha **IDE context** desligado no Codex. Claude Code, Codex e Copilot Chat compartilham o controle de terminal e leitura.
