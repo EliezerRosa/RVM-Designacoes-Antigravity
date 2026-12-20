@@ -160,11 +160,15 @@ export async function auditAndFlagIneligiblePartsForPublisher(
 
     const { data: rows, error } = await supabase
         .from('workbook_parts')
-        .select('id, week_id, week_display, date, section, tipo_parte, modalidade, titulo_parte, descricao_parte, detalhes_parte, seq, funcao, duracao, hora_inicio, hora_fim, raw_publisher_name, resolved_publisher_id, resolved_publisher_name, status, needs_reassignment, reassignment_reason, reassignment_marked_at, reassignment_incident_id, reassignment_kind, reassignment_resolution, is_chairman_derived')
+        .select('id, week_id, week_display, date, section, tipo_parte, modalidade, part_title, descricao, detalhes_parte, seq, funcao, duracao, hora_inicio, hora_fim, raw_publisher_name, resolved_publisher_id, resolved_publisher_name, status, needs_reassignment, reassignment_reason, reassignment_marked_at, reassignment_incident_id, reassignment_kind, reassignment_resolution, is_chairman_derived')
         .eq('resolved_publisher_id', publisher.id)
         .gte('week_id', todayMonday);
 
-    if (error || !rows || rows.length === 0) return out;
+    if (error) {
+        console.error('[PublisherEligibilityAudit] Erro ao consultar workbook_parts:', error);
+        return out;
+    }
+    if (!rows || rows.length === 0) return out;
 
     const newlyFlaggedParts: Array<{ part: WorkbookPart; reason: string; kind: 'removed' | 'privilege'; incidentId: string }> = [];
     const recoveredParts: Array<{ part: WorkbookPart; incidentId: string | null }> = [];
@@ -185,8 +189,8 @@ export async function auditAndFlagIneligiblePartsForPublisher(
             section: String(row.section || ''),
             tipoParte,
             modalidade: String(row.modalidade || '') || getModalidadeFromTipo(tipoParte, String(row.section || '')),
-            tituloParte: String(row.titulo_parte || ''),
-            descricaoParte: String(row.descricao_parte || ''),
+            tituloParte: String(row.part_title || ''),
+            descricaoParte: String(row.descricao || ''),
             detalhesParte: String(row.detalhes_parte || ''),
             seq: Number(row.seq || 0),
             funcao: String(row.funcao || '') === 'Ajudante' ? 'Ajudante' : 'Titular',
