@@ -4,13 +4,12 @@
 --            (direcionando à aba de designações do publicador em foco via placeholder)
 -- ============================================================================
 
-INSERT INTO app_settings (key, value, description)
+INSERT INTO public.app_settings (key, value)
 VALUES (
     'external_app_link_config',
     jsonb_build_object(
         'buttonText', 'Abrir Designações',
         'url', 'https://app.hourglass-app.com/'
-    ),
-    'Configuração neutra do botão que abre o app externo para partes individuais com 1 titular (suporta {{publisher_id}}, {{phone}}, {{part_id}})'
+    )
 )
 ON CONFLICT (key) DO NOTHING;
