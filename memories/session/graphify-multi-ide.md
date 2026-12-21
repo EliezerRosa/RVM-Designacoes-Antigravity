@@ -20,6 +20,12 @@ DECISÃO: Associar consultas locais a leituras reconhecidas por cliente, sessão
 
 O resumo fica em `npm run graphify:audit`. As evidências locais são eventos pseudonimizados e dispensam modelos de IA. O limite inicial é de oito operações reconhecidas por consulta. A documentação registra a fórmula de conformidade, a estimativa hipotética de volume e as limitações dos hooks. Os registros não medem créditos faturados.
 
+## Estado de produção e deploys · 21/12/2026
+
+DECISÃO: Manter o snapshot de deploy em produção separado do grafo nativo (`graphify-out/deploy-status.json`), sob demanda (`npm run graphify:deploy`) e exibido em modo somente-leitura no `npm run graphify:status`. | id=RVM-DEPLOY | arquivos=scripts/graphify-deploy.mjs,scripts/graphify-watch.mjs
+
+O coletor cruza o `HEAD` local com Vercel (UI 1/2/3 e UI 4 + `CORE_LOCK.json`), GitHub Actions (Pages e Gate CI) e Supabase (Edge Functions e migrations), com cache local de 2 minutos, zero segredos persistidos e zero chamadas de IA.
+
 ## Pendências locais · 18/12/2026
 
 DECISÃO: Manter o índice de pendências local e separado do grafo nativo para preservar as atualizações estruturais. | id=RVM-GRAFO | arquivos=scripts/graphify-tasks.mjs

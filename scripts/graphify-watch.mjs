@@ -161,6 +161,14 @@ async function main([operation, ...args]) {
     console.log("Monitor Graphify", readState() ?? "inativo");
     const result = spawnSync("graphify", ["hook", "status"], graphifyOptions());
     if (result.error) throw result.error;
+    try {
+      const { readCachedDeploySnapshot, formatDeploySummaryLines } = await import("./graphify-deploy.mjs");
+      for (const line of formatDeploySummaryLines(readCachedDeploySnapshot(process.cwd()))) {
+        console.log(line);
+      }
+    } catch {
+      // Snapshot de produção é auxiliar e opcional
+    }
     process.exitCode = result.status ?? 1;
     return;
   }
