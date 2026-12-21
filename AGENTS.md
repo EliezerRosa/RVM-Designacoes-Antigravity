@@ -24,16 +24,17 @@ O uso do grafo local do Graphify é **regra obrigatória e axioma irrefutável**
 
 1. **Verificação Obrigatória do Monitor de Atualização (SEMPRE primeiro)**:
    - Antes de buscar contexto técnico ou alterar código, execute na raiz do repositório `npm run graphify:status` e confirme que o monitor de atualização automática em segundo plano (`status: 'ready'`, `failures: 0`) e, no Windows, a tarefa agendada/serviço `RVM-Graphify-*` (`Running`/`Ready`) estão ativos.
-   - Se o monitor estiver parado, degradado ou ausente, avise imediatamente o usuário e restaure (`npm run graphify:watch:install` ou `npm run graphify:update`) antes de prosseguir.
-2. **Consulta Obrigatória ao Grafo Antes do Código**:
+2. **Viabilizar e Efetivar o Update do Graphify (Informando O Quê e Por Quê)**:
+   - Caso o monitor esteja parado, degradado, ausente ou o mapa esteja defasado frente a mudanças recentes, **viabilize a restauração** (`npm run graphify:watch:install` se necessário) e **efetive o update do mapa** (`npm run graphify:update`) antes de prosseguir, **informando explicitamente ao usuário o que foi feito e o porquê**.
+3. **Consulta Obrigatória ao Grafo Antes do Código**:
    - Após ler o estado canônico, **todos os modelos, agentes e subagentes** DEVEM consultar o mapa antes de buscar contexto sobre código, arquitetura, dependências ou impacto, executando na raiz do repositório em comando separado:
      `npm run graphify:query -- "<símbolo ou tema>"`
    - Repita ao mudar de tarefa/tema ou ao atingir oito chamadas de leitura ou busca. Confirme os achados nos arquivos ativos apontados pelo grafo antes de concluir.
    - Para aprofundar, use `graphify affected "<símbolo>"`, `graphify explain "<símbolo>"` ou `graphify path "<A>" "<B>"`. Reserve o relatório completo para análises amplas.
-3. **Grafo Insuficiente Exige Justificativa e Aval Explícito Antes de Alternativas**:
+4. **Grafo Insuficiente Exige Justificativa e Aval Explícito Antes de Alternativas**:
    - Caso a IDE ou o modelo entenda que o grafo **não atende contexto suficiente** (ou precise ir direto ao código-fonte sem consulta válida, usar `grep`/busca direta ou qualquer alternativa fora do grafo), é **PROIBIDO** prosseguir por conta própria.
    - O agente DEVE primeiro apresentar evidências do que o grafo retornou, **explicar claramente por que o grafo não é suficiente** e **pedir aval explícito do usuário** para continuar com a alternativa (aguardando aprovação para cada arquivo ou estratégia antes de executar).
-4. **Regras de Ambiente, Pendências e Custo Zero**:
+5. **Regras de Ambiente, Pendências e Custo Zero**:
    - No VS Code, abra `Graphify.code-workspace`. Para Claude Code, Codex e Chat, mantenha o contexto automático desligado e não anexe abas nem seleções antes da consulta. No Codex, confira o controle **IDE context** antes de iniciar a conversa. A mesma política vale para comandos de terminal, interpretadores e ferramentas de leitura.
    - Use `npm run graphify:audit` para conferir a conformidade local ([documentação de auditoria](README.md#auditoria-local)) e `npm run graphify:tasks` para prioridades/bloqueios ([formato de pendências](README.md#pendências)).
    - Ao receber `/graphify`, consulte primeiro a skill instalada ou [as instruções versionadas](.claude/skills/graphify/SKILL.md).
