@@ -26,6 +26,8 @@ export interface AssignmentDispatchInput {
 export interface ExternalAppLinkConfig {
   buttonText: string;
   url: string;
+  externalOriginLabel?: string;
+  internalOriginLabel?: string;
 }
 
 export const DEFAULT_EXTERNAL_APP_CONFIG: ExternalAppLinkConfig = {

@@ -4,12 +4,39 @@ import { communicationService } from './communicationService';
 import { publisherDirectoryService } from './publisherDirectoryService';
 import { buildUpcomingAssignmentsSummary } from './publisherUpcomingAssignmentsService';
 import { isS140AuthorizedRecipient } from '../core/dispatch/assignmentDispatchClassifier';
+import {
+    appendNotificationOrigin,
+    resolveNotificationOriginLabels,
+    type NotificationOriginLabels,
+} from '../utils/notificationOrigin';
 import type { WorkbookPart, Publisher } from '../types';
 
 export type DispatchType = 'RECIBO_S89' | 'LEMBRETE_D7' | 'LEMBRETE_D2' | 'LEMBRETE_D1' | 'RECUSA_ALERTA' | 'PUBLICACAO_S89' | 'COBRANCA_D9' | 'RESUMO_DESIGNAGOES_FUTURAS';
 
 class ZApiOrchestrator {
     private waService = createWhatsAppAutoServiceFromEnv();
+    private originLabelsCache: { value: NotificationOriginLabels; expiresAt: number } | null = null;
+
+    async getNotificationOriginLabels(): Promise<NotificationOriginLabels> {
+        const now = Date.now();
+        if (this.originLabelsCache && now < this.originLabelsCache.expiresAt) {
+            return this.originLabelsCache.value;
+        }
+        try {
+            const { data } = await supabase
+                .from('app_settings')
+                .select('value')
+                .eq('key', 'external_app_link_config')
+                .maybeSingle();
+            const resolved = resolveNotificationOriginLabels(
+                (data?.value as Record<string, unknown> | null) || null
+            );
+            this.originLabelsCache = { value: resolved, expiresAt: now + 60_000 };
+            return resolved;
+        } catch {
+            return resolveNotificationOriginLabels(null);
+        }
+    }
 
     async isAutomationActive(): Promise<boolean> {
         try {
@@ -183,12 +210,16 @@ class ZApiOrchestrator {
 
         const roleText = isNewSubstituteAjudante ? 'Ajudante' : 'Titular';
         const phoneText = newSubstitutePhone ? `\n📞 Contato: ${newSubstitutePhone}` : '';
+        const originLabels = await this.getNotificationOriginLabels();
 
-        const msg = `🔄 *Ajuste na Programação — Reunião Vida e Ministério*\n\n` +
+        const msg = appendNotificationOrigin(
+            `🔄 *Ajuste na Programação — Reunião Vida e Ministério*\n\n` +
             `Olá, ${partnerName}! Saudações.\n\n` +
             `Informamos que houve uma alteração na sua parte de *${partType}* para a reunião de *${partDate}*.\n\n` +
             `Seu novo companheiro de designação (${roleText}) será: *${newSubstituteName}*${phoneText}\n\n` +
-            `Pedimos a gentileza de entrarem em contato com antecedência para alinharem os ensaios. Que Jeová abençoe o preparo de vocês! 🙏`;
+            `Pedimos a gentileza de entrarem em contato com antecedência para alinharem os ensaios. Que Jeová abençoe o preparo de vocês! 🙏`,
+            `${originLabels.internal} (Painel)`
+        );
 
         const result = await this.sendTextDirect(partnerPhone, msg);
         await this.logDispatch(null, 'ALERTA_PARCEIRO', partnerPhone, result.success ? 'SUCCESS' : 'ERROR: ' + result.error, result.messageId);
@@ -204,10 +235,14 @@ class ZApiOrchestrator {
     ): Promise<boolean> {
         if (!oldPhone) return false;
 
-        const msg = `🔄 *Ajuste na Programação — Reunião Vida e Ministério*\n\n` +
+        const originLabels = await this.getNotificationOriginLabels();
+        const msg = appendNotificationOrigin(
+            `🔄 *Ajuste na Programação — Reunião Vida e Ministério*\n\n` +
             `Prezado(a) ${oldName}, saudações.\n\n` +
             `Informamos que, devido a uma necessidade de ajuste na programação da reunião de *${partDate}*, a parte de *${partType}* foi redesignada para outro publicador.\n\n` +
-            `Portanto, você não precisará mais realizar esta designação. Agradecemos imensamente a sua disposição e cooperação! Que Jeová abençoe seu serviço. 🙏`;
+            `Portanto, você não precisará mais realizar esta designação. Agradecemos imensamente a sua disposição e cooperação! Que Jeová abençoe seu serviço. 🙏`,
+            `${originLabels.internal} (Painel)`
+        );
 
         const result = await this.sendTextDirect(oldPhone, msg);
         await this.logDispatch(partId || null, 'ALERTA_REMOCAO', oldPhone, result.success ? 'SUCCESS' : 'ERROR: ' + result.error, result.messageId, publisherId);

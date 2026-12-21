@@ -34,6 +34,25 @@ function jsonResp(req: Request, status: number, body: Record<string, unknown>): 
   });
 }
 
+const DEFAULT_INTERNAL_ORIGIN_LABEL = "App-Nosso";
+
+async function getInternalOriginLabel(): Promise<string> {
+  try {
+    const { data } = await supabase
+      .from("app_settings")
+      .select("value")
+      .eq("key", "external_app_link_config")
+      .maybeSingle();
+    const val = data?.value as Record<string, unknown> | null;
+    if (val && typeof val.internalOriginLabel === "string" && val.internalOriginLabel.trim()) {
+      return val.internalOriginLabel.trim();
+    }
+  } catch {
+    /* ignore */
+  }
+  return DEFAULT_INTERNAL_ORIGIN_LABEL;
+}
+
 function getGreeting(): string {
   const now = new Date();
   const brasiliaHour = (now.getUTCHours() - 3 + 24) % 24;
@@ -475,6 +494,16 @@ serve(async (req) => {
   const partnerHonorific = getHonorific(partnerData.gender);
   const titularHonorific = getHonorific(titularData.gender);
   const forwardedByLeadership = shell === "classic_rvm" || shell === "desktop_suite";
+  const channelLabel =
+    shell === "conversa"
+      ? "UI 2 (Conversa)"
+      : shell === "mobile"
+      ? "UI 3 (Mobile)"
+      : shell === "classic_rvm"
+      ? "UI 1 (Clássico)"
+      : "UI 4 (Desktop)";
+  const internalOriginLabel = await getInternalOriginLabel();
+  const originLine = `📍 *Origem:* ${internalOriginLabel} (${channelLabel})`;
   const introLine = forwardedByLeadership
     ? `A liderança da Reunião Vida e Ministério (${callerDisplayName}) encaminhou o pedido de *${titularName}* (designado(a) como *Titular* da parte *${tipoParte}* na reunião de *${meetingLabel}*) para vocês *inverterem os papéis* nesta apresentação:`
     : `*${titularName}* (designado(a) como *Titular* da parte *${tipoParte}* na reunião de *${meetingLabel}*) perguntou se haveria possibilidade de vocês *inverterem os papéis* nesta apresentação:`;
@@ -486,7 +515,7 @@ serve(async (req) => {
     `• *Novo Titular:* ${partnerName}\n` +
     `• *Novo Ajudante:* ${titularName}\n\n` +
     `⚠️ *Importante:* A troca só será efetivada com a sua confirmação por um dos botões abaixo. Caso prefira manter como está, basta tocar em *"❌ Manter como está"* e nada será alterado.\n\n` +
-    `O que prefere fazer?`;
+    `O que prefere fazer?\n\n${originLine}`;
 
   const partnerSend = await sendViaEdge({
     action: "send-button-actions",
@@ -518,14 +547,6 @@ serve(async (req) => {
 
   // 8B. Log Canônico 5 W's (`activity_logs` -> `admin_get_canonical_5w_log`)
   try {
-    const channelLabel =
-      shell === "conversa"
-        ? "UI 2 (Conversa)"
-        : shell === "mobile"
-        ? "UI 3 (Mobile)"
-        : shell === "classic_rvm"
-        ? "UI 1 (Clássico)"
-        : "UI 4 (Desktop)";
     await supabase.from("activity_logs").insert({
       type: "FSM_INVERSION_REQUESTED",
       publisher_name: forwardedByLeadership ? callerDisplayName : titularName,
@@ -543,7 +564,7 @@ serve(async (req) => {
     const receiptMsg =
       `🔄 *Pedido de Inversão Enviado!*\n\n` +
       `${greeting}, ${titularHonorific} *${titularName}*! Encaminhamos o pedido de inversão de *${tipoParte}* (reunião de *${meetingLabel}*) para *${partnerName}*.\n\n` +
-      `⚠️ *Lembrete:* A inversão depende da confirmação de *${partnerName}* pelo botão no WhatsApp. Enquanto não confirmar (ou caso prefira manter como está), nada será alterado e avisaremos você em seguida. 🙏`;
+      `⚠️ *Lembrete:* A inversão depende da confirmação de *${partnerName}* pelo botão no WhatsApp. Enquanto não confirmar (ou caso prefira manter como está), nada será alterado e avisaremos você em seguida. 🙏\n\n${originLine}`;
     await sendViaEdge({ action: "send-text", phone: titularCleanPhone, message: receiptMsg });
   }
 

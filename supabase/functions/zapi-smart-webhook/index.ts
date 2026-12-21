@@ -44,6 +44,71 @@ interface ZApiPayload {
   };
 }
 
+const DEFAULT_EXTERNAL_ORIGIN_LABEL = "App-Terceiros";
+const DEFAULT_INTERNAL_ORIGIN_LABEL = "App-Nosso";
+
+let originLabelsCache: { value: { external: string; internal: string }; expiresAt: number } | null = null;
+
+function isExternalSyncSource(source?: string | null): boolean {
+  const norm = String(source || "").trim().toLowerCase();
+  return norm === "external_sync" || norm.endsWith("-sync-inbound");
+}
+
+async function getOriginLabelsFromSettings(): Promise<{ external: string; internal: string }> {
+  const now = Date.now();
+  if (originLabelsCache && now < originLabelsCache.expiresAt) {
+    return originLabelsCache.value;
+  }
+  const fallback = {
+    external: DEFAULT_EXTERNAL_ORIGIN_LABEL,
+    internal: DEFAULT_INTERNAL_ORIGIN_LABEL,
+  };
+  try {
+    const { data } = await supabase
+      .from("app_settings")
+      .select("value")
+      .eq("key", "external_app_link_config")
+      .maybeSingle();
+    const val = (data?.value && typeof data.value === "object") ? (data.value as Record<string, unknown>) : null;
+    const resolved = {
+      external:
+        val && typeof val.externalOriginLabel === "string" && val.externalOriginLabel.trim()
+          ? val.externalOriginLabel.trim()
+          : fallback.external,
+      internal:
+        val && typeof val.internalOriginLabel === "string" && val.internalOriginLabel.trim()
+          ? val.internalOriginLabel.trim()
+          : fallback.internal,
+    };
+    originLabelsCache = { value: resolved, expiresAt: now + 60_000 };
+    return resolved;
+  } catch {
+    return fallback;
+  }
+}
+
+function resolveStimulusOriginLabel(
+  payload: any,
+  labels: { external: string; internal: string }
+): string {
+  const meta = payload?.metadata || {};
+  const explicitLabel = typeof meta.source_label === "string" ? meta.source_label.trim() : "";
+  if (explicitLabel) return explicitLabel;
+
+  const src = String(meta.source || "").trim().toLowerCase();
+  if (isExternalSyncSource(src)) return labels.external;
+  if (src === "confirmation-portal") return `${labels.internal} (Portal)`;
+  if (src === "conversa-action-port") return `${labels.internal} (Conversa)`;
+  return `${labels.internal} (WhatsApp)`;
+}
+
+function withOriginFooter(message: string, originLabel: string): string {
+  const trimmed = String(message || "").trimEnd();
+  if (!trimmed) return `📍 *Origem:* ${originLabel}`;
+  if (/📍\s*\*?Origem:?/i.test(trimmed)) return trimmed;
+  return `${trimmed}\n\n📍 *Origem:* ${originLabel}`;
+}
+
 /** Limpa e normaliza telefone para comparação flexível (últimos 8 ou 9 dígitos) */
 function cleanPhoneDigits(raw: string): string {
   if (!raw) return "";
@@ -605,7 +670,7 @@ async function processWebhookPayload(body: any) {
         if (tokRow) {
           allowMetadataLookup = true;
         }
-      } else if (meta.source === "hg-sync-inbound" || meta.source === "conversa-action-port") {
+      } else if (isExternalSyncSource(meta.source) || meta.source === "conversa-action-port") {
         allowMetadataLookup = Boolean(metaPubId || metaHgId);
       }
 
@@ -1045,6 +1110,8 @@ async function processWebhookPayload(body: any) {
     const replyPhone = publisherData?.phone || targetPart?.phone || (senderPhone ? senderPhone.replace(/@.*$/, "") : "");
     const greeting = getGreeting();
     const honorific = getHonorific(publisherData?.gender || targetPart?.gender || "brother");
+    const originLabels = await getOriginLabelsFromSettings();
+    const originLabel = resolveStimulusOriginLabel(payload, originLabels);
 
     // CENÁRIO 0: DECISÃO DA LIDERANÇA (SOMENTE SEC + SRVM + Admin) PARA C.1 (EXCLUSÃO) E C.2 (PRIVILÉGIO)
     if (
@@ -1107,11 +1174,11 @@ async function processWebhookPayload(body: any) {
         actionTaken = "IGNORED_PART_NOT_FOUND";
       } else if (!isAuthorizedLeader) {
         actionTaken = "IGNORED_UNAUTHORIZED_LEADER";
-        outboundReply = `⚠️ ${greeting}, ${honorific} *${pubName}*. Apenas o Secretário, o Superintendente da RVM ou o Admin podem confirmar esta decisão.`;
+        outboundReply = withOriginFooter(`⚠️ ${greeting}, ${honorific} *${pubName}*. Apenas o Secretário, o Superintendente da RVM ou o Admin podem confirmar esta decisão.`, originLabel);
         await dispatchTextMessage(replyPhone, outboundReply);
       } else if (isStaleIncident) {
         actionTaken = "IGNORED_STALE_INCIDENT";
-        outboundReply = `ℹ️ ${greeting}, ${honorific} *${pubName}*. Este botão refere-se a uma pendência anterior de *${tipoParte}*${partDateStr} que já foi encerrada ou substituída por um novo evento. Caso ainda haja pendência aberta, utilize a mensagem mais recente. 🙏`;
+        outboundReply = withOriginFooter(`ℹ️ ${greeting}, ${honorific} *${pubName}*. Este botão refere-se a uma pendência anterior de *${tipoParte}*${partDateStr} que já foi encerrada ou substituída por um novo evento. Caso ainda haja pendência aberta, utilize a mensagem mais recente. 🙏`, originLabel);
         await dispatchTextMessage(replyPhone, outboundReply);
       } else if (alreadyDecided) {
         actionTaken = "ALREADY_RESOLVED";
@@ -1128,6 +1195,7 @@ async function processWebhookPayload(body: any) {
         } else {
           outboundReply = `ℹ️ ${greeting}, ${honorific} *${pubName}*. A parte *${tipoParte}*${partDateStr} já teve uma decisão registrada anteriormente.`;
         }
+        outboundReply = withOriginFooter(outboundReply, originLabel);
         await dispatchTextMessage(replyPhone, outboundReply);
       } else {
         const nowAuthIso = new Date().toISOString();
@@ -1152,12 +1220,12 @@ async function processWebhookPayload(body: any) {
             .eq("id", targetPart.id);
 
           actionTaken = leadershipDecisionKind === "privilege" ? "PRIVILEGE_SWAP_APPROVED" : "EXCLUDED_SWAP_APPROVED";
-          outboundReply = `✅ *Substituição autorizada!*\n\n${greeting}, ${honorific} *${pubName}*! Confirmamos sua autorização para substituir *${currentAssignee}* em *${tipoParte}*${partDateStr}.\n\nO sistema vai selecionar o próximo irmão disponível e enviar o convite em seguida. 🙏`;
+          outboundReply = withOriginFooter(`✅ *Substituição autorizada!*\n\n${greeting}, ${honorific} *${pubName}*! Confirmamos sua autorização para substituir *${currentAssignee}* em *${tipoParte}*${partDateStr}.\n\nO sistema vai selecionar o próximo irmão disponível e enviar o convite em seguida. 🙏`, originLabel);
           await dispatchTextMessage(replyPhone, outboundReply);
 
           await notifyOtherLeadersOfDecision(
             senderPhone,
-            `ℹ️ *Decisão registrada*\n\n*${pubName}* autorizou a substituição automática de *${currentAssignee}* em *${tipoParte}*${partDateStr} (${whenBr}).`
+            withOriginFooter(`ℹ️ *Decisão registrada*\n\n*${pubName}* autorizou a substituição automática de *${currentAssignee}* em *${tipoParte}*${partDateStr} (${whenBr}).`, originLabel)
           );
 
           try {
@@ -1178,12 +1246,12 @@ async function processWebhookPayload(body: any) {
             .eq("id", targetPart.id);
 
           actionTaken = leadershipDecisionKind === "privilege" ? "PRIVILEGE_SWAP_HELD_MANUAL" : "EXCLUDED_SWAP_HELD_MANUAL";
-          outboundReply = `✏️ *Decisão manual registrada!*\n\n${greeting}, ${honorific} *${pubName}*! A parte *${tipoParte}*${partDateStr} (*${currentAssignee}*) permanece reservada para escolha manual no painel, sem novas cobranças automáticas. 🙏`;
+          outboundReply = withOriginFooter(`✏️ *Decisão manual registrada!*\n\n${greeting}, ${honorific} *${pubName}*! A parte *${tipoParte}*${partDateStr} (*${currentAssignee}*) permanece reservada para escolha manual no painel, sem novas cobranças automáticas. 🙏`, originLabel);
           await dispatchTextMessage(replyPhone, outboundReply);
 
           await notifyOtherLeadersOfDecision(
             senderPhone,
-            `ℹ️ *Decisão registrada*\n\n*${pubName}* optou por definir manualmente a substituição de *${currentAssignee}* em *${tipoParte}*${partDateStr} (${whenBr}).`
+            withOriginFooter(`ℹ️ *Decisão registrada*\n\n*${pubName}* optou por definir manualmente a substituição de *${currentAssignee}* em *${tipoParte}*${partDateStr} (${whenBr}).`, originLabel)
           );
         } else {
           // 3ª opção: "❌ Manter esta vez" — mantém a designação atual e dispensa o alerta da fila
@@ -1199,12 +1267,12 @@ async function processWebhookPayload(body: any) {
             .eq("id", targetPart.id);
 
           actionTaken = leadershipDecisionKind === "privilege" ? "PRIVILEGE_KEPT_THIS_TIME" : "EXCLUDED_KEPT_THIS_TIME";
-          outboundReply = `✅ *Designação mantida desta vez!*\n\n${greeting}, ${honorific} *${pubName}*! A parte *${tipoParte}*${partDateStr} permanece com *${currentAssignee}* e o alerta foi encerrado. 🙏`;
+          outboundReply = withOriginFooter(`✅ *Designação mantida desta vez!*\n\n${greeting}, ${honorific} *${pubName}*! A parte *${tipoParte}*${partDateStr} permanece com *${currentAssignee}* e o alerta foi encerrado. 🙏`, originLabel);
           await dispatchTextMessage(replyPhone, outboundReply);
 
           await notifyOtherLeadersOfDecision(
             senderPhone,
-            `ℹ️ *Decisão registrada*\n\n*${pubName}* decidiu *manter desta vez* a designação de *${currentAssignee}* em *${tipoParte}*${partDateStr} (${whenBr}).`
+            withOriginFooter(`ℹ️ *Decisão registrada*\n\n*${pubName}* decidiu *manter desta vez* a designação de *${currentAssignee}* em *${tipoParte}*${partDateStr} (${whenBr}).`, originLabel)
           );
         }
       }
@@ -1341,14 +1409,16 @@ async function processWebhookPayload(body: any) {
               outboundReply = `⚠️ ${greeting}, ${honorific} *${pubName}*. Não foi possível registrar o pedido de inversão no momento. Tente novamente em instantes ou avise o responsável pela reunião.`;
               await dispatchTextMessage(replyPhone, outboundReply);
             } else {
-              const partnerMsg =
+              const partnerMsg = withOriginFooter(
                 `🔄 *Pedido de Inversão de Papéis — Faça Seu Melhor no Ministério*\n\n` +
                 `${greeting}, ${partnerHonorific} *${partnerName}*! 🙏\n\n` +
                 `*${pubName}* (designado(a) como *Titular* da parte *${tipoParte}* na reunião de *${meetingLabel}*) perguntou se haveria possibilidade de vocês *inverterem os papéis* nesta apresentação:\n\n` +
                 `• *Novo Titular:* ${partnerName}\n` +
                 `• *Novo Ajudante:* ${pubName}\n\n` +
                 `Você fica totalmente à vontade para decidir: caso prefira manter como está, basta tocar em *"❌ Manter como está"* e nada será alterado.\n\n` +
-                `O que prefere fazer?`;
+                `O que prefere fazer?`,
+                originLabel
+              );
 
               const partnerSend = await dispatchButtonActions(partnerPhone, partnerMsg, [
                 { id: `ACEITAR_INVERSAO:${insertedReq.id}`, type: "REPLY", label: "✅ Aceitar inversão" },
@@ -1373,10 +1443,12 @@ async function processWebhookPayload(body: any) {
                 publisher_id: partnerId,
               });
 
-              outboundReply =
+              outboundReply = withOriginFooter(
                 `🔄 *Pedido de Inversão Enviado!*\n\n` +
                 `${greeting}, ${honorific} *${pubName}*! Encaminhamos a sua solicitação para *${partnerName}* sobre a parte *${tipoParte}* (reunião de *${meetingLabel}*).\n\n` +
-                `⚠️ *Lembrete:* A inversão depende da aceitação de *${partnerName}*. Caso não aceite, os papéis permanecem exatamente como foram designados e avisaremos você em seguida. 🙏`;
+                `⚠️ *Lembrete:* A inversão depende da aceitação de *${partnerName}*. Caso não aceite, os papéis permanecem exatamente como foram designados e avisaremos você em seguida. 🙏`,
+                originLabel
+              );
               await dispatchTextMessage(replyPhone, outboundReply);
               actionTaken = "FSM_INVERSION_REQUESTED";
             }
@@ -1501,24 +1573,28 @@ async function processWebhookPayload(body: any) {
                 }
 
                 // 1. Confirmação ao parceiro (novo Titular)
-                outboundReply =
+                outboundReply = withOriginFooter(
                   `✅ *Inversão Confirmada!*\n\n` +
                   `${greeting}, ${partnerHonorific} *${rpcRes.new_titular_name}*! Muito obrigado pela sua disposição! 🙏\n\n` +
                   `Os papéis da parte *${partLabel}* (reunião de *${meetingLabel}*) foram atualizados oficialmente:\n` +
                   `• *Titular:* ${rpcRes.new_titular_name} (você)\n` +
                   `• *Ajudante:* ${rpcRes.new_assistant_name}\n\n` +
-                  `Ambas as participações já constam como *confirmadas*. Que Jeová abençoe ricamente a sua preparação!`;
+                  `Ambas as participações já constam como *confirmadas*. Que Jeová abençoe ricamente a sua preparação!`,
+                  originLabel
+                );
                 await dispatchTextMessage(partnerReplyPhone, outboundReply);
 
                 // 2. Aviso ao solicitante (novo Ajudante)
                 if (requesterPhone) {
-                  const reqNotice =
+                  const reqNotice = withOriginFooter(
                     `✅ *Inversão Aceita e Confirmada!*\n\n` +
                     `${greeting}, ${requesterHonorific} *${rpcRes.new_assistant_name}*! *${rpcRes.new_titular_name}* aceitou gentilmente o seu pedido de inversão para a parte *${partLabel}* (reunião de *${meetingLabel}*).\n\n` +
                     `Papéis atualizados oficialmente:\n` +
                     `• *Titular:* ${rpcRes.new_titular_name}\n` +
                     `• *Ajudante:* ${rpcRes.new_assistant_name} (você)\n\n` +
-                    `Ambas as participações já constam como *confirmadas*. Que Jeová abençoe a apresentação de vocês! 🙏`;
+                    `Ambas as participações já constam como *confirmadas*. Que Jeová abençoe a apresentação de vocês! 🙏`,
+                    originLabel
+                  );
                   const reqOk = await dispatchTextMessage(requesterPhone, reqNotice);
                   await supabase.from("zapi_dispatch_log").insert({
                     part_id: String(rpcRes.assistant_part_id),
@@ -1532,13 +1608,16 @@ async function processWebhookPayload(body: any) {
 
                 // 3. Ciência informativa à liderança RVM (SRVM + Ajudante + Admin)
                 await notifyRvmLeadership(
-                  `🔄 *Inversão Titular ↔ Ajudante Confirmada*\n\n` +
-                  `📖 *Parte:* ${partLabel}\n` +
-                  `📅 *Reunião:* ${meetingLabel}\n` +
-                  `• *Novo Titular:* ${rpcRes.new_titular_name}\n` +
-                  `• *Novo Ajudante:* ${rpcRes.new_assistant_name} (solicitante)\n` +
-                  `🕒 *Quando:* ${formatNowBrtLabel()}\n` +
-                  `📌 *Situação:* Ambos confirmados (DESIGNADA) via WhatsApp.`,
+                  withOriginFooter(
+                    `🔄 *Inversão Titular ↔ Ajudante Confirmada*\n\n` +
+                    `📖 *Parte:* ${partLabel}\n` +
+                    `📅 *Reunião:* ${meetingLabel}\n` +
+                    `• *Novo Titular:* ${rpcRes.new_titular_name}\n` +
+                    `• *Novo Ajudante:* ${rpcRes.new_assistant_name} (solicitante)\n` +
+                    `🕒 *Quando:* ${formatNowBrtLabel()}\n` +
+                    `📌 *Situação:* Ambos confirmados (DESIGNADA) via WhatsApp.`,
+                    originLabel
+                  ),
                   "ALERTA_INVERSAO_FSM",
                   String(rpcRes.titular_part_id)
                 );
@@ -1575,12 +1654,14 @@ async function processWebhookPayload(body: any) {
                 } catch { /* non-blocking */ }
 
                 // 1. Retorno cordial ao parceiro
-                outboundReply =
+                outboundReply = withOriginFooter(
                   `👍 *Sem problema algum!*\n\n` +
                   `${greeting}, ${partnerHonorific} *${invReq.partner_publisher_name}*! Mantivemos tudo exatamente como foi designado originalmente na parte *${partLabel}* (reunião de *${meetingLabel}*):\n` +
                   `• *Titular:* ${invReq.requester_publisher_name}\n` +
                   `• *Ajudante:* ${invReq.partner_publisher_name} (você)\n\n` +
-                  `Já avisamos *${invReq.requester_publisher_name}* com todo carinho. Muito obrigado pelo pronto retorno! 🙏`;
+                  `Já avisamos *${invReq.requester_publisher_name}* com todo carinho. Muito obrigado pelo pronto retorno! 🙏`,
+                  originLabel
+                );
                 await dispatchTextMessage(partnerReplyPhone, outboundReply);
 
                 // 2. Retorno gentil ao solicitante (com botões típicos se ainda estiver PROPOSTA)
@@ -1596,7 +1677,7 @@ async function processWebhookPayload(body: any) {
                   let reqSentOk = false;
                   let reqMsgId: string | null = null;
                   if (stillPending) {
-                    reqMsg += `\n\nPor favor, confirme abaixo se poderá realizar a parte como Titular:`;
+                    reqMsg = withOriginFooter(`${reqMsg}\n\nPor favor, confirme abaixo se poderá realizar a parte como Titular:`, originLabel);
                     const btnRes = await dispatchButtonActions(requesterPhone, reqMsg, [
                       { id: `CONFIRMAR:${invReq.titular_part_id}`, type: "REPLY", label: "✅ Confirmar" },
                       { id: `RECUSAR:${invReq.titular_part_id}`, type: "REPLY", label: "❌ Não Poderei" },
@@ -1607,7 +1688,7 @@ async function processWebhookPayload(body: any) {
                       reqSentOk = await dispatchTextMessage(requesterPhone, reqMsg);
                     }
                   } else {
-                    reqMsg += `\n\nQue Jeová abençoe a preparação de vocês! 🙏`;
+                    reqMsg = withOriginFooter(`${reqMsg}\n\nQue Jeová abençoe a preparação de vocês! 🙏`, originLabel);
                     reqSentOk = await dispatchTextMessage(requesterPhone, reqMsg);
                   }
 
@@ -1643,7 +1724,7 @@ async function processWebhookPayload(body: any) {
         : "";
       const partDateStr = effectiveMeetingLabel ? ` da reunião de *${effectiveMeetingLabel}*` : "";
       const payloadMeta = (payload as any)?.metadata || {};
-      const isExternalSync = payloadMeta.source === "hg-sync-inbound" || payloadMeta.source === "external_sync";
+      const isExternalSync = isExternalSyncSource(payloadMeta.source);
       const actorName = payloadMeta.actor_name ? String(payloadMeta.actor_name).trim() : "";
 
       if (!targetPart) {
@@ -1661,21 +1742,21 @@ async function processWebhookPayload(body: any) {
           console.log(`[zapi-smart-webhook] Confirmação ignorada silenciosamente (Duplo clique em menos de 5 min)`);
         } else {
           actionTaken = "ALREADY_PROCESSED_SPAM_LOCKED";
-          outboundReply = `✅ ${greeting}, ${honorific} *${pubName}*! Vimos que sua designação de *${tipoParte}*${partDateStr} já estava confirmada. Muito obrigado pela sua disposição! Que Jeová abençoe sua preparação. 🙏`;
+          outboundReply = withOriginFooter(`✅ ${greeting}, ${honorific} *${pubName}*! Vimos que sua designação de *${tipoParte}*${partDateStr} já estava confirmada. Muito obrigado pela sua disposição! Que Jeová abençoe sua preparação. 🙏`, originLabel);
           console.log(`[zapi-smart-webhook] Confirmação ignorada (Duplo Clique): Parte já estava DESIGNADA para ${pubName}`);
           await dispatchTextMessage(replyPhone, outboundReply);
         }
       } else if (targetPart.resolved_publisher_id && targetPart.resolved_publisher_id !== publisherData?.id) {
         actionTaken = "ALREADY_REASSIGNED";
-        outboundReply = `⚠️ ${greeting}, ${honorific} *${pubName}*. A designação de *${tipoParte}*${partDateStr} já foi repassada para outro irmão. Agradecemos de coração a sua disposição e o seu espírito voluntário! Que Jeová o(a) abençoe. 🙏`;
+        outboundReply = withOriginFooter(`⚠️ ${greeting}, ${honorific} *${pubName}*. A designação de *${tipoParte}*${partDateStr} já foi repassada para outro irmão. Agradecemos de coração a sua disposição e o seu espírito voluntário! Que Jeová o(a) abençoe. 🙏`, originLabel);
         console.log(`[zapi-smart-webhook] Confirmação negada: Parte já repassada para outro publicador.`);
         await dispatchTextMessage(replyPhone, outboundReply);
       } else if (
-        (payload as any)?.metadata?.source === "hg-sync-inbound" &&
+        isExternalSync &&
         (targetPart.status === "REJEITADA" || targetPart.status === "EM_SUBSTITUICAO")
       ) {
-        actionTaken = "IGNORED_STALE_HG_CONFIRM_ON_REJECTED";
-        console.log(`[zapi-smart-webhook] Confirmação inbound do HG ignorada: parte ${targetPart.id} já está ${targetPart.status} no RVM.`);
+        actionTaken = "IGNORED_STALE_EXTERNAL_CONFIRM_ON_REJECTED";
+        console.log(`[zapi-smart-webhook] Confirmação inbound externa ignorada: parte ${targetPart.id} já está ${targetPart.status}.`);
       } else {
         // Concorrência segura: assegura status DESIGNADA e limpa needs_reassignment para cancelar qualquer troca em voo
         await supabase
@@ -1729,7 +1810,10 @@ async function processWebhookPayload(body: any) {
 
         actionTaken = "STATUS_CONFIRMADA";
 
-        outboundReply = `✅ *Confirmação Registrada!*\n\n${greeting}, ${honorific} *${pubName}*! Ficamos muito felizes com a sua confirmação para a parte de *${tipoParte}*${partDateStr}.\n\nQue Jeová abençoe ricamente a sua preparação! 🙏`;
+        outboundReply = withOriginFooter(
+          `✅ *Confirmação Registrada!*\n\n${greeting}, ${honorific} *${pubName}*! Ficamos muito felizes com a sua confirmação para a parte de *${tipoParte}*${partDateStr}.\n\nQue Jeová abençoe ricamente a sua preparação! 🙏`,
+          originLabel
+        );
         if ((payload as any)?.metadata?.suppressReply === true) {
           console.log(`[zapi-smart-webhook] Resposta direta suprimida por metadata.suppressReply=true.`);
         } else {
@@ -1747,7 +1831,7 @@ async function processWebhookPayload(body: any) {
         : "";
       const partDateStr = effectiveMeetingLabel ? ` da reunião de *${effectiveMeetingLabel}*` : "";
       const payloadMeta = (payload as any)?.metadata || {};
-      const isExternalSync = payloadMeta.source === "hg-sync-inbound" || payloadMeta.source === "external_sync";
+      const isExternalSync = isExternalSyncSource(payloadMeta.source);
       const actorName = payloadMeta.actor_name ? String(payloadMeta.actor_name).trim() : "";
       const actorAtFormatted = formatBrtShortTimestamp(payloadMeta.actor_at);
       const actorIsSelf = payloadMeta.actor_is_self === true;
@@ -1765,13 +1849,13 @@ async function processWebhookPayload(body: any) {
           console.log(`[zapi-smart-webhook] Recusa ignorada silenciosamente (Duplo clique em menos de 5 min)`);
         } else {
           actionTaken = "ALREADY_REJECTED_SPAM_LOCKED";
-          outboundReply = `⚠️ ${greeting}, ${honorific} *${pubName}*. Já havíamos registrado que você não poderá realizar a parte de *${tipoParte}*${partDateStr}. Fique em paz, os irmãos responsáveis já foram avisados. 🙏`;
+          outboundReply = withOriginFooter(`⚠️ ${greeting}, ${honorific} *${pubName}*. Já havíamos registrado que você não poderá realizar a parte de *${tipoParte}*${partDateStr}. Fique em paz, os irmãos responsáveis já foram avisados. 🙏`, originLabel);
           console.log(`[zapi-smart-webhook] Recusa ignorada (Duplo Clique): Parte já estava REJEITADA/EM_SUBSTITUICAO`);
           await dispatchTextMessage(replyPhone, outboundReply);
         }
       } else if (!targetPart.resolved_publisher_id || !publisherData?.id || String(targetPart.resolved_publisher_id) !== String(publisherData.id)) {
         actionTaken = "ALREADY_REASSIGNED";
-        outboundReply = `⚠️ ${greeting}, ${honorific} *${pubName}*. A designação de *${tipoParte}*${partDateStr} já foi repassada para outro irmão. Agradecemos por nos avisar! Que Jeová o(a) abençoe. 🙏`;
+        outboundReply = withOriginFooter(`⚠️ ${greeting}, ${honorific} *${pubName}*. A designação de *${tipoParte}*${partDateStr} já foi repassada para outro irmão. Agradecemos por nos avisar! Que Jeová o(a) abençoe. 🙏`, originLabel);
         console.log(`[zapi-smart-webhook] Recusa cancelada: Designado atual (${targetPart.resolved_publisher_name || "vazio"}) não corresponde ao solicitante (${pubName}).`);
         await dispatchTextMessage(replyPhone, outboundReply);
       } else {
@@ -1829,7 +1913,8 @@ async function processWebhookPayload(body: any) {
           await dispatchAlertToLeadership(
             targetPart,
             pubName,
-            `Alteração registrada no aplicativo externo por *${authorDesc}* em uma parte que já estava confirmada. A troca automática foi retida para confirmação manual.`
+            `Alteração registrada no aplicativo externo por *${authorDesc}* em uma parte que já estava confirmada. A troca automática foi retida para confirmação manual.`,
+            originLabel
           );
         } else {
         // Ler a chave zapi_automation_active da app_settings (mesma da UI)
@@ -1904,7 +1989,7 @@ async function processWebhookPayload(body: any) {
 
         if (isAutoReassignON) {
           console.log(`[zapi-smart-webhook] AUTOMAÇÃO ON: Disparando GitHub Action (repository_dispatch) para a parte ${targetPart.id}`);
-          outboundReply = `Muito obrigado por nos avisar com antecedência, ${honorific} *${pubName}*! Registramos que você não poderá realizar a parte de *${tipoParte}*${partDateStr}. Os irmãos responsáveis pela reunião já foram informados para providenciar um substituto. Que Jeová continue abençoando seu serviço! 🙏`;
+          outboundReply = withOriginFooter(`Muito obrigado por nos avisar com antecedência, ${honorific} *${pubName}*! Registramos que você não poderá realizar a parte de *${tipoParte}*${partDateStr}. Os irmãos responsáveis pela reunião já foram informados para providenciar um substituto. Que Jeová continue abençoando seu serviço! 🙏`, originLabel);
           if (payloadMeta.suppressReply !== true) {
             await dispatchTextMessage(replyPhone, outboundReply);
           }
@@ -1929,12 +2014,12 @@ async function processWebhookPayload(body: any) {
         } else {
           console.log(`[zapi-smart-webhook] AUTOMAÇÃO OFF: Fluxo semi-automático tradicional.`);
           if (!reasonExtracted) {
-            outboundReply = `${greeting}, ${honorific} *${pubName}*. Registramos que não será possível realizar a parte de *${tipoParte}*${partDateStr}.\n\nPor favor, poderia nos informar brevemente o *motivo* para que possamos repassar aos irmãos responsáveis pela reunião?`;
+            outboundReply = withOriginFooter(`${greeting}, ${honorific} *${pubName}*. Registramos que não será possível realizar a parte de *${tipoParte}*${partDateStr}.\n\nPor favor, poderia nos informar brevemente o *motivo* para que possamos repassar aos irmãos responsáveis pela reunião?`, originLabel);
             await dispatchTextMessage(replyPhone, outboundReply);
           } else {
-            outboundReply = `Muito obrigado por nos avisar com antecedência, ${honorific} *${pubName}*! Registramos que não poderá realizar a parte de *${tipoParte}*${partDateStr}. Já informamos aos irmãos responsáveis para providenciar a substituição. Desejamos tudo de bom e, se for o caso de saúde, uma pronta recuperação! 🙏`;
+            outboundReply = withOriginFooter(`Muito obrigado por nos avisar com antecedência, ${honorific} *${pubName}*! Registramos que não poderá realizar a parte de *${tipoParte}*${partDateStr}. Já informamos aos irmãos responsáveis para providenciar a substituição. Desejamos tudo de bom e, se for o caso de saúde, uma pronta recuperação! 🙏`, originLabel);
             await dispatchTextMessage(replyPhone, outboundReply);
-            await dispatchAlertToLeadership(targetPart, pubName, reason);
+            await dispatchAlertToLeadership(targetPart, pubName, reason, originLabel);
           }
         }
         }
@@ -1950,16 +2035,16 @@ async function processWebhookPayload(body: any) {
 
       if (matchedBy === "TEMPORAL_WINDOW" || matchedBy === "UNMATCHED") {
         // Soft Confirmation para texto livre: evita enviar o painel intrusivamente
-        outboundReply = `${greeting}, ${honorific} *${pubName}*, notamos que mencionou algo sobre sua agenda ou disponibilidade.\n\nDeseja acessar seu painel para atualizar suas datas ausentes?`;
+        outboundReply = withOriginFooter(`${greeting}, ${honorific} *${pubName}*, notamos que mencionou algo sobre sua agenda ou disponibilidade.\n\nDeseja acessar seu painel para atualizar suas datas ausentes?`, originLabel);
         const btnSent = await dispatchButtonActionUrl(replyPhone, outboundReply, "📅 Sim, Abrir Painel", link);
-        if (!btnSent) await dispatchTextMessage(replyPhone, `${outboundReply}\n\nAcesse aqui: ${link}`);
+        if (!btnSent) await dispatchTextMessage(replyPhone, withOriginFooter(`${outboundReply}\n\nAcesse aqui: ${link}`, originLabel));
       } else {
         // Disparo direto via Botão explícito
-        const promptMsg = `📅 *Painel de Disponibilidade*\n\n${greeting}, ${honorific} *${pubName}*, por favor, toque no botão abaixo para abrir o seu painel e indicar as semanas em que estará ausente:`;
+        const promptMsg = withOriginFooter(`📅 *Painel de Disponibilidade*\n\n${greeting}, ${honorific} *${pubName}*, por favor, toque no botão abaixo para abrir o seu painel e indicar as semanas em que estará ausente:`, originLabel);
         const buttonSent = await dispatchButtonActionUrl(replyPhone, promptMsg, "📅 Abrir Painel", link);
         
         if (!buttonSent) {
-          outboundReply = `📅 *Atualização de Disponibilidade*\n\n${greeting}, ${honorific} *${pubName}*, por favor, toque no link abaixo para marcar as semanas em que estará ausente ou disponível nos próximos meses:\n\n👉 ${link}\n\n_As datas marcadas são bloqueadas automaticamente nas próximas designações._`;
+          outboundReply = withOriginFooter(`📅 *Atualização de Disponibilidade*\n\n${greeting}, ${honorific} *${pubName}*, por favor, toque no link abaixo para marcar as semanas em que estará ausente ou disponível nos próximos meses:\n\n👉 ${link}\n\n_As datas marcadas são bloqueadas automaticamente nas próximas designações._`, originLabel);
           await dispatchTextMessage(replyPhone, outboundReply);
         } else {
           outboundReply = `[Botão CTA de Disponibilidade enviado: ${link}]`;
@@ -1970,11 +2055,11 @@ async function processWebhookPayload(body: any) {
     // CENÁRIO 4: PERMUTA (TROCA COM OUTRO IRMÃO)
     else if (detectedIntent === "PERMUTA") {
       actionTaken = "SWAP_REQUESTED";
-      outboundReply = `${greeting}, ${honorific} *${pubName}*, registramos o seu pedido de troca!\n\nJá encaminhamos a sua solicitação para avaliação dos irmãos responsáveis. Lembramos que toda troca precisa da aprovação deles para ter validade oficial no programa da reunião.\n\nAssim que eles analisarem, você será avisado(a)! 🙏`;
+      outboundReply = withOriginFooter(`${greeting}, ${honorific} *${pubName}*, registramos o seu pedido de troca!\n\nJá encaminhamos a sua solicitação para avaliação dos irmãos responsáveis. Lembramos que toda troca precisa da aprovação deles para ter validade oficial no programa da reunião.\n\nAssim que eles analisarem, você será avisado(a)! 🙏`, originLabel);
       await dispatchTextMessage(replyPhone, outboundReply);
 
       // Alerta a liderança sobre a tentativa de permuta
-      await dispatchSwapAlertToLeadership(targetPart, pubName, inboundText);
+      await dispatchSwapAlertToLeadership(targetPart, pubName, inboundText, originLabel);
     }
 
     // --------------------------------------------------------------------------
@@ -2234,7 +2319,7 @@ async function dispatchTextMessage(phone: string, message: string) {
  * 3. Admins
  * (CS - Comissão de Serviço - é estritamente excluída)
  */
-async function dispatchAlertToLeadership(part: any, publisherName: string, reason: string) {
+async function dispatchAlertToLeadership(part: any, publisherName: string, reason: string, originLabel?: string) {
   try {
     const { data: publishers } = await supabase.from("publishers").select("data");
     if (!publishers || publishers.length === 0) return;
@@ -2261,14 +2346,17 @@ async function dispatchAlertToLeadership(part: any, publisherName: string, reaso
 
     const tipoParte = part?.tipo_parte || part?.part_title || "Designação";
     const dataPart = (await resolveEffectiveMeetingDateLabel(part?.week_id, part?.date)) || "Próxima reunião";
+    const resolvedOrigin = originLabel || `${DEFAULT_INTERNAL_ORIGIN_LABEL} (WhatsApp)`;
 
-    const alertMessage =
+    const alertMessage = withOriginFooter(
       `🚨 *Aviso de Recusa de Designação — Reunião Vida e Ministério*\n\n` +
       `👤 *Publicador:* ${publisherName}\n` +
       `📖 *Parte:* ${tipoParte}\n` +
       `📅 *Data da reunião:* ${dataPart}\n` +
       `💬 *Motivo informado:* "${reason}"\n\n` +
-      `📌 *Situação:* A parte foi atualizada e aguarda designação de um substituto no programa da reunião.`;
+      `📌 *Situação:* A parte foi atualizada e aguarda designação de um substituto no programa da reunião.`,
+      resolvedOrigin
+    );
 
     for (const phone of targetPhones) {
       const success = await dispatchTextMessage(phone, alertMessage);
@@ -2288,7 +2376,7 @@ async function dispatchAlertToLeadership(part: any, publisherName: string, reaso
 }
 
 /** Alerta sobre tentativa de permuta (troca) */
-async function dispatchSwapAlertToLeadership(part: any, publisherName: string, swapDetails: string) {
+async function dispatchSwapAlertToLeadership(part: any, publisherName: string, swapDetails: string, originLabel?: string) {
   try {
     const { data: publishers } = await supabase.from("publishers").select("data");
     if (!publishers || publishers.length === 0) return;
@@ -2314,14 +2402,17 @@ async function dispatchSwapAlertToLeadership(part: any, publisherName: string, s
 
     const tipoParte = part?.tipo_parte || part?.part_title || "Designação";
     const dataPart = (await resolveEffectiveMeetingDateLabel(part?.week_id, part?.date)) || "Próxima reunião";
+    const resolvedOrigin = originLabel || `${DEFAULT_INTERNAL_ORIGIN_LABEL} (WhatsApp)`;
 
-    const alertMessage =
+    const alertMessage = withOriginFooter(
       `🔄 *Pedido de Troca de Designação — Reunião Vida e Ministério*\n\n` +
       `👤 *Publicador:* ${publisherName}\n` +
       `📖 *Parte:* ${tipoParte}\n` +
       `📅 *Data da reunião:* ${dataPart}\n` +
       `💬 *Mensagem do publicador:* "${swapDetails}"\n\n` +
-      `📌 *Nota:* A solicitação aguarda avaliação e alinhamento dos irmãos responsáveis.`;
+      `📌 *Nota:* A solicitação aguarda avaliação e alinhamento dos irmãos responsáveis.`,
+      resolvedOrigin
+    );
 
     for (const phone of targetPhones) {
       const success = await dispatchTextMessage(phone, alertMessage);

@@ -34,6 +34,25 @@ function jsonResp(req: Request, status: number, body: Record<string, unknown>): 
   });
 }
 
+const DEFAULT_INTERNAL_ORIGIN_LABEL = "App-Nosso";
+
+async function getInternalOriginLabel(): Promise<string> {
+  try {
+    const { data } = await supabase
+      .from("app_settings")
+      .select("value")
+      .eq("key", "external_app_link_config")
+      .maybeSingle();
+    const val = data?.value as Record<string, unknown> | null;
+    if (val && typeof val.internalOriginLabel === "string" && val.internalOriginLabel.trim()) {
+      return val.internalOriginLabel.trim();
+    }
+  } catch {
+    /* ignore */
+  }
+  return DEFAULT_INTERNAL_ORIGIN_LABEL;
+}
+
 function getGreeting(): string {
   const now = new Date();
   const brasiliaHour = (now.getUTCHours() - 3 + 24) % 24;
@@ -302,6 +321,8 @@ serve(async (req) => {
 
   const channelLabel = shell === "conversa" ? "UI 2 (Conversa)" : "UI 3 (Mobile)";
   const auditSource = shell === "conversa" ? "conversa_ui" : "mobile_ui";
+  const internalOriginLabel = await getInternalOriginLabel();
+  const originLine = `📍 *Origem:* ${internalOriginLabel} (${channelLabel})`;
   const greeting = getGreeting();
 
   const { data: allPubsRaw } = await supabase.from("publishers").select("id, data");
@@ -427,7 +448,7 @@ serve(async (req) => {
         `Os papéis da parte *${partLabel}* (reunião de *${meetingLabel}*) foram atualizados oficialmente via ${channelLabel}:\n` +
         `• *Titular:* ${rpcRes.new_titular_name} (você)\n` +
         `• *Ajudante:* ${rpcRes.new_assistant_name}\n\n` +
-        `Ambas as participações já constam como *confirmadas*. Que Jeová abençoe ricamente a sua preparação!`;
+        `Ambas as participações já constam como *confirmadas*. Que Jeová abençoe ricamente a sua preparação!\n\n${originLine}`;
       await sendViaEdge({ action: "send-text", phone: partnerPhone, message: partnerReceipt });
     }
 
@@ -439,7 +460,7 @@ serve(async (req) => {
         `Papéis atualizados oficialmente:\n` +
         `• *Titular:* ${rpcRes.new_titular_name}\n` +
         `• *Ajudante:* ${rpcRes.new_assistant_name} (você)\n\n` +
-        `Ambas as participações já constam como *confirmadas*. Que Jeová abençoe a apresentação de vocês! 🙏`;
+        `Ambas as participações já constam como *confirmadas*. Que Jeová abençoe a apresentação de vocês! 🙏\n\n${originLine}`;
       const reqSent = await sendViaEdge({ action: "send-text", phone: requesterPhone, message: reqNotice });
       await supabase.from("zapi_dispatch_log").insert({
         part_id: String(rpcRes.assistant_part_id),
@@ -460,7 +481,7 @@ serve(async (req) => {
         `• *Novo Titular:* ${rpcRes.new_titular_name}\n` +
         `• *Novo Ajudante:* ${rpcRes.new_assistant_name} (solicitante)\n` +
         `🕒 *Quando:* ${formatNowBrtLabel()}\n` +
-        `📌 *Situação:* Ambos confirmados (DESIGNADA) via ${channelLabel}.`,
+        `📌 *Situação:* Ambos confirmados (DESIGNADA) via ${channelLabel}.\n\n${originLine}`,
       "ALERTA_INVERSAO_FSM",
       String(rpcRes.titular_part_id)
     );
@@ -525,7 +546,7 @@ serve(async (req) => {
       `${greeting}, ${partnerHonorific} *${invReq.partner_publisher_name}*! Mantivemos tudo exatamente como foi designado originalmente na parte *${partLabel}* (reunião de *${meetingLabel}*):\n` +
       `• *Titular:* ${invReq.requester_publisher_name}\n` +
       `• *Ajudante:* ${invReq.partner_publisher_name} (você)\n\n` +
-      `Já avisamos *${invReq.requester_publisher_name}* com todo carinho. Muito obrigado pelo pronto retorno! 🙏`;
+      `Já avisamos *${invReq.requester_publisher_name}* com todo carinho. Muito obrigado pelo pronto retorno! 🙏\n\n${originLine}`;
     await sendViaEdge({ action: "send-text", phone: partnerPhone, message: partnerMsg });
   }
 
@@ -541,7 +562,7 @@ serve(async (req) => {
 
     let sentRes: { ok: boolean; messageId?: string } = { ok: false };
     if (stillPending) {
-      reqMsg += `\n\nPor favor, confirme abaixo se poderá realizar a parte como Titular:`;
+      reqMsg += `\n\nPor favor, confirme abaixo se poderá realizar a parte como Titular:\n\n${originLine}`;
       sentRes = await sendViaEdge({
         action: "send-button-actions",
         phone: requesterPhone,
@@ -555,7 +576,7 @@ serve(async (req) => {
         sentRes = await sendViaEdge({ action: "send-text", phone: requesterPhone, message: reqMsg });
       }
     } else {
-      reqMsg += `\n\nQue Jeová abençoe a preparação de vocês! 🙏`;
+      reqMsg += `\n\nQue Jeová abençoe a preparação de vocês! 🙏\n\n${originLine}`;
       sentRes = await sendViaEdge({ action: "send-text", phone: requesterPhone, message: reqMsg });
     }
 

@@ -443,6 +443,8 @@ test('ReplacementOrchestrator - higiene Z-API remove termos técnicos/código e 
         );
         assert.match(sentButtons[0].message, /Marcos Rogério Oliveira/);
         assert.match(sentTexts[0].message, /Marcos Rogério Oliveira/);
+        assert.match(sentButtons[0].message, /📍 \*Origem:\*/);
+        assert.match(sentTexts[0].message, /📍 \*Origem:\*/);
         assert.match(sentButtons.find(s => s.phone === '27999990000')!.message, /Visão Admin/);
         assert.doesNotMatch(sentButtons[0].message, /soft-delete|ext-sync|Auto-Healing|PROPOSTA|DESIGNADA/i);
         assert.ok(loggedTypes.includes('ALERTA_EXCLUSAO_DECISAO'));

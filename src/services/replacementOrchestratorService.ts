@@ -13,6 +13,19 @@ import {
 } from './refusalMemoryService';
 import { loadMeetingScheduleBundle, resolveMidweekMeetingInfo } from './meetingScheduleService';
 import { formatAuditTimestampPtBr } from '../utils/reassignmentReasonMeta';
+import {
+    DEFAULT_INTERNAL_APP_ORIGIN_LABEL,
+    appendNotificationOrigin,
+} from '../utils/notificationOrigin';
+
+async function resolveInternalOriginAppName(): Promise<string> {
+    try {
+        const labels = await zapiOrchestrator.getNotificationOriginLabels();
+        return labels?.internal || DEFAULT_INTERNAL_APP_ORIGIN_LABEL;
+    } catch {
+        return DEFAULT_INTERNAL_APP_ORIGIN_LABEL;
+    }
+}
 
 /**
  * Converte motivos internos/legados em texto humano limpo (zero jargão de código/técnico no WhatsApp).
@@ -557,6 +570,7 @@ export const replacementOrchestratorService = {
             changedAtIso?: string;
             skipIdempotencyCheck?: boolean;
             incidentId?: string | null;
+            originLabel?: string;
         }
     ): Promise<{ sentCount: number; buttonRecipients: string[]; awarenessRecipients: string[]; recipients: string[] }> {
         const buttonRecipients: string[] = [];
@@ -627,12 +641,16 @@ export const replacementOrchestratorService = {
                 ? `Por se tratar de exclusão ou inativação no cadastro, a substituição automática não foi acionada.`
                 : `O publicador deixou de atender aos requisitos desta parte${cleanReason ? ` (${cleanReason})` : ''}. A substituição automática não foi acionada.`;
 
+            const originAppName = await resolveInternalOriginAppName();
+            const effectiveOrigin = String(options.originLabel || '').trim() || `${originAppName} (Painel)`;
+
             const baseBody =
                 `${header}\n\n` +
                 `👤 *Designado atual:* ${affectedPublisherName}\n` +
                 `📖 *Parte:* ${partLabel}\n` +
                 `📅 *Reunião:* ${dateLabel}\n` +
                 (auditDetail ? `${auditDetail}\n` : '') +
+                `📍 *Origem:* ${effectiveOrigin}\n` +
                 `\n${explanation}`;
 
             const decisionMessage =
@@ -755,11 +773,13 @@ export const replacementOrchestratorService = {
      */
     async notifyLeadershipAutoRecovery(
         recoveredParts: Array<{ part: WorkbookPart; publisherName: string; incidentId?: string | null }>,
-        options?: { changedBy?: string; changedAtIso?: string }
+        options?: { changedBy?: string; changedAtIso?: string; originLabel?: string }
     ): Promise<number> {
         let sentCount = 0;
         const actorName = String(options?.changedBy || '').trim();
         const whenLabel = formatAuditTimestampPtBr(options?.changedAtIso || new Date().toISOString());
+        const originAppName = await resolveInternalOriginAppName();
+        const effectiveOrigin = String(options?.originLabel || '').trim() || `${originAppName} (Painel)`;
 
         for (const item of recoveredParts) {
             const incidentId = item.incidentId || item.part.reassignmentIncidentId || item.part.reassignment_incident_id || null;
@@ -802,6 +822,7 @@ export const replacementOrchestratorService = {
                     `📖 *Parte:* ${partLabel}\n` +
                     `📅 *Reunião:* ${dateLabel}\n` +
                     byLine +
+                    `📍 *Origem:* ${effectiveOrigin}\n` +
                     `\nO publicador voltou a atender aos requisitos desta parte. A designação foi mantida automaticamente, o alerta na Apostila foi encerrado e os botões anteriores podem ser desconsiderados. 🙏`;
 
                 for (const phone of uniquePhones.values()) {
@@ -906,7 +927,8 @@ export const replacementOrchestratorService = {
 
         // Notificar Admin (linguagem 100% humana com os 5 W's completos)
         const adminPhones = await zapiOrchestrator.getAdminPhones();
-        const fallbackMsg =
+        const originAppName = await resolveInternalOriginAppName();
+        const fallbackMsg = appendNotificationOrigin(
             `⚠️ *Substituição Manual Necessária*\n\n` +
             `• *O quê*: ${partLabel} — ${dateLabel}\n` +
             `• *Quem saiu*: ${whoExited}\n` +
@@ -914,7 +936,9 @@ export const replacementOrchestratorService = {
             `• *Por quê*: ${whyOccurred}\n` +
             `• *Onde/Como*: ${whereHow}${motorSummaryLine}\n\n` +
             `O motor automático não encontrou candidato livre dentro das regras normais de rotação.\n` +
-            `Por favor, acesse o painel de designações para escolher um substituto manualmente.`;
+            `Por favor, acesse o painel de designações para escolher um substituto manualmente.`,
+            `${originAppName} (Motor Automático)`
+        );
 
         for (const phone of adminPhones) {
             if (phone) {
@@ -932,10 +956,12 @@ export const replacementOrchestratorService = {
         // Avisar o parceiro também
         const partnerPub = this.findPartner(part, parts, publishers);
         if (partnerPub && partnerPub.phone) {
-            const partnerMsg =
+            const partnerMsg = appendNotificationOrigin(
                 `⚠️ *Aviso sobre sua Designação*\n\n` +
                 `Olá, ${partnerPub.name}. Quem faria a parte *${partLabel}* com você na reunião de *${dateLabel}* teve um imprevisto e precisou ser substituído(a).\n\n` +
-                `Os irmãos responsáveis já foram avisados para definir um novo parceiro(a). Assim que for definido, enviaremos a atualização. 🙏`;
+                `Os irmãos responsáveis já foram avisados para definir um novo parceiro(a). Assim que for definido, enviaremos a atualização. 🙏`,
+                `${originAppName} (Motor Automático)`
+            );
             const res = await zapiOrchestrator.sendTextDirect(partnerPub.phone, partnerMsg);
             await zapiOrchestrator.logDispatch(
                 part.id,
@@ -1027,7 +1053,11 @@ export const replacementOrchestratorService = {
             }
 
             const dateLabel = await resolveHumanMeetingDateLabel(part.weekId, part.date);
-            const successMsg = `${header}\n\nA parte *${part.tituloParte || part.tipoParte}* (${dateLabel}) foi ${adv} transferida de *${oldPublisherName}* para *${newPublisherName}*.${contextBlock}${hvBlock}\n\n${notificationSummary}`;
+            const originAppName = await resolveInternalOriginAppName();
+            const successMsg = appendNotificationOrigin(
+                `${header}\n\nA parte *${part.tituloParte || part.tipoParte}* (${dateLabel}) foi ${adv} transferida de *${oldPublisherName}* para *${newPublisherName}*.${contextBlock}${hvBlock}\n\n${notificationSummary}`,
+                `${originAppName} (${isManual ? 'Painel' : 'Motor Automático'})`
+            );
             
             for (const phone of targetPhones) {
                 const sendRes = await zapiOrchestrator.sendTextDirect(phone, successMsg);
