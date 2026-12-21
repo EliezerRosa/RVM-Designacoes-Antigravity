@@ -1,8 +1,11 @@
 # Copilot — Instruções do Projeto RVM Designações
 
-## Graphify
+## AXIOMA IRREFUTÁVEL: Uso Obrigatório do Graphify (Todas as IDEs e Modelos)
 
-Após a leitura canônica, todos os agentes/subagentes executam, na raiz, `npm run graphify:query -- "<símbolo ou tema>"` antes de cada novo tema técnico e confirmam no código ativo. Antes de ir direto ao fonte sem consulta válida, apresente evidências, explique por que o arquivo é necessário e peça autorização explícita ao usuário. Aguarde a aprovação para cada arquivo. O monitor sincroniza ao salvar código/SQL e o gate antes do commit. `npm run graphify:update` é manual. Nunca execute processamento semântico, pago ou externo automaticamente. Siga [a política do projeto](../AGENTS.md#graphify).
+1. **Verificar sempre o monitor de atualização**: antes de qualquer investigação técnica, execute na raiz `npm run graphify:status` e confirme o monitor ativo (`status: 'ready'`, `failures: 0`) e a tarefa/serviço Windows `RVM-Graphify-*` em execução. Se estiver parado ou falho, avise o usuário e restaure antes de prosseguir.
+2. **Consultar o grafo antes do código**: após a leitura canônica, todos os agentes/subagentes executam, na raiz, `npm run graphify:query -- "<símbolo ou tema>"` antes de cada novo tema técnico (e a cada 8 leituras/buscas) e confirmam nos trechos ativos apontados.
+3. **Grafo insuficiente → justificar e pedir aval**: caso entenda que o grafo não atende contexto suficiente, **não** recorra por conta própria a leitura direta, busca ampla ou outra alternativa — apresente evidências, explique por que o grafo não bastou e **peça aval explícito ao usuário** aguardando aprovação antes de continuar.
+4. **Sincronização & custo zero**: o monitor sincroniza ao salvar código/SQL e o gate antes do commit (`npm run graphify:update` é recuperação manual). Nunca execute processamento semântico, pago ou externo automaticamente. Siga [a política do projeto](../AGENTS.md#axioma-irrefutável-uso-obrigatório-do-graphify-por-todas-as-ides-e-modelos-de-ia).
 
 ## AXIOMA: Memória persistente é obrigatória
 

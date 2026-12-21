@@ -18,22 +18,24 @@
 - SEMPRE que examinar o código-fonte e tirar conclusões (como previsões de agendamento ou status lógicos), VALIDE essas conclusões inspecionando os dados reais armazenados no banco de dados em produção usando o Supabase MCP Server (ferramentas como `execute_sql`, `list_tables`, etc).
 - SEMPRE que examinar código-fonte, sua auditoria deve ser INTEGRAL e MULTIDISCIPLINAR. Inclua e investigue TODOS os vetores relevantes, abrangendo backend (Node.js, Supabase Edge Functions), frontend (React, Vite), serviços externos integrados (Z-API), rotinas de automação (GitHub Actions, CRONs, arquivos `.yml`), e quaisquer scripts referenciados pelo app (independente da linguagem). Não se limite apenas aos arquivos `.ts` mais óbvios.
 
-## Graphify
+## AXIOMA IRREFUTÁVEL: Uso Obrigatório do Graphify por Todas as IDEs e Modelos de IA
 
-No VS Code, abra `Graphify.code-workspace`. Para Claude Code, Codex e Chat, mantenha o contexto automático desligado e não anexe abas nem seleções antes da consulta. No Codex, confira o controle **IDE context** antes de iniciar a conversa. A mesma política vale para comandos de terminal, interpretadores e ferramentas de leitura.
+O uso do grafo local do Graphify é **regra obrigatória e axioma irrefutável** para **todos os modelos de IA, agentes e subagentes em todas as IDEs** (Antigravity, VS Code/Copilot, Cursor, Claude Code, Codex, Roo Code, Gemini CLI).
 
-Execute cada consulta de código em comando separado. Repita ao mudar de tarefa ou ao atingir oito chamadas de leitura ou busca. Use `npm run graphify:audit` para conferir os eventos locais e [a documentação de auditoria](README.md#auditoria-local) para interpretar os limites e exceções.
-
-Para identificar prioridades, bloqueios e trabalho restante, consulte `npm run graphify:tasks` e confira a origem de cada registro. Registre mudanças no item de origem conforme o [formato de pendências](README.md#pendências). A consulta ao código continua obrigatória antes da investigação técnica.
-
-Ao receber `/graphify`, consulte primeiro a skill instalada ou [as instruções versionadas](.claude/skills/graphify/SKILL.md).
-
-Após ler o estado canônico, **todos os modelos, agentes e subagentes** devem consultar o mapa antes de buscar contexto sobre código, arquitetura, dependências ou impacto. Execute o comando abaixo na raiz do repositório a cada novo tema técnico.
-
-`npm run graphify:query -- "<símbolo ou tema>"`
-
-- O comando mantém o mapa estrutural local sincronizado quando necessário e retorna os elementos e conexões relevantes. Confirme os achados nos arquivos ativos apontados antes de concluir.
-- Para aprofundar, use `graphify affected "<símbolo>"`, `graphify explain "<símbolo>"` ou `graphify path "<A>" "<B>"`. Reserve o relatório completo para análises amplas.
-- Antes de ir direto ao fonte sem consulta válida, apresente evidências, explique por que o arquivo é necessário e peça autorização explícita ao usuário. Aguarde a aprovação para cada arquivo.
-- Siga o [preparo do Graphify](README.md#graphify) por clone. Confira `npm run graphify:status`. O monitor atualiza o mapa ao salvar código ou SQL. Execute os testes e valide o build antes do commit. O pré-commit verifica a sincronização. Use `npm run graphify:update` para recuperação manual.
-- Mantenha `graphify-out/` local e ignorado pelo Git. Extração semântica de documentos e mídia, transcrição, rotulagem com IA e envio a serviços externos exigem autorização explícita após informar possíveis custos.
+1. **Verificação Obrigatória do Monitor de Atualização (SEMPRE primeiro)**:
+   - Antes de buscar contexto técnico ou alterar código, execute na raiz do repositório `npm run graphify:status` e confirme que o monitor de atualização automática em segundo plano (`status: 'ready'`, `failures: 0`) e, no Windows, a tarefa agendada/serviço `RVM-Graphify-*` (`Running`/`Ready`) estão ativos.
+   - Se o monitor estiver parado, degradado ou ausente, avise imediatamente o usuário e restaure (`npm run graphify:watch:install` ou `npm run graphify:update`) antes de prosseguir.
+2. **Consulta Obrigatória ao Grafo Antes do Código**:
+   - Após ler o estado canônico, **todos os modelos, agentes e subagentes** DEVEM consultar o mapa antes de buscar contexto sobre código, arquitetura, dependências ou impacto, executando na raiz do repositório em comando separado:
+     `npm run graphify:query -- "<símbolo ou tema>"`
+   - Repita ao mudar de tarefa/tema ou ao atingir oito chamadas de leitura ou busca. Confirme os achados nos arquivos ativos apontados pelo grafo antes de concluir.
+   - Para aprofundar, use `graphify affected "<símbolo>"`, `graphify explain "<símbolo>"` ou `graphify path "<A>" "<B>"`. Reserve o relatório completo para análises amplas.
+3. **Grafo Insuficiente Exige Justificativa e Aval Explícito Antes de Alternativas**:
+   - Caso a IDE ou o modelo entenda que o grafo **não atende contexto suficiente** (ou precise ir direto ao código-fonte sem consulta válida, usar `grep`/busca direta ou qualquer alternativa fora do grafo), é **PROIBIDO** prosseguir por conta própria.
+   - O agente DEVE primeiro apresentar evidências do que o grafo retornou, **explicar claramente por que o grafo não é suficiente** e **pedir aval explícito do usuário** para continuar com a alternativa (aguardando aprovação para cada arquivo ou estratégia antes de executar).
+4. **Regras de Ambiente, Pendências e Custo Zero**:
+   - No VS Code, abra `Graphify.code-workspace`. Para Claude Code, Codex e Chat, mantenha o contexto automático desligado e não anexe abas nem seleções antes da consulta. No Codex, confira o controle **IDE context** antes de iniciar a conversa. A mesma política vale para comandos de terminal, interpretadores e ferramentas de leitura.
+   - Use `npm run graphify:audit` para conferir a conformidade local ([documentação de auditoria](README.md#auditoria-local)) e `npm run graphify:tasks` para prioridades/bloqueios ([formato de pendências](README.md#pendências)).
+   - Ao receber `/graphify`, consulte primeiro a skill instalada ou [as instruções versionadas](.claude/skills/graphify/SKILL.md).
+   - Siga o [preparo do Graphify](README.md#graphify) por clone. O monitor sincroniza ao salvar código/SQL e o pré-commit valida a sincronização (`npm run graphify:update` para recuperação manual).
+   - Mantenha `graphify-out/` local e ignorado pelo Git. Extração semântica de documentos e mídia, transcrição, rotulagem com IA e envio a serviços externos exigem autorização explícita após informar possíveis custos.
