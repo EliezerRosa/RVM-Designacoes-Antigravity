@@ -1201,10 +1201,11 @@ async function runDailyCycle(
 
         const meetingDateLabel = formatMeetingDate(meetingDate);
 
-        // ===================== D-15: AUTO-PUBLICAÇÃO =====================
-        // TODO: Implementar quando week_publication_status existir.
-        // Por hora, a publicação manual (botão no modal S-89) continua sendo
-        // o fluxo padrão. O Cron apenas processa lembretes para partes já publicadas.
+        // ===================== D-15: PUBLICAÇÃO MANUAL (INVARIANTE §3.2) =====================
+        // Invariante canônica (Soberania do Botão Manual): a publicação oficial de S-89
+        // é disparada exclusivamente pelo SRVM no painel da Apostila (o alerta D-15
+        // preventivo fica a cargo do cron-alert-notifications). Este cron processa
+        // apenas lembretes para partes cuja publicação S-89 já foi concluída.
 
         // ===================== D-9, D-7 e D-2: LEMBRETES =====================
         // Envia lembretes para partes ativas (mesmo se continuam PROPOSTA confirmadas por outro fluxo)
