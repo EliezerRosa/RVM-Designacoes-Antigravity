@@ -1,7 +1,11 @@
-import React, { useRef, useEffect } from 'react';
+import React, { useRef, useEffect, useState } from 'react';
 import type { ChatMessageItem } from '../core/conversationState';
 import type { UserBriefingData } from '../ports/briefingPort';
 import type { DisambiguationCandidate } from '../core/entityResolver';
+import {
+  formatAssistantTechMetaLabel,
+  type QuickSuggestionChip,
+} from '../core/quickSuggestions';
 import { Composer } from './Composer';
 import { MicroPanel } from './MicroPanel';
 import { ClarifyCard } from './ClarifyCard';
@@ -17,6 +21,8 @@ interface ConversaShellProps {
   voiceActive?: boolean;
   userLabel?: string;
   selfPublisherId?: string | null;
+  isAdmin?: boolean;
+  quickSuggestions?: readonly QuickSuggestionChip[];
   uiSwitcherNode?: React.ReactNode;
   onCloseBriefing: () => void;
   onOpenBriefing: () => void;
@@ -46,6 +52,8 @@ export const ConversaShell: React.FC<ConversaShellProps> = ({
   voiceActive = true,
   userLabel,
   selfPublisherId,
+  isAdmin = false,
+  quickSuggestions = [],
   uiSwitcherNode,
   onCloseBriefing,
   onOpenBriefing,
@@ -63,6 +71,7 @@ export const ConversaShell: React.FC<ConversaShellProps> = ({
   onSignOut,
 }) => {
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const [showTechMeta, setShowTechMeta] = useState(false);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView?.({ behavior: 'smooth' });
@@ -105,6 +114,17 @@ export const ConversaShell: React.FC<ConversaShellProps> = ({
               )}
             </button>
           )}
+          {isAdmin && (
+            <button
+              type="button"
+              className={`cv-tech-toggle-btn${showTechMeta ? ' is-active' : ''}`}
+              aria-pressed={showTechMeta}
+              onClick={() => setShowTechMeta((prev) => !prev)}
+              title="Exibir ou ocultar metadados técnicos (exclusivo Admin Técnico)"
+            >
+              ⚙️ Técnico
+            </button>
+          )}
           {onClearHistory && messages.length > 0 && (
             <button
               type="button"
@@ -137,6 +157,24 @@ export const ConversaShell: React.FC<ConversaShellProps> = ({
               Você pode perguntar sobre suas próximas designações, pedir para ver o S-140
               da semana, o cartão S-89 ou tirar dúvidas sobre o rodízio teocrático.
             </p>
+            {quickSuggestions.length > 0 && (
+              <div className="cv-quick-chips" role="group" aria-label="Atalhos rápidos">
+                {quickSuggestions.slice(0, 4).map((chip) => (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    className="cv-quick-chip"
+                    disabled={isProcessing}
+                    onClick={() => onSendMessage(chip.prompt)}
+                  >
+                    <span className="cv-quick-chip-icon" aria-hidden="true">
+                      {chip.icon}
+                    </span>
+                    <span>{chip.label}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         ) : (
           messages.map((msg) => {
@@ -198,6 +236,20 @@ export const ConversaShell: React.FC<ConversaShellProps> = ({
                     onActionCancel={onActionCancel}
                   />
                 )}
+
+                {isAdmin && showTechMeta && msg.sender === 'assistant' && (() => {
+                  const techLabel = formatAssistantTechMetaLabel(
+                    msg.techMeta ??
+                      (msg.intentId
+                        ? { intentId: msg.intentId, actionType: msg.cardData?.actionType }
+                        : null)
+                  );
+                  return techLabel ? (
+                    <div className="cv-tech-meta-pill" title="Metadados técnicos (visível apenas para Admin Técnico)">
+                      {techLabel}
+                    </div>
+                  ) : null;
+                })()}
               </div>
             );
           })

@@ -1088,5 +1088,87 @@ body,
   }
 }
 
+/* Onda U4 — Atalhos Contextuais por Perfil & Toggle Técnico (Admin) */
+.cv-quick-chips {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  max-width: 520px;
+  width: 100%;
+  margin: 18px auto 0;
+}
+
+.cv-quick-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--cv-border);
+  background: var(--cv-surface);
+  color: var(--cv-text);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+  transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.12s ease;
+}
+
+.cv-quick-chip:hover:not(:disabled) {
+  border-color: var(--cv-primary);
+  background: var(--cv-primary-light);
+  color: var(--cv-primary);
+  transform: translateY(-1px);
+}
+
+.cv-quick-chip:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.cv-quick-chip-icon {
+  font-size: 16px;
+  flex-shrink: 0;
+}
+
+.cv-tech-toggle-btn {
+  border: 1px solid var(--cv-border);
+  border-radius: 999px;
+  background: var(--cv-surface-subtle);
+  color: var(--cv-text-muted);
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.cv-tech-toggle-btn.is-active {
+  border-color: var(--cv-primary);
+  background: var(--cv-primary-light);
+  color: var(--cv-primary);
+}
+
+.cv-tech-meta-pill {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  margin-top: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px dashed var(--cv-border);
+  background: var(--cv-surface-subtle);
+  color: var(--cv-text-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+}
+
+@media (max-width: 520px) {
+  .cv-quick-chips {
+    grid-template-columns: 1fr;
+  }
+}
+
 
 

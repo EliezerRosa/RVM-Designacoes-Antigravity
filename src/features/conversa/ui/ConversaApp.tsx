@@ -20,6 +20,7 @@ import type { CanonicalCapabilityKey } from '../../../contracts/canonicalPublish
 import type { DisambiguationCandidate } from '../core/entityResolver';
 import { ConversaShell } from './ConversaShell';
 import { CrossUiSwitcher } from '../../../components/ui/CrossUiSwitcher';
+import { buildContextualQuickSuggestions } from '../core/quickSuggestions';
 
 const BRIEFING_DEBOUNCE_MS = 15 * 60 * 1000; // 15 minutos
 
@@ -240,7 +241,16 @@ export const ConversaApp: React.FC = () => {
         voicePort.stopSpeaking();
       }
 
-      setMessages((prev) => [...prev, planned.message]);
+      const enrichedMessage: ChatMessageItem = {
+        ...planned.message,
+        techMeta: {
+          layer: nlu.layer,
+          intentId: nlu.intentId ?? planned.message.intentId ?? null,
+          confidence: nlu.confidence,
+          actionType: planned.message.cardData?.actionType,
+        },
+      };
+      setMessages((prev) => [...prev, enrichedMessage]);
       setContextState(planned.updatedContext);
     } catch (e: unknown) {
       console.error('[ConversaApp] Erro no processamento:', e);
@@ -530,6 +540,16 @@ export const ConversaApp: React.FC = () => {
     [gate, selfPublisherId]
   );
 
+  const isTechnicalAdmin = gate.isFullAdmin();
+  const quickSuggestions = useMemo(
+    () =>
+      buildContextualQuickSuggestions({
+        isAdmin: isTechnicalAdmin,
+        capabilities: gate.getCapabilities(),
+      }),
+    [isTechnicalAdmin, gate]
+  );
+
   if (!isPermsLoading && user && !isAdmin && !uiAccessDecision.allowed) {
     return (
       <div
@@ -598,6 +618,8 @@ export const ConversaApp: React.FC = () => {
       voiceActive={contextState.voiceActive}
       userLabel={userDisplayName}
       selfPublisherId={selfPublisherId}
+      isAdmin={isTechnicalAdmin}
+      quickSuggestions={quickSuggestions}
       uiSwitcherNode={
         <CrossUiSwitcher
           capabilities={gate.getCapabilities()}

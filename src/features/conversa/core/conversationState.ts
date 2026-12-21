@@ -11,6 +11,7 @@ import type { ParsedSlots } from './nlu/l0Grammar';
 import type { DocumentCarouselItem } from '../ports/documentPort';
 import type { UpcomingAssignmentView } from '../ports/queryPort';
 import type { WorkbookPart } from '../../../types';
+import type { AssistantTechMeta } from './quickSuggestions';
 
 export interface ActionPreviewState {
   intentId: ConversaIntentId;
@@ -66,6 +67,7 @@ export interface ChatMessageItem {
   intentId?: string;
   cardType?: 'micro-panel' | 'document-carousel' | 'explain' | 'action-preview' | 'clarify';
   cardData?: ConversaCardData;
+  techMeta?: AssistantTechMeta;
 }
 
 export interface ConversaContextState {

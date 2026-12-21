@@ -81,6 +81,13 @@ import {
 import type { UiShellKey } from '../../../core/directory/capabilityResolver';
 import type { LauncherAgendaEvent, LauncherAppDef } from '../launcher';
 import { MobileMyAssignmentsPanel } from './MobileMyAssignmentsPanel';
+import {
+  MobilePublisherMultiPicker,
+  MobilePublisherPicker,
+  MobileSelectField,
+  formatIsoDateBr,
+  type MobilePickerOption,
+} from './MobileEntityPickers';
 
 function addDaysIso(baseIso: string, days: number): string {
   const [y, m, d] = baseIso.split('-').map(Number);
@@ -211,7 +218,21 @@ export function ActionRunnerSheet({
   const [shiftStart, setShiftStart] = useState('09:00');
   const [shiftEnd, setShiftEnd] = useState('11:00');
   const [locationCode, setLocationCode] = useState('ponto_central');
-  const [pwPublisherIdsText, setPwPublisherIdsText] = useState(actor.actorPublisherId || '');
+  const [pwPublisherIds, setPwPublisherIds] = useState<string[]>(
+    actor.actorPublisherId ? [actor.actorPublisherId] : []
+  );
+
+  // Estados Onda U4 — Seletores humanos (0 inputs de ID técnico)
+  const [publisherOptions, setPublisherOptions] = useState<MobilePickerOption[]>([]);
+  const [fieldGroupOptions, setFieldGroupOptions] = useState<
+    Array<MobilePickerOption & { name: string }>
+  >([]);
+  const [pwLocationOptions, setPwLocationOptions] = useState<MobilePickerOption[]>([]);
+  const [absenceOptions, setAbsenceOptions] = useState<MobilePickerOption[]>([]);
+  const [confirmPartOptions, setConfirmPartOptions] = useState<MobilePickerOption[]>([]);
+  const [selectedConfirmPartId, setSelectedConfirmPartId] = useState('');
+  const [supportSlotOptions, setSupportSlotOptions] = useState<MobilePickerOption[]>([]);
+  const [pickerLoading, setPickerLoading] = useState(false);
 
   const [icsExport, setIcsExport] = useState<{ filename: string; icsContent: string; count: number } | null>(null);
 
@@ -353,12 +374,195 @@ export function ActionRunnerSheet({
           setSelectedInversionPartId((prev) => prev || opts[0]?.id || '');
         }
       }
+
+      // Carregamento sob demanda de seletores humanos (Onda U4 — 0 inputs de ID técnico)
+      const needsPublishers = [
+        'directory.setFieldGroup',
+        'directory.upsertEmergencyContact',
+        'governance.setUiAccess',
+        'support.assignAvSlot',
+        'support.assignAttendantSlot',
+        'support.assignCleaningSlot',
+        'weekend.upsertProgram',
+        'pw.assignShift',
+        'territory.checkout',
+      ].includes(id);
+
+      const needsFieldGroups = id === 'directory.setFieldGroup' || id === 'support.assignCleaningSlot';
+      const needsPwLocations = id === 'pw.assignShift';
+      const needsAbsences = id === 'absence.delete';
+      const needsConfirmParts = id === 'self.confirmOrRefuseAssignment';
+      const needsSupportSlots = id === 'support.confirmSlot';
+
+      if (
+        needsPublishers ||
+        needsFieldGroups ||
+        needsPwLocations ||
+        needsAbsences ||
+        needsConfirmParts ||
+        needsSupportSlots
+      ) {
+        setPickerLoading(true);
+        try {
+          if (needsPublishers) {
+            const res = await runDirectoryListUnified(actor, { shell: 'mobile' });
+            if (!cancelled && res.ok && res.data) {
+              const opts: MobilePickerOption[] = res.data
+                .filter((p) => p.isServing !== false)
+                .map((p) => ({
+                  id: p.id,
+                  label: p.name,
+                  subtitle: [p.condition, p.fieldGroupName ? `Grupo ${p.fieldGroupName}` : '']
+                    .filter(Boolean)
+                    .join(' · '),
+                }))
+                .sort((a, b) => a.label.localeCompare(b.label, 'pt-BR'));
+              setPublisherOptions(opts);
+            }
+          }
+
+          if (needsFieldGroups) {
+            const res = await runDirectoryListFieldGroups({}, actor, { shell: 'mobile' });
+            if (!cancelled && res.ok && res.data) {
+              const opts = res.data.map((g) => ({
+                id: g.id,
+                name: g.name,
+                label: g.name,
+                subtitle: g.overseerName ? `Dirigente: ${g.overseerName}` : undefined,
+              }));
+              setFieldGroupOptions(opts);
+            }
+          }
+
+          if (needsPwLocations) {
+            const res = await runPwListLocations(actor, { shell: 'mobile' });
+            if (!cancelled && res.ok && res.data) {
+              const activeLocs = res.data.filter((l) => l.isActive !== false);
+              const opts: MobilePickerOption[] = activeLocs.map((loc) => ({
+                id: loc.code,
+                label: loc.name,
+                subtitle: loc.address || undefined,
+              }));
+              setPwLocationOptions(opts);
+              if (opts.length > 0) {
+                setLocationCode((prev) =>
+                  opts.some((o) => o.id === prev) ? prev : opts[0].id
+                );
+              }
+            }
+          }
+
+          if (needsAbsences) {
+            const collected = new Map<string, MobilePickerOption>();
+            const nowIso = new Date().toISOString().slice(0, 10);
+            if (actor.actorPublisherId) {
+              const res = await runCalendarExportIcs(
+                {
+                  publisherId: actor.actorPublisherId,
+                  startDate: addDaysIso(nowIso, -30),
+                  endDate: addDaysIso(nowIso, 365),
+                },
+                actor,
+                { shell: 'mobile' }
+              );
+              if (!cancelled && res.ok && res.data) {
+                for (const item of res.data.feed.items) {
+                  if (item.category !== 'absence') continue;
+                  const cleanId = item.uid.replace(/^absence-/, '').trim();
+                  if (!cleanId) continue;
+                  const range =
+                    item.endDate && item.endDate !== item.eventDate
+                      ? `${formatIsoDateBr(item.eventDate)} a ${formatIsoDateBr(item.endDate)}`
+                      : formatIsoDateBr(item.eventDate);
+                  collected.set(cleanId, {
+                    id: cleanId,
+                    label: `${range} — ${item.title || 'Ausência'}`,
+                  });
+                }
+              }
+            }
+            for (const ev of upcomingEvents) {
+              if (ev.category !== 'absence') continue;
+              const cleanId = ev.id.replace(/^absence-/, '').trim();
+              if (!cleanId || collected.has(cleanId)) continue;
+              collected.set(cleanId, {
+                id: cleanId,
+                label: `${formatIsoDateBr(ev.dateIso)} — ${ev.title}`,
+                subtitle: ev.subtitle,
+              });
+            }
+            if (!cancelled) {
+              const opts = Array.from(collected.values());
+              setAbsenceOptions(opts);
+              setAbsenceIdToDelete((prev) =>
+                prev && opts.some((o) => o.id === prev) ? prev : opts[0]?.id || ''
+              );
+            }
+          }
+
+          if (needsConfirmParts) {
+            const res = await runSelfQueryMyAssignments({}, actor, { shell: 'mobile' });
+            if (!cancelled && res.ok && res.data) {
+              const eligible = res.data.filter((row) => row.derived_state !== 'COMPLETED');
+              const sorted = [...eligible].sort((a, b) => {
+                const aPend = a.derived_state === 'CONFIRMED' ? 1 : 0;
+                const bPend = b.derived_state === 'CONFIRMED' ? 1 : 0;
+                if (aPend !== bPend) return aPend - bPend;
+                return String(a.week_id || '').localeCompare(String(b.week_id || ''));
+              });
+              const opts: MobilePickerOption[] = sorted.map((row) => ({
+                id: row.id,
+                label: `${row.week_id || 'Semana'} — ${row.part_title || row.tipo_parte || 'Designação'}`,
+                subtitle:
+                  row.derived_state === 'CONFIRMED'
+                    ? 'Já confirmada'
+                    : row.derived_state === 'DECLINED'
+                    ? 'Recusada'
+                    : 'Aguardando resposta',
+              }));
+              setConfirmPartOptions(opts);
+              setSelectedConfirmPartId((prev) =>
+                prev && opts.some((o) => o.id === prev) ? prev : opts[0]?.id || ''
+              );
+            }
+          }
+
+          if (needsSupportSlots) {
+            const nowIso = new Date().toISOString().slice(0, 10);
+            const res = await runSupportListSlots(
+              { startDate: nowIso, endDate: addDaysIso(nowIso, 90) },
+              actor,
+              { shell: 'mobile' }
+            );
+            if (!cancelled && res.ok && res.data) {
+              const relevant = res.data.filter((s) =>
+                actor.isAdmin ? true : s.assigneePublisherId === actor.actorPublisherId
+              );
+              const opts: MobilePickerOption[] = relevant.map((s) => ({
+                id: s.id,
+                label: `${formatIsoDateBr(s.slotDate)} — ${s.templateLabel}`,
+                subtitle:
+                  s.assigneeName ||
+                  s.assignedFieldGroupName ||
+                  s.scheduleTypeLabel ||
+                  undefined,
+              }));
+              setSupportSlotOptions(opts);
+              setSlotIdToConfirm((prev) =>
+                prev && opts.some((o) => o.id === prev) ? prev : opts[0]?.id || ''
+              );
+            }
+          }
+        } finally {
+          if (!cancelled) setPickerLoading(false);
+        }
+      }
     };
     void loadOptions();
     return () => {
       cancelled = true;
     };
-  }, [actor, spec?.actionId]);
+  }, [actor, spec?.actionId, upcomingEvents]);
 
   useEffect(() => {
     const st = supportTypeForAction(spec?.actionId);
@@ -1104,17 +1308,13 @@ export function ActionRunnerSheet({
         });
         if (res.ok) onDataMutated?.();
       } else if (spec.actionId === 'pw.assignShift') {
-        const ids = pwPublisherIdsText
-          .split(/[\s,;]+/)
-          .map((s) => s.trim())
-          .filter(Boolean);
         const res = await runPwAssignShift(
           {
             shiftDate,
             startTime: shiftStart,
             endTime: shiftEnd,
             locationCode: locationCode.trim() || 'ponto_central',
-            publisherIds: ids,
+            publisherIds: pwPublisherIds,
           },
           actor,
           { shell: 'mobile', confirmed: true }
@@ -1230,7 +1430,8 @@ export function ActionRunnerSheet({
       } else if (spec.actionId === 'self.confirmOrRefuseAssignment') {
         const res = await runSelfConfirmOrRefuseAssignment(
           {
-            token: confirmToken.trim(),
+            partId: selectedConfirmPartId.trim() || undefined,
+            token: confirmToken.trim() || undefined,
             response: confirmDecision,
             reason: confirmDecision === 'refused' ? reason.trim() || null : null,
             publisherId: actor.actorPublisherId,
@@ -1615,23 +1816,48 @@ export function ActionRunnerSheet({
 
               {spec?.actionId === 'directory.setFieldGroup' && (
                 <>
-                  <div className="rvm-field">
-                    <label>ID do Publicador</label>
-                    <input value={targetPubId} onChange={(e) => setTargetPubId(e.target.value)} placeholder="Ex.: 23" />
-                  </div>
-                  <div className="rvm-field">
-                    <label>Nome do Grupo de Campo</label>
-                    <input value={fieldGroupName} onChange={(e) => setFieldGroupName(e.target.value)} placeholder="Ex.: Grupo 3" />
-                  </div>
+                  <MobilePublisherPicker
+                    label="Publicador"
+                    options={publisherOptions}
+                    value={targetPubId}
+                    onChange={setTargetPubId}
+                    loading={pickerLoading}
+                  />
+                  {fieldGroupOptions.length > 0 ? (
+                    <MobileSelectField
+                      label="Grupo de Campo"
+                      options={fieldGroupOptions.map((g) => ({
+                        id: g.name,
+                        label: g.label,
+                        subtitle: g.subtitle,
+                      }))}
+                      value={fieldGroupName}
+                      onChange={setFieldGroupName}
+                      emptyOptionLabel="Sem grupo (remover)"
+                      loading={pickerLoading}
+                    />
+                  ) : (
+                    <div className="rvm-field">
+                      <label>Nome do Grupo de Campo</label>
+                      <input
+                        value={fieldGroupName}
+                        onChange={(e) => setFieldGroupName(e.target.value)}
+                        placeholder="Ex.: Grupo 3"
+                      />
+                    </div>
+                  )}
                 </>
               )}
 
               {spec?.actionId === 'directory.upsertEmergencyContact' && (
                 <>
-                  <div className="rvm-field">
-                    <label>ID do Publicador</label>
-                    <input value={targetPubId} onChange={(e) => setTargetPubId(e.target.value)} />
-                  </div>
+                  <MobilePublisherPicker
+                    label="Publicador"
+                    options={publisherOptions}
+                    value={targetPubId}
+                    onChange={setTargetPubId}
+                    loading={pickerLoading}
+                  />
                   <div className="rvm-field">
                     <label>Nome do contato</label>
                     <input value={contactName} onChange={(e) => setContactName(e.target.value)} placeholder="Nome completo" />
@@ -1649,10 +1875,13 @@ export function ActionRunnerSheet({
 
               {spec?.actionId === 'governance.setUiAccess' && (
                 <>
-                  <div className="rvm-field">
-                    <label>ID do Publicador</label>
-                    <input value={targetPubId} onChange={(e) => setTargetPubId(e.target.value)} placeholder="Ex.: 23" />
-                  </div>
+                  <MobilePublisherPicker
+                    label="Publicador"
+                    options={publisherOptions}
+                    value={targetPubId}
+                    onChange={setTargetPubId}
+                    loading={pickerLoading}
+                  />
                   <div className="rvm-field">
                     <label>Interface de acesso</label>
                     <select value={targetShell} onChange={(e) => setTargetShell(e.target.value as UiShellKey)}>
@@ -1690,25 +1919,23 @@ export function ActionRunnerSheet({
                         ))}
                       </select>
                     </div>
-                    <div className="rvm-field">
-                      <label>
-                        ID do Publicador {st === 'cleaning' ? '(opcional se usar grupo)' : ''}
-                      </label>
-                      <input
-                        value={targetPubId}
-                        onChange={(e) => setTargetPubId(e.target.value)}
-                        placeholder="Ex.: 23"
-                      />
-                    </div>
+                    <MobilePublisherPicker
+                      label={`Publicador${st === 'cleaning' ? ' (opcional se usar grupo)' : ''}`}
+                      options={publisherOptions}
+                      value={targetPubId}
+                      onChange={setTargetPubId}
+                      optional={st === 'cleaning'}
+                      loading={pickerLoading}
+                    />
                     {st === 'cleaning' ? (
-                      <div className="rvm-field">
-                        <label>UUID do Grupo de Campo (opcional)</label>
-                        <input
-                          value={cleaningGroupId}
-                          onChange={(e) => setCleaningGroupId(e.target.value)}
-                          placeholder="Opcional para escala por grupo"
-                        />
-                      </div>
+                      <MobileSelectField
+                        label="Grupo de Campo (opcional)"
+                        options={fieldGroupOptions}
+                        value={cleaningGroupId}
+                        onChange={setCleaningGroupId}
+                        emptyOptionLabel="Nenhum grupo (escala individual)"
+                        loading={pickerLoading}
+                      />
                     ) : null}
                     <div className="rvm-field">
                       <label>Observações (opcional)</label>
@@ -1728,30 +1955,30 @@ export function ActionRunnerSheet({
                     <label>Data da Reunião de Fim de Semana</label>
                     <input type="date" value={meetingDate} onChange={(e) => setMeetingDate(e.target.value)} />
                   </div>
-                  <div className="rvm-field">
-                    <label>ID do Presidente</label>
-                    <input
-                      value={chairmanPubId}
-                      onChange={(e) => setChairmanPubId(e.target.value)}
-                      placeholder="Ex.: 12"
-                    />
-                  </div>
-                  <div className="rvm-field">
-                    <label>ID do Dirigente de A Sentinela</label>
-                    <input
-                      value={conductorPubId}
-                      onChange={(e) => setConductorPubId(e.target.value)}
-                      placeholder="Ex.: 21"
-                    />
-                  </div>
-                  <div className="rvm-field">
-                    <label>ID do Leitor de A Sentinela</label>
-                    <input
-                      value={readerPubId}
-                      onChange={(e) => setReaderPubId(e.target.value)}
-                      placeholder="Ex.: 18"
-                    />
-                  </div>
+                  <MobilePublisherPicker
+                    label="Presidente da Reunião"
+                    options={publisherOptions}
+                    value={chairmanPubId}
+                    onChange={setChairmanPubId}
+                    optional
+                    loading={pickerLoading}
+                  />
+                  <MobilePublisherPicker
+                    label="Dirigente de A Sentinela"
+                    options={publisherOptions}
+                    value={conductorPubId}
+                    onChange={setConductorPubId}
+                    optional
+                    loading={pickerLoading}
+                  />
+                  <MobilePublisherPicker
+                    label="Leitor de A Sentinela"
+                    options={publisherOptions}
+                    value={readerPubId}
+                    onChange={setReaderPubId}
+                    optional
+                    loading={pickerLoading}
+                  />
                   <div className="rvm-field">
                     <label>Número do Esboço (opcional)</label>
                     <input
@@ -1797,22 +2024,31 @@ export function ActionRunnerSheet({
                       <input type="time" value={shiftEnd} onChange={(e) => setShiftEnd(e.target.value)} />
                     </div>
                   </div>
-                  <div className="rvm-field">
-                    <label>Código do Ponto</label>
-                    <input
+                  {pwLocationOptions.length > 0 ? (
+                    <MobileSelectField
+                      label="Ponto de Testemunho Público"
+                      options={pwLocationOptions}
                       value={locationCode}
-                      onChange={(e) => setLocationCode(e.target.value)}
-                      placeholder="ponto_central"
+                      onChange={setLocationCode}
+                      loading={pickerLoading}
                     />
-                  </div>
-                  <div className="rvm-field">
-                    <label>IDs dos Publicadores (separados por vírgula)</label>
-                    <input
-                      value={pwPublisherIdsText}
-                      onChange={(e) => setPwPublisherIdsText(e.target.value)}
-                      placeholder="Ex.: 12, 34"
-                    />
-                  </div>
+                  ) : (
+                    <div className="rvm-field">
+                      <label>Local do Ponto</label>
+                      <input
+                        value={locationCode}
+                        onChange={(e) => setLocationCode(e.target.value)}
+                        placeholder="Nome do ponto"
+                      />
+                    </div>
+                  )}
+                  <MobilePublisherMultiPicker
+                    label="Publicadores do Turno"
+                    options={publisherOptions}
+                    values={pwPublisherIds}
+                    onChange={setPwPublisherIds}
+                    loading={pickerLoading}
+                  />
                 </>
               )}
 
@@ -1858,10 +2094,13 @@ export function ActionRunnerSheet({
 
               {spec?.actionId === 'territory.checkout' && (
                 <>
-                  <div className="rvm-field">
-                    <label>ID do Publicador</label>
-                    <input value={targetPubId} onChange={(e) => setTargetPubId(e.target.value)} placeholder="Ex.: 23" />
-                  </div>
+                  <MobilePublisherPicker
+                    label="Publicador"
+                    options={publisherOptions}
+                    value={targetPubId}
+                    onChange={setTargetPubId}
+                    loading={pickerLoading}
+                  />
                   <div className="rvm-field">
                     <label>Prazo de devolução (dias)</label>
                     <input type="number" min={1} max={365} value={dueDays} onChange={(e) => setDueDays(e.target.value)} />
@@ -1905,26 +2144,26 @@ export function ActionRunnerSheet({
               )}
 
               {spec?.actionId === 'absence.delete' && (
-                <div className="rvm-field">
-                  <label>ID da Ausência a Remover</label>
-                  <input
-                    value={absenceIdToDelete}
-                    onChange={(e) => setAbsenceIdToDelete(e.target.value)}
-                    placeholder="UUID da ausência"
-                  />
-                </div>
+                <MobileSelectField
+                  label="Ausência a Remover"
+                  options={absenceOptions}
+                  value={absenceIdToDelete}
+                  onChange={setAbsenceIdToDelete}
+                  emptyListHint="Nenhuma ausência ativa encontrada na sua agenda."
+                  loading={pickerLoading}
+                />
               )}
 
               {spec?.actionId === 'self.confirmOrRefuseAssignment' && (
                 <>
-                  <div className="rvm-field">
-                    <label>Token do Convite S-89</label>
-                    <input
-                      value={confirmToken}
-                      onChange={(e) => setConfirmToken(e.target.value)}
-                      placeholder="Cole o token do link S-89"
-                    />
-                  </div>
+                  <MobileSelectField
+                    label="Designação S-89"
+                    options={confirmPartOptions}
+                    value={selectedConfirmPartId}
+                    onChange={setSelectedConfirmPartId}
+                    emptyListHint="Nenhuma designação futura pendente encontrada."
+                    loading={pickerLoading}
+                  />
                   <div className="rvm-field">
                     <label>Resposta</label>
                     <select
@@ -1941,6 +2180,17 @@ export function ActionRunnerSheet({
                       <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Ex.: Viagem, saúde..." />
                     </div>
                   )}
+                  <details className="rvm-fallback-details">
+                    <summary>Responder usando código do convite recebido</summary>
+                    <div className="rvm-field" style={{ marginTop: 8 }}>
+                      <label>Código do convite (opcional)</label>
+                      <input
+                        value={confirmToken}
+                        onChange={(e) => setConfirmToken(e.target.value)}
+                        placeholder="Cole aqui apenas se recebeu um link externo"
+                      />
+                    </div>
+                  </details>
                 </>
               )}
 
@@ -1982,14 +2232,14 @@ export function ActionRunnerSheet({
 
               {spec?.actionId === 'support.confirmSlot' && (
                 <>
-                  <div className="rvm-field">
-                    <label>ID da Escala de Apoio</label>
-                    <input
-                      value={slotIdToConfirm}
-                      onChange={(e) => setSlotIdToConfirm(e.target.value)}
-                      placeholder="UUID da escala"
-                    />
-                  </div>
+                  <MobileSelectField
+                    label="Escala de Apoio"
+                    options={supportSlotOptions}
+                    value={slotIdToConfirm}
+                    onChange={setSlotIdToConfirm}
+                    emptyListHint="Nenhuma escala de apoio futura encontrada para confirmar."
+                    loading={pickerLoading}
+                  />
                   <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, marginBottom: 8 }}>
                     <input type="checkbox" checked={slotAccept} onChange={(e) => setSlotAccept(e.target.checked)} />
                     Confirmar (desmarque para informar impedimento)
@@ -2149,7 +2399,7 @@ export function ActionRunnerSheet({
                       fontSize: 12,
                     }}
                   >
-                    Confirmar execução determinística da micro-função <strong>{spec?.actionId}</strong>?
+                    Confirmar <strong>{app.title}</strong>?
                   </div>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                     <button
