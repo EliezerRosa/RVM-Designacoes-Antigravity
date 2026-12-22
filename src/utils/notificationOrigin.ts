@@ -76,6 +76,48 @@ export function resolveStimulusOriginLabel(
     return `${labels.internal} (WhatsApp)`;
 }
 
+/**
+ * Converte o valor da coluna `source` das tabelas `*_change_notifications`
+ * (ex.: `external_sync`, `whatsapp_webhook`, `confirmation_portal`, `admin_app`)
+ * em rótulo blindado para exibição nos banners e tooltips da UI.
+ */
+export function resolveBellNotificationOriginLabel(
+    source?: string | null,
+    labels: NotificationOriginLabels = {
+        external: DEFAULT_EXTERNAL_APP_ORIGIN_LABEL,
+        internal: DEFAULT_INTERNAL_APP_ORIGIN_LABEL,
+    }
+): string {
+    const src = String(source || '').trim().toLowerCase();
+    if (!src) return labels.internal;
+    if (isExternalSyncSource(src) || src === 'sync') {
+        return labels.external;
+    }
+    if (src === 'whatsapp_webhook' || src === 'whatsapp' || src === 'zapi') {
+        return `${labels.internal} (WhatsApp)`;
+    }
+    if (
+        src === 'confirmation_portal' ||
+        src === 'confirmation-portal' ||
+        src === 'publisher_portal' ||
+        src === 'publisher_form_portal' ||
+        src === 'portal' ||
+        src === 'public_portal'
+    ) {
+        return `${labels.internal} (Portal)`;
+    }
+    if (src === 'admin_app' || src === 'classic_rvm' || src === 'desktop_suite' || src === 'panel' || src === 'manual_replacement') {
+        return `${labels.internal} (Painel)`;
+    }
+    if (src === 'conversa' || src === 'conversa-action-port') {
+        return `${labels.internal} (Conversa)`;
+    }
+    if (src === 'mobile') {
+        return `${labels.internal} (Mobile)`;
+    }
+    return labels.internal;
+}
+
 export function formatNotificationOriginLine(originLabel: string): string {
     const clean = String(originLabel || '').trim() || DEFAULT_INTERNAL_APP_ORIGIN_LABEL;
     return `📍 *Origem:* ${clean}`;

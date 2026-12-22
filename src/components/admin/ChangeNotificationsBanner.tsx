@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { BaseChangeNotification } from '../../hooks/useChangeNotifications';
 import { Tooltip } from '../Tooltip';
 import { humanizeRefusalChannel } from '../../services/refusalMemoryService';
+import { resolveBellNotificationOriginLabel } from '../../utils/notificationOrigin';
 
 function buildNotification5WTooltip(n: BaseChangeNotification): string {
     const ext = n as BaseChangeNotification & {
@@ -17,8 +18,8 @@ function buildNotification5WTooltip(n: BaseChangeNotification): string {
     const why = ext.reason
         || (Array.isArray(ext.changed_fields) && ext.changed_fields.length > 0 ? ext.changed_fields.join(', ') : '')
         || n.summary;
-    const whereHow = n.source === 'sync'
-        ? 'Sincronização de cadastro'
+    const whereHow = n.source === 'sync' || n.source === 'external_sync'
+        ? resolveBellNotificationOriginLabel(n.source)
         : humanizeRefusalChannel(n.source, ext.reason || n.summary);
     const impact = n.affected_part_count > 0
         ? `\n• Impacto: ${n.affected_part_count} designação(ões) aguardando revisão/reatribuição`
@@ -131,6 +132,9 @@ export function ChangeNotificationsBanner<T extends BaseChangeNotification>({
             {notifications.map(n => {
                 const style = SEVERITY_STYLES[n.severity] || SEVERITY_STYLES.info;
                 const tooltip5W = buildNotification5WTooltip(n);
+                const originChannel = resolveBellNotificationOriginLabel(n.source);
+                const authorLabel = String(n.author_label || '').trim();
+                const showAuthor = Boolean(authorLabel && authorLabel.toLowerCase() !== originChannel.toLowerCase());
                 return (
                     <div
                         key={n.id}
@@ -152,7 +156,9 @@ export function ChangeNotificationsBanner<T extends BaseChangeNotification>({
                                 </div>
                             </Tooltip>
                             <div style={{ fontSize: '12px', color: tone === 'light' ? '#475569' : '#94a3b8' }}>
-                                Origem: <strong>{n.author_label}</strong> · {formatDate(n.created_at)}
+                                Origem: <strong>{originChannel}</strong>
+                                {showAuthor && <> · Registrado por: <strong>{authorLabel}</strong></>}
+                                {' '}· {formatDate(n.created_at)}
                                 {n.affected_part_count > 0 && ` · ${n.affected_part_count} designação(ões) aguardando revisão/reatribuição`}
                             </div>
                         </div>
@@ -233,12 +239,17 @@ function ExpandedModal<T extends BaseChangeNotification>({
             {notifications.map(n => {
                 const style = SEVERITY_STYLES[n.severity] || SEVERITY_STYLES.info;
                 const tooltip5W = buildNotification5WTooltip(n);
+                const originChannel = resolveBellNotificationOriginLabel(n.source);
+                const authorLabel = String(n.author_label || '').trim();
+                const showAuthor = Boolean(authorLabel && authorLabel.toLowerCase() !== originChannel.toLowerCase());
                 return (
                     <div key={n.id} style={{ background: style.bg, borderLeft: `3px solid ${style.border}`, padding: '10px', borderRadius: '6px', marginBottom: '8px' }}>
                         <Tooltip content={tooltip5W} openOnHover>
                             <div style={{ color: '#e2e8f0', fontSize: '13px', marginBottom: '4px', cursor: 'help' }}>{n.summary}</div>
                         </Tooltip>
-                        <div style={{ color: '#94a3b8', fontSize: '11px' }}>{n.author_label} · {formatDate(n.created_at)}</div>
+                        <div style={{ color: '#94a3b8', fontSize: '11px' }}>
+                            Origem: {originChannel}{showAuthor ? ` · Registrado por: ${authorLabel}` : ''} · {formatDate(n.created_at)}
+                        </div>
                         <div style={{ display: 'flex', gap: '6px', marginTop: '8px' }}>
                             {onReassign && n.affected_part_count > 0 && (
                                 <button onClick={() => { void onReassign(n); }} disabled={reassigningId === n.id}

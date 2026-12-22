@@ -6,6 +6,7 @@ import {
     appendNotificationOrigin,
     formatNotificationOriginLine,
     isExternalSyncSource,
+    resolveBellNotificationOriginLabel,
     resolveNotificationOriginLabels,
     resolveStimulusOriginLabel,
 } from './notificationOrigin';
@@ -55,4 +56,17 @@ test('notificationOrigin - anexa rodapé de origem de forma idempotente', () => 
     const withOrigin = appendNotificationOrigin(base, 'App-Terceiros');
     assert.equal(withOrigin, `${base}\n\n${formatNotificationOriginLine('App-Terceiros')}`);
     assert.equal(appendNotificationOrigin(withOrigin, 'App-Nosso'), withOrigin);
+});
+
+test('notificationOrigin - resolveBellNotificationOriginLabel distingue todos os canais do sino Admin sem vazamento', () => {
+    assert.equal(resolveBellNotificationOriginLabel('external_sync'), 'App-Terceiros');
+    assert.equal(resolveBellNotificationOriginLabel('sync'), 'App-Terceiros');
+    assert.equal(resolveBellNotificationOriginLabel('whatsapp_webhook'), 'App-Nosso (WhatsApp)');
+    assert.equal(resolveBellNotificationOriginLabel('confirmation_portal'), 'App-Nosso (Portal)');
+    assert.equal(resolveBellNotificationOriginLabel('publisher_portal'), 'App-Nosso (Portal)');
+    assert.equal(resolveBellNotificationOriginLabel('publisher_form_portal'), 'App-Nosso (Portal)');
+    assert.equal(resolveBellNotificationOriginLabel('admin_app'), 'App-Nosso (Painel)');
+    assert.equal(resolveBellNotificationOriginLabel('conversa'), 'App-Nosso (Conversa)');
+    assert.equal(resolveBellNotificationOriginLabel('mobile'), 'App-Nosso (Mobile)');
+    assert.equal(resolveBellNotificationOriginLabel(''), 'App-Nosso');
 });

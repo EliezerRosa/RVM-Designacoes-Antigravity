@@ -95,8 +95,14 @@ export function humanizeRefusalChannel(source?: string | null, reason?: string |
     const src = String(source || '').toLowerCase().trim();
     const rsn = String(reason || '').toLowerCase();
 
+    if (src === 'external_sync' || src.endsWith('-sync-inbound')) {
+        return 'App-Terceiros (Sincronização Externa)';
+    }
     if (src === 'manual_replacement' || rsn.includes('indicado na troca') || rsn.includes('troca manual')) {
         return 'Troca manual no Painel (bloqueio explícito)';
+    }
+    if (src === 'admin_app' || src === 'classic_rvm' || src === 'desktop_suite') {
+        return 'App-Nosso (Painel)';
     }
     if (src === 'whatsapp_webhook' || src === 'zapi' || src === 'whatsapp') {
         if (rsn.includes('não poderei') || rsn.includes('nao poderei')) {
@@ -104,7 +110,13 @@ export function humanizeRefusalChannel(source?: string | null, reason?: string |
         }
         return 'WhatsApp';
     }
-    if (src === 'confirmation_portal' || src === 'portal' || src === 'public_portal') {
+    if (
+        src === 'confirmation_portal' ||
+        src === 'publisher_portal' ||
+        src === 'publisher_form_portal' ||
+        src === 'portal' ||
+        src === 'public_portal'
+    ) {
         return 'Portal do Publicador';
     }
     if (src === 'ai_agent' || src === 'agent' || rsn.includes('jev ai')) {

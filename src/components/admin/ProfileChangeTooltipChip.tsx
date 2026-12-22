@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Tooltip } from '../Tooltip';
 import type { PublisherProfileChangeNotification } from '../../hooks/usePublisherProfileNotifications';
+import { resolveBellNotificationOriginLabel } from '../../utils/notificationOrigin';
 
 interface Props {
     notifications: PublisherProfileChangeNotification[];
@@ -187,7 +188,8 @@ export function ProfileChangeTooltipChip({ notifications, publisherName, tone = 
                         <div style={{ fontSize: '12px' }}>• Alterações de perfil registradas.</div>
                     )}
                     <div style={{ fontSize: '12px', color: '#CBD5E1' }}>
-                        {latest.author_label} · {formatDate(latest.created_at)}
+                        Origem: {resolveBellNotificationOriginLabel(latest.source)}
+                        {latest.author_label ? ` · Registrado por: ${latest.author_label}` : ''} · {formatDate(latest.created_at)}
                     </div>
                 </div>
             )}
