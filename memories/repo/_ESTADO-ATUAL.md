@@ -1,5 +1,7 @@
 # Status Atual do Projeto — RVM Designações
 
+> **22/12/2026 — Retomada do RVM após o Antigravity**. Quatro decisões de delegação familiar em aberto, um vínculo de cônjuge órfão, cinco perfis de publicador sem vínculo e 297 erros TypeScript em 82 arquivos. Piloto de reconvite preservado. Ver `memories/session/retomada-rvm-2026-12-22.md` ou `npm run graphify:tasks -- retomada-rvm`. Apenas diagnóstico.
+
 > **22/12/2026 — Estimativa de economia do Graphify**. Até 12h18 (Brasília), 118 tentativas, 104 consultas bem-sucedidas e 126.662 tokens estimados de respostas. Para compensar esse volume, cada sucesso precisa evitar em média cerca de 1.218 tokens de leitura. Os cenários e os limites da estimativa estão em `memories/session/graphify-multi-ide.md`.
 
 > **22/12/2026 — Verificação do Graphify**. Monitor pronto, sem falhas. O Update local confirmou que não havia código pendente de indexação. O Deploy confirmou paridade em `e393f0e` nas UIs 1–3 e em `3c85ec8` na UI 4.
