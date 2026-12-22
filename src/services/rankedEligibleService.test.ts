@@ -1222,3 +1222,139 @@ test('Inversão FSM (1-shot no motor): exclui Titular de Demonstração, isenta 
     const martaTitW3 = resTitW3.allCandidates.find(c => c.publisher.id === baseSister.id);
     assert.equal(martaTitW3?.eligible, true, 'Após cumprir 1 demonstração como Ajudante, Marta deve voltar a ser elegível como Titular');
 });
+
+test('M-14: menor restrito só pareia com pais em Ajudante e só é eleito Titular se houver responsável disponível/livre na semana', () => {
+    const motherPub: Publisher = {
+        ...mockSister,
+        id: 'pub-mae-m14',
+        name: 'Mãe Teste M14',
+        parentIds: [],
+        canPairWithNonParent: true,
+    };
+    const fatherPub: Publisher = {
+        ...mockElder,
+        id: 'pub-pai-m14',
+        name: 'Pai Teste M14',
+        parentIds: [],
+        canPairWithNonParent: true,
+    };
+    const restrictedMinor: Publisher = {
+        ...mockSister,
+        id: 'pub-menor-m14',
+        name: 'Filha Restrita M14',
+        ageGroup: 'Jovem',
+        canPairWithNonParent: false,
+        parentIds: [motherPub.id, fatherPub.id],
+    };
+    const thirdPartySister: Publisher = {
+        ...mockSister,
+        id: 'pub-terceira-m14',
+        name: 'Terceira Irmã M14',
+        canPairWithNonParent: true,
+    };
+
+    const allPubs = [motherPub, fatherPub, restrictedMinor, thirdPartySister];
+
+    const partTitularEmpty: WorkbookPart = {
+        ...targetFSMPart,
+        id: 'p-m14-tit',
+        weekId: '2027-01-18',
+        date: '2027-01-18',
+        seq: 9,
+        tipoParte: 'Iniciando Conversas',
+        tituloParte: '4. Iniciando conversas',
+        modalidade: 'Demonstração',
+        funcao: 'Titular',
+    };
+    const partTitularMinor: WorkbookPart = {
+        ...partTitularEmpty,
+        resolvedPublisherId: restrictedMinor.id,
+        resolvedPublisherName: restrictedMinor.name,
+        rawPublisherName: restrictedMinor.name,
+    };
+    const partHelperEmpty: WorkbookPart = {
+        ...partTitularEmpty,
+        id: 'p-m14-aj',
+        seq: 10,
+        tipoParte: 'Iniciando Conversas (Ajudante)',
+        tituloParte: '4. Iniciando conversas - Ajudante',
+        funcao: 'Ajudante',
+    };
+    const fatherBusyPart: WorkbookPart = {
+        ...targetTreasuresPart,
+        id: 'p-m14-ebc',
+        weekId: '2027-01-18',
+        date: '2027-01-18',
+        seq: 19,
+        section: 'Nossa Vida Cristã',
+        tipoParte: 'Dirigente EBC',
+        tituloParte: '8. Estudo bíblico de congregação',
+        modalidade: 'Dirigente EBC',
+        funcao: 'Titular',
+        resolvedPublisherId: fatherPub.id,
+        resolvedPublisherName: fatherPub.name,
+        rawPublisherName: fatherPub.name,
+    };
+
+    // 1. Com a menor como Titular e o Pai ocupado no EBC: Terceira Irmã é BLOQUEADA e apenas a Mãe é elegível como Ajudante
+    const helperRanking = getRankedEligibleForPart(
+        partHelperEmpty,
+        [partTitularMinor, partHelperEmpty, fatherBusyPart],
+        allPubs,
+        []
+    );
+    const eligibleHelperIds = helperRanking.eligibleCandidates.map(c => c.publisher.id);
+    assert.deepEqual(eligibleHelperIds, [motherPub.id], 'Somente a mãe livre deve ser elegível como ajudante da filha restrita');
+    const thirdPartyStatus = helperRanking.allCandidates.find(c => c.publisher.id === thirdPartySister.id);
+    assert.equal(thirdPartyStatus?.eligible, false);
+    assert.match(thirdPartyStatus?.reason || '', /Titular menor\/restrito/i);
+
+    // 2. Avaliando Titular com Mãe livre e Pai ocupado -> Filha Restrita É elegível
+    const titularRankingMotherFree = getRankedEligibleForPart(
+        partTitularEmpty,
+        [partTitularEmpty, partHelperEmpty, fatherBusyPart],
+        allPubs,
+        []
+    );
+    const minorWhenMotherFree = titularRankingMotherFree.allCandidates.find(c => c.publisher.id === restrictedMinor.id);
+    assert.equal(minorWhenMotherFree?.eligible, true, minorWhenMotherFree?.reason);
+
+    // 3. Guarda anti-beco-sem-saída: Mãe também ocupada noutra parte da semana + Pai no EBC -> Filha Restrita NÃO é eleita Titular
+    const motherBusyPart: WorkbookPart = {
+        ...targetFSMPart,
+        id: 'p-m14-other',
+        weekId: '2027-01-18',
+        date: '2027-01-18',
+        seq: 12,
+        tipoParte: 'Cultivando o Interesse',
+        tituloParte: '5. Cultivando o interesse',
+        resolvedPublisherId: motherPub.id,
+        resolvedPublisherName: motherPub.name,
+        rawPublisherName: motherPub.name,
+    };
+    const titularRankingNoParentFree = getRankedEligibleForPart(
+        partTitularEmpty,
+        [partTitularEmpty, partHelperEmpty, fatherBusyPart, motherBusyPart],
+        allPubs,
+        []
+    );
+    const minorWhenNoParentFree = titularRankingNoParentFree.allCandidates.find(c => c.publisher.id === restrictedMinor.id);
+    assert.equal(minorWhenNoParentFree?.eligible, false);
+    assert.match(minorWhenNoParentFree?.reason || '', /Nenhum pai\/responsável/i);
+
+    // 4. S-38 §8 (Cultivando o Interesse): Pai livre (sexo oposto) + Mãe ocupada -> Filha Restrita é BLOQUEADA pois §8 exige mesmo sexo
+    const partCultivandoTit: WorkbookPart = {
+        ...partTitularEmpty,
+        id: 'p-m14-cult',
+        tipoParte: 'Cultivando o Interesse',
+        tituloParte: '5. Cultivando o interesse',
+    };
+    const titularRankingCultOnlyFatherFree = getRankedEligibleForPart(
+        partCultivandoTit,
+        [partCultivandoTit, motherBusyPart],
+        allPubs,
+        []
+    );
+    const minorCultOnlyFatherFree = titularRankingCultOnlyFatherFree.allCandidates.find(c => c.publisher.id === restrictedMinor.id);
+    assert.equal(minorCultOnlyFatherFree?.eligible, false, 'Em Cultivando o Interesse (§8), pai de sexo oposto não basta para liberar menor feminina');
+});

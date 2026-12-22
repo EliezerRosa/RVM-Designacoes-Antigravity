@@ -12,7 +12,7 @@ import { toLocalISODate } from '../utils/dateUtils';
 
 // Deve ser igual a ELIGIBILITY_RULES_VERSION sempre que o texto de regras lido pelo agente for atualizado
 // (AdminDashboard audita a sincronia). Bump manual = confirmação de que o prompt reflete o motor.
-export const RULES_TEXT_VERSION = '2026-12-14.01';
+export const RULES_TEXT_VERSION = '2026-12-21.01';
 
 // ===== Tipos =====
 
@@ -873,10 +873,11 @@ BLOQUEIOS AUTOMÁTICOS:
 
 REGRAS DO MOTOR AUTOMÁTICO (aplicadas SÓ na geração automática; designação manual fica livre):
 
-A. BLINDAGEM BIDIRECIONAL DE GÊNERO (Titular ↔ Ajudante) CONFORME S-38-T (8/26) §7, §8, §10 e §11:
+A. BLINDAGEM BIDIRECIONAL DE GÊNERO E PROTEÇÃO DE MENORES (Titular ↔ Ajudante) CONFORME S-38-T (8/26) §7, §8, §10 e §11 (M-14):
    - A dupla de demonstração DEVE ser do mesmo sexo (irmão+irmão ou irmã+irmã), quer esteja sendo escolhido o Titular ou o Ajudante.
    - Em "Iniciando conversas" (§7) e "Explicando suas crenças" demonstração (§11): cônjuges e pai/mãe+filho(a) podem formar par independente do gênero.
    - Em "Cultivando o interesse" (§8) e "Fazendo discípulos" (§10): exigência ESTRITA de mesmo sexo (sem bypass de parente de sexo oposto, conforme km 5/97 p. 3).
+   - MENORES / RESTRITOS A PAIS (canPairWithNonParent === false): trava estrutural absoluta nos dois sentidos (Titular e Ajudante) — só podem formar par com responsáveis em parentIds (respeitando também o gênero S-38 da parte), e só são eleitos como Titular de demonstração quando há ao menos 1 responsável elegível e livre na semana.
    - Motor automático e validação de elegibilidade barram estritamente pares fora dessa regra.
 
 B. ALTERNÂNCIA FSM (Titular ↔ Ajudante) — janela ${ROTATION_CONFIG.ROLE_ALTERNATION_WINDOW_WEEKS} semanas:

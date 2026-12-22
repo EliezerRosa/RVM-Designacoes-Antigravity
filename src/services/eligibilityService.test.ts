@@ -298,7 +298,7 @@ test('confirmPresidePrivilegeChange: SM ativando aborta se qualquer etapa for ca
 test('ELIGIBILITY_RULES_VERSION permanece sincronizada com RULES_TEXT_VERSION (invariante de motor)', () => {
     assert.match(ELIGIBILITY_RULES_VERSION, /^\d{4}-\d{2}-\d{2}\.\d{2}$/);
     assert.equal(ELIGIBILITY_RULES_VERSION, RULES_TEXT_VERSION);
-    assert.equal(ELIGIBILITY_RULES_VERSION, '2026-12-14.01');
+    assert.equal(ELIGIBILITY_RULES_VERSION, '2026-12-21.01');
 });
 
 test('PRIVILÉGIOS GRANULARES (extendedPrivileges): bloqueia SM sem life_talk em Vida Cristã, libera em Joias/EBC e respeita Decisão A2 para Ancião', () => {
@@ -761,6 +761,136 @@ test('Inversão FSM (1-shot temporária): bloqueia Titular só em Demonstração
         mkHist({ id: 'h-rej', weekId: '2027-01-18', date: '2027-01-18', funcao: 'Ajudante', status: 'REJECTED' }),
     ];
     assert.equal(isFsmNextAsHelperOncePending(pubWithInversion, '2027-01-25', histRejectedHelper), true);
+});
+
+test('M-14: canPairWithNonParent === false bloqueia pareamento com terceiros em ambos os sentidos e respeita S-38 §8/§10', () => {
+    const restrictedDaughter: Publisher = {
+        ...sister,
+        id: 's_minor',
+        name: 'Menor Restrita Teste',
+        ageGroup: 'Jovem',
+        canPairWithNonParent: false,
+        parentIds: [motherSister.id, brother.id],
+    };
+
+    const restrictedWithoutParents: Publisher = {
+        ...restrictedDaughter,
+        id: 's_minor_noparent',
+        name: 'Menor Sem Pais Teste',
+        parentIds: [],
+    };
+
+    const unrelatedSister: Publisher = {
+        ...sister,
+        id: 's_unrelated',
+        name: 'Terceira Irmã Teste',
+    };
+
+    // 1. Menor sem pais vinculados não pode fazer demonstração
+    const noParentsRes = checkEligibility(restrictedWithoutParents, EnumModalidade.DEMONSTRACAO, EnumFuncao.TITULAR, {
+        secao: EnumSecao.MINISTERIO,
+        partTitle: '4. Iniciando conversas',
+    });
+    assert.equal(noParentsRes.eligible, false);
+    assert.match(noParentsRes.reason || '', /sem pais\/responsáveis/i);
+
+    // 2. Titular menor restrita -> Ajudante fora de parentIds (mesmo sexo) É BLOQUEADA
+    const thirdPartyHelperRes = checkEligibility(unrelatedSister, EnumModalidade.DEMONSTRACAO, EnumFuncao.AJUDANTE, {
+        secao: EnumSecao.MINISTERIO,
+        partTitle: '4. Iniciando conversas',
+        titularGender: restrictedDaughter.gender,
+        titularPublisherId: restrictedDaughter.id,
+        titularParentIds: restrictedDaughter.parentIds,
+        titularCanPairWithNonParent: false,
+    });
+    assert.equal(thirdPartyHelperRes.eligible, false);
+    assert.match(thirdPartyHelperRes.reason || '', /Titular menor\/restrito/i);
+
+    // 3. Titular menor restrita -> Mãe (em parentIds) É APROVADA em §7 e §8
+    const motherHelperInitRes = checkEligibility(motherSister, EnumModalidade.DEMONSTRACAO, EnumFuncao.AJUDANTE, {
+        secao: EnumSecao.MINISTERIO,
+        partTitle: '4. Iniciando conversas',
+        titularGender: restrictedDaughter.gender,
+        titularPublisherId: restrictedDaughter.id,
+        titularParentIds: restrictedDaughter.parentIds,
+        titularCanPairWithNonParent: false,
+    });
+    assert.equal(motherHelperInitRes.eligible, true, motherHelperInitRes.reason);
+
+    const motherHelperCultRes = checkEligibility(motherSister, EnumModalidade.DEMONSTRACAO, EnumFuncao.AJUDANTE, {
+        secao: EnumSecao.MINISTERIO,
+        partTitle: '5. Cultivando o interesse',
+        titularGender: restrictedDaughter.gender,
+        titularPublisherId: restrictedDaughter.id,
+        titularParentIds: restrictedDaughter.parentIds,
+        titularCanPairWithNonParent: false,
+    });
+    assert.equal(motherHelperCultRes.eligible, true, motherHelperCultRes.reason);
+
+    // 4. Titular menor restrita -> Pai (em parentIds, sexo oposto) É APROVADO em §7, mas BLOQUEADO em §8
+    const fatherHelperInitRes = checkEligibility(brother, EnumModalidade.DEMONSTRACAO, EnumFuncao.AJUDANTE, {
+        secao: EnumSecao.MINISTERIO,
+        partTitle: '4. Iniciando conversas',
+        titularGender: restrictedDaughter.gender,
+        titularPublisherId: restrictedDaughter.id,
+        titularParentIds: restrictedDaughter.parentIds,
+        titularCanPairWithNonParent: false,
+    });
+    assert.equal(fatherHelperInitRes.eligible, true, fatherHelperInitRes.reason);
+
+    const fatherHelperCultRes = checkEligibility(brother, EnumModalidade.DEMONSTRACAO, EnumFuncao.AJUDANTE, {
+        secao: EnumSecao.MINISTERIO,
+        partTitle: '5. Cultivando o interesse',
+        titularGender: restrictedDaughter.gender,
+        titularPublisherId: restrictedDaughter.id,
+        titularParentIds: restrictedDaughter.parentIds,
+        titularCanPairWithNonParent: false,
+    });
+    assert.equal(fatherHelperCultRes.eligible, false);
+    assert.match(fatherHelperCultRes.reason || '', /mesmo sexo/i);
+
+    // 5. Menor restrita como Ajudante -> Titular fora de parentIds É BLOQUEADA; Titular mãe É APROVADA
+    const minorAsHelperWithThirdParty = checkEligibility(restrictedDaughter, EnumModalidade.DEMONSTRACAO, EnumFuncao.AJUDANTE, {
+        secao: EnumSecao.MINISTERIO,
+        partTitle: '4. Iniciando conversas',
+        titularGender: unrelatedSister.gender,
+        titularPublisherId: unrelatedSister.id,
+        titularParentIds: [],
+        titularCanPairWithNonParent: true,
+    });
+    assert.equal(minorAsHelperWithThirdParty.eligible, false);
+    assert.match(minorAsHelperWithThirdParty.reason || '', /Publicador menor\/restrito/i);
+
+    const minorAsHelperWithMother = checkEligibility(restrictedDaughter, EnumModalidade.DEMONSTRACAO, EnumFuncao.AJUDANTE, {
+        secao: EnumSecao.MINISTERIO,
+        partTitle: '4. Iniciando conversas',
+        titularGender: motherSister.gender,
+        titularPublisherId: motherSister.id,
+        titularParentIds: [],
+        titularCanPairWithNonParent: true,
+    });
+    assert.equal(minorAsHelperWithMother.eligible, true, minorAsHelperWithMother.reason);
+
+    // 6. Simetria: Titular avaliado com Ajudante já definido (ambos os sentidos)
+    const restrictedTitularWithThirdPartyHelper = checkEligibility(restrictedDaughter, EnumModalidade.DEMONSTRACAO, EnumFuncao.TITULAR, {
+        secao: EnumSecao.MINISTERIO,
+        partTitle: '4. Iniciando conversas',
+        assistantGender: unrelatedSister.gender,
+        assistantPublisherId: unrelatedSister.id,
+        assistantCanPairWithNonParent: true,
+    });
+    assert.equal(restrictedTitularWithThirdPartyHelper.eligible, false);
+
+    const thirdPartyTitularWithRestrictedHelper = checkEligibility(unrelatedSister, EnumModalidade.DEMONSTRACAO, EnumFuncao.TITULAR, {
+        secao: EnumSecao.MINISTERIO,
+        partTitle: '4. Iniciando conversas',
+        assistantGender: restrictedDaughter.gender,
+        assistantPublisherId: restrictedDaughter.id,
+        assistantParentIds: restrictedDaughter.parentIds,
+        assistantCanPairWithNonParent: false,
+    });
+    assert.equal(thirdPartyTitularWithRestrictedHelper.eligible, false);
+    assert.match(thirdPartyTitularWithRestrictedHelper.reason || '', /Ajudante menor\/restrito/i);
 });
 
 

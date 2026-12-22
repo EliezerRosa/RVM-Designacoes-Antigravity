@@ -553,6 +553,70 @@ export function getRankedEligibleForPart(
             eligibility = { eligible: false, reason: 'Já tem designação nesta semana' };
         }
 
+        // M-14 (Guarda anti-beco-sem-saída para Titular menor/restrito a pais):
+        // Quando um publicador com canPairWithNonParent === false está sendo avaliado como Titular
+        // de uma Demonstração ainda sem Ajudante definido, exige que ao menos 1 responsável em
+        // `parentIds` esteja elegível como Ajudante para esta parte, livre na semana e fora da
+        // memória de recusa — impedindo eleger o menor quando nenhum pai/mãe pode formar a dupla.
+        if (
+            eligibility.eligible &&
+            funcao === EnumFuncao.TITULAR &&
+            modalidade === EnumModalidade.DEMONSTRACAO &&
+            !eligibilityContext.assistantPublisherId &&
+            publisher.canPairWithNonParent === false
+        ) {
+            const parentIds = publisher.parentIds || [];
+            const parentHelperContext = {
+                ...eligibilityContext,
+                titularGender: publisher.gender,
+                titularPublisherId: publisher.id,
+                titularSpouseId: publisher.spouseId,
+                titularParentIds: parentIds,
+                titularChildIds: [],
+                titularCanPairWithNonParent: false,
+                assistantGender: undefined,
+                assistantPublisherId: undefined,
+                assistantSpouseId: undefined,
+                assistantParentIds: [],
+                assistantChildIds: [],
+                assistantCanPairWithNonParent: undefined,
+            };
+
+            const hasEligibleParentHelper = parentIds.some(parentId => {
+                const parentPub = publishers.find(p => p.id === parentId);
+                if (!parentPub) return false;
+
+                const parentCheck = checkEligibility(
+                    parentPub,
+                    modalidade as Parameters<typeof checkEligibility>[1],
+                    EnumFuncao.AJUDANTE,
+                    parentHelperContext,
+                );
+                if (!parentCheck.eligible) return false;
+
+                const parentKnownNames = collectPublisherKnownNames(parentPub);
+                if (weekExcludedNames.size > 0) {
+                    for (const known of parentKnownNames) {
+                        if (weekExcludedNames.has(known)) return false;
+                    }
+                }
+
+                if (excludeAssignedInSameWeek !== false) {
+                    const parentOccupied = findInWeekOccupancy(parentPub, inWeekLookup, parentKnownNames);
+                    if (parentOccupied) return false;
+                }
+
+                return true;
+            });
+
+            if (!hasEligibleParentHelper) {
+                eligibility = {
+                    eligible: false,
+                    reason: 'BLOQUEADO: Nenhum pai/responsável cadastrado disponível e elegível como ajudante nesta semana',
+                };
+            }
+        }
+
         const mechanicalAssignment = mechanicalAssignments.length > 0
             ? findAvAssignmentForPublisher(mechanicalAssignments, publisher.id, publisher.name, targetPart.weekId, targetPart.date, knownNames)
             : undefined;

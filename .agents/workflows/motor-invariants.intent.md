@@ -7,10 +7,10 @@ invariants:
   - "A ordem lexicográfica e as faixas (buckets) são a ÚNICA fonte de decisão; não reintroduzir score aditivo"
 ---
 
-# Motor de Designações — Invariantes (2026-10-09, atualizado 2026-12-10, versão de regras 2026-12-10.01)
+# Motor de Designações — Invariantes (2026-10-09, atualizado 2026-12-21, versão de regras 2026-12-21.01)
 
 > Documento canônico. Em caso de conflito, a regra aqui prevalece sobre o código.
-> Decisões registradas do Eliezer em 2026-10-09 (itens 3.1–3.7 do parecer do motor), 2026-12-04 (M-7/M-13), 2026-12-09 (S-38-T 8/26) e 2026-12-10 (isolamento Presidente FDS + ajuste fino de proximidade).
+> Decisões registradas do Eliezer em 2026-10-09 (itens 3.1–3.7 do parecer do motor), 2026-12-04 (M-7/M-13), 2026-12-09 (S-38-T 8/26), 2026-12-10 (isolamento Presidente FDS + ajuste fino de proximidade), 2026-12-14 (inversão temporária 1-shot FSM) e 2026-12-21 (M-14 blindagem bidirecional de menores/restritos a pais).
 
 ---
 
@@ -97,3 +97,11 @@ invariants:
 - **Fila cíclica do Dirigente do EBC**: faixa = nº de conduções do EBC na janela ±`CBS_CONDUCTOR_CYCLE_WINDOW_WEEKS` (52, simétrica; `0` desliga), garantindo equilíbrio anual igual ao da Presidência (`M-1`).
 - **Gate cruzado `Presidente ↔ Dirigente EBC`**: quem assumiu um dos dois papéis não recebe o outro dentro de ±`HIGH_VISIBILITY_ELDER_RADIUS_WEEKS` (3 semanas, simétrico: passado e futuro; `0` desliga). Não duplica `samePartConflict` (repetição da mesma parte continua sob ±`HEAVY_ROLE_RADIUS`).
 - **Cascata + Alerta Opção B (escopo estrito)**: se o pool esgotar em substituição automática (`replacementOrchestratorService`), o motor relaxa o gate para não deixar a parte descoberta, mas dispara alerta destacado indicando o motivo do relaxamento e eventuais partes `PROPOSTA` próximas do substituto **exclusivamente para SRVM, seus Ajudantes e Admin** (nunca CCA, Secretário, SS ou demais publicadores).
+
+## M-14. Proteção Bidirecional de Menores / Pareamento Familiar Obrigatório (decisão 2026-12-21, `2026-12-21.01`)
+- **Gate estrutural absoluto** (não relaxável, válido na geração, reatribuição e validação de dropdown): qualquer publicador com `canPairWithNonParent === false` **só pode formar par em demonstrações com responsáveis cadastrados em seu `parentIds`**, nos dois sentidos:
+  - Como **Titular**: somente responsáveis em `titular.parentIds` são elegíveis como Ajudante.
+  - Como **Ajudante**: somente pode atuar quando o Titular estiver em `publisher.parentIds`.
+  - Sem responsáveis vinculados (`parentIds` vazio): bloqueado em demonstrações.
+- **Composição estrita com S-38-T §7/§8/§10/§11**: a restrição familiar atua **antes** dos bypasses de gênero; em `Cultivando o Interesse` (§8) e `Fazendo Discípulos` (§10), além de estar em `parentIds`, o responsável precisa ser do **mesmo sexo** do menor (`km 5/97 p. 3`).
+- **Guarda anti-beco-sem-saída (`rankedEligibleService`)**: ao avaliar um menor/restrito como Titular de demonstração sem ajudante ainda definido, o motor exige que exista **ao menos 1 responsável em `parentIds`** elegível como Ajudante para aquela modalidade, disponível na data, livre na semana (`excludeAssignedInSameWeek`) e fora da memória de recusa (`M-12`).

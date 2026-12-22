@@ -26,7 +26,7 @@ type TipoParte = typeof EnumTipoParte[keyof typeof EnumTipoParte];
 type Funcao = typeof EnumFuncao[keyof typeof EnumFuncao];
 
 // Bump obrigatório a cada mudança de regra em eligibility/ranked/unifiedRotation/generation — vai para o audit_log de cada geração.
-export const ELIGIBILITY_RULES_VERSION = '2026-12-14.01'; // .01: regra temporária 1-shot pós-pedido de inversão Titular→Ajudante em Demonstração FSM (próxima 1 demonstração reservada como Ajudante, independente de aceite/recusa, isenta do gate Q2 de alternância)
+export const ELIGIBILITY_RULES_VERSION = '2026-12-21.01'; // .01: blindagem bidirecional obrigatória de menores/restritos (canPairWithNonParent === false -> pareamento restrito a parentIds + guarda anti-beco-sem-saída)
 
 export interface EligibilityContext {
     date?: string;           // Data da reunião (para verificar disponibilidade)
@@ -42,11 +42,13 @@ export interface EligibilityContext {
     titularSpouseId?: string;              // spouseId cadastrado no titular (para bypass bidirecional)
     titularParentIds?: string[];           // IDs dos pais do titular (para bypass pai/filho)
     titularChildIds?: string[];            // IDs dos filhos do titular (para bypass pai/filho reverso)
+    titularCanPairWithNonParent?: boolean; // Se false, ajudante DEVE estar em titularParentIds
     assistantGender?: 'brother' | 'sister'; // Gênero do ajudante (para validar titular quando ajudante já está definido)
     assistantPublisherId?: string;         // ID do publicador ajudante (para bypass de cônjuge)
     assistantSpouseId?: string;            // spouseId cadastrado no ajudante (para bypass bidirecional)
     assistantParentIds?: string[];         // IDs dos pais do ajudante (para bypass pai/filho)
     assistantChildIds?: string[];          // IDs dos filhos do ajudante (para bypass pai/filho reverso)
+    assistantCanPairWithNonParent?: boolean; // Se false, titular DEVE estar em assistantParentIds
     presidentName?: string;  // Nome do presidente da semana (para bloquear na oração final)
     ignoreTextualConstraints?: boolean; // Se verdadeiro, ignora filtros baseados em texto da apostila
     fsmNextAsHelperOncePending?: boolean; // True se o publicador pediu inversão Titular→Ajudante e ainda não cumpriu a 1 próxima demonstração como Ajudante
@@ -84,6 +86,7 @@ export function buildEligibilityContext(
     let titularSpouseId: string | undefined = undefined;
     let titularParentIds: string[] = [];
     let titularChildIds: string[] = [];
+    let titularCanPairWithNonParent: boolean | undefined = undefined;
     if (funcao === EnumFuncao.AJUDANTE && weekParts.length > 0) {
         // Tentar encontrar titular por SEQ (caso padrão)
         let titularPart = weekParts.find(wp =>
@@ -157,6 +160,7 @@ export function buildEligibilityContext(
                 titularChildIds = publishers
                     .filter(p => (p.parentIds || []).includes(titularPub.id))
                     .map(p => p.id);
+                titularCanPairWithNonParent = titularPub.canPairWithNonParent;
             }
         }
     }
@@ -167,6 +171,7 @@ export function buildEligibilityContext(
     let assistantSpouseId: string | undefined = undefined;
     let assistantParentIds: string[] = [];
     let assistantChildIds: string[] = [];
+    let assistantCanPairWithNonParent: boolean | undefined = undefined;
     if (funcao === EnumFuncao.TITULAR && weekParts.length > 0) {
         // Tentar encontrar ajudante da mesma parte
         // 1) Por SEQ compartilhado
@@ -236,6 +241,7 @@ export function buildEligibilityContext(
                 assistantChildIds = publishers
                     .filter(p => (p.parentIds || []).includes(assistantPub.id))
                     .map(p => p.id);
+                assistantCanPairWithNonParent = assistantPub.canPairWithNonParent;
             }
         }
     }
@@ -254,11 +260,13 @@ export function buildEligibilityContext(
         titularSpouseId,
         titularParentIds,
         titularChildIds,
+        titularCanPairWithNonParent,
         assistantGender,
         assistantPublisherId,
         assistantSpouseId,
         assistantParentIds,
         assistantChildIds,
+        assistantCanPairWithNonParent,
         presidentName
     };
 }
@@ -668,6 +676,39 @@ export function checkEligibility(
         case EnumModalidade.DEMONSTRACAO:
             // Regra 10: Irmãs só em Ministério (demonstração é Ministério)
             // Demonstrações são permitidas para irmãs
+
+            // M-14 (BLINDAGEM DE MENORES / RESTRITOS A PAIS — canPairWithNonParent === false):
+            // 1) Se o próprio titular é menor/restrito e não tem pais vinculados, não pode fazer demonstração.
+            if (publisher.canPairWithNonParent === false && (!publisher.parentIds || publisher.parentIds.length === 0)) {
+                return {
+                    eligible: false,
+                    reason: 'BLOQUEADO: Publicador menor/restrito sem pais/responsáveis vinculados no cadastro',
+                };
+            }
+
+            // 2) Se já existe ajudante definido, valida a restrição familiar nos dois sentidos.
+            if (effectiveContext.assistantGender || effectiveContext.assistantPublisherId) {
+                if (
+                    publisher.canPairWithNonParent === false &&
+                    !(effectiveContext.assistantPublisherId && (publisher.parentIds || []).includes(effectiveContext.assistantPublisherId))
+                ) {
+                    return {
+                        eligible: false,
+                        reason: 'BLOQUEADO: Publicador menor/restrito só pode atuar com pais/responsáveis cadastrados',
+                    };
+                }
+
+                if (
+                    effectiveContext.assistantCanPairWithNonParent === false &&
+                    !(effectiveContext.assistantParentIds || []).includes(publisher.id)
+                ) {
+                    return {
+                        eligible: false,
+                        reason: 'BLOQUEADO: Ajudante menor/restrito só pode parear com pais/responsáveis cadastrados',
+                    };
+                }
+            }
+
             // BLINDAGEM BIDIRECIONAL (S-38-T §7, §8, §10 e §11):
             // - Iniciando conversas (§7) e Explicando suas crenças demo (§11): mesmo sexo OU família (cônjuge/pai-filho).
             // - Cultivando o interesse (§8) e Fazendo discípulos (§10): ESTRITAMENTE mesmo sexo (km 5/97 p. 3).
@@ -1202,6 +1243,26 @@ function canBeHelper(publisher: Publisher, context: EligibilityContext = {}): El
     // REGRA INEXORÁVEL: Se não sabemos o gênero do titular, NÃO PERMITIR seleção automática
     if (!context.titularGender) {
         return { eligible: false, reason: 'BLOQUEADO: Titular não definido - selecione o ajudante manualmente' };
+    }
+
+    // M-14 (BLINDAGEM DE MENORES / RESTRITOS A PAIS — canPairWithNonParent === false):
+    // Aplicada ANTES dos bypasses de gênero para impedir qualquer pareamento fora de parentIds.
+    if (context.titularCanPairWithNonParent === false) {
+        if (!(context.titularParentIds || []).includes(publisher.id)) {
+            return {
+                eligible: false,
+                reason: 'BLOQUEADO: Titular menor/restrito só pode parear com pais/responsáveis cadastrados',
+            };
+        }
+    }
+
+    if (publisher.canPairWithNonParent === false) {
+        if (!context.titularPublisherId || !(publisher.parentIds || []).includes(context.titularPublisherId)) {
+            return {
+                eligible: false,
+                reason: 'BLOQUEADO: Publicador menor/restrito só pode atuar com pais/responsáveis cadastrados',
+            };
+        }
     }
 
     // S-38-T (8/26) §7, §8, §10 e §11:
