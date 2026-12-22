@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, statSync, utimesSync, watch, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -65,6 +66,18 @@ function readState() {
   } catch {
     return null;
   }
+}
+
+function windowsTaskStatus() {
+  if (process.platform !== "win32") return null;
+  const taskName = "RVM-Graphify-" + createHash("sha256").update(resolve(".").toLowerCase()).digest("hex").slice(0, 12);
+  const result = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+    "$ErrorActionPreference = 'Stop'; try { $task = Get-ScheduledTask -TaskName $env:RVM_GRAPHIFY_TASK -ErrorAction Stop; if ($task) { $task.State } else { 'not registered' } } catch { [Console]::Error.WriteLine($_); exit 2 }"], {
+    encoding: "utf8", windowsHide: true, env: { ...process.env, RVM_GRAPHIFY_TASK: taskName },
+  });
+  if (result.error || result.status !== 0) return `${taskName}: status unavailable (Windows denied Task Scheduler access)`;
+  const state = result.stdout.trim();
+  return `${taskName}: ${state || "not registered"}`;
 }
 
 export function refreshGraph(binary, background, run = spawn, hasGraph = () => existsSync(graph)) {
@@ -154,11 +167,68 @@ async function synchronize() {
   if (state?.status !== "ready" || !existsSync(graph)) updateGraph();
 }
 
+function inlineGraphQuery(args) {
+  let mode = "bfs";
+  let budget = 2000;
+  const question = [];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "--dfs") mode = "dfs";
+    else if (args[i] === "--budget") budget = Number(args[++i]) || budget;
+    else if (args[i].startsWith("--")) continue;
+    else question.push(args[i]);
+  }
+  const data = JSON.parse(readFileSync(graph, "utf8"));
+  const nodes = new Map(data.nodes.map(node => [node.id, node]));
+  const terms = question.join(" ").toLowerCase().split(/[^\p{L}\p{N}_]+/u).filter(term => term.length >= 3);
+  const score = node => terms.reduce((total, term) => total + Number((node.label ?? "").toLowerCase().includes(term)), 0);
+  const starts = [...nodes.entries()].map(([id, node]) => ({ id, node, score: score(node) }))
+    .filter(item => item.score > 0).sort((a, b) => b.score - a.score).slice(0, 3);
+  if (!starts.length) return { text: `No matching nodes found for query terms: ${terms.join(", ")}`, matched: false };
+
+  const adjacency = new Map([...nodes.keys()].map(id => [id, []]));
+  for (const edge of data.links ?? []) {
+    adjacency.get(edge.source)?.push(edge.target);
+    adjacency.get(edge.target)?.push(edge.source);
+  }
+  const visited = new Set();
+  const depthLimit = mode === "dfs" ? 6 : 3;
+  if (mode === "dfs") {
+    const stack = starts.slice().reverse().map(({ id }) => [id, 0]);
+    while (stack.length) {
+      const [id, depth] = stack.pop();
+      if (visited.has(id) || depth > depthLimit) continue;
+      visited.add(id);
+      for (const next of adjacency.get(id) ?? []) if (!visited.has(next)) stack.push([next, depth + 1]);
+    }
+  } else {
+    const queue = starts.map(({ id }) => [id, 0]);
+    for (let i = 0; i < queue.length; i++) {
+      const [id, depth] = queue[i];
+      if (visited.has(id)) continue;
+      visited.add(id);
+      if (depth < depthLimit) for (const next of adjacency.get(id) ?? []) if (!visited.has(next)) queue.push([next, depth + 1]);
+    }
+  }
+
+  const ranked = [...visited].map(id => ({ id, node: nodes.get(id) })).sort((a, b) => score(b.node) - score(a.node));
+  const lines = [`Traversal: ${mode.toUpperCase()} | Start: ${starts.map(item => item.node.label).join(", ")} | ${visited.size} nodes`];
+  for (const { node } of ranked) lines.push(`  NODE ${node.label} [src=${node.source_file ?? ""} loc=${node.source_location ?? ""}]`);
+  for (const edge of data.links ?? []) if (visited.has(edge.source) && visited.has(edge.target)) {
+    lines.push(`  EDGE ${nodes.get(edge.source)?.label ?? edge.source} --${edge.relation ?? ""} [${edge.confidence ?? ""}]--> ${nodes.get(edge.target)?.label ?? edge.target}`);
+  }
+  const cap = Math.max(400, budget * 4);
+  let text = lines.join("\n");
+  if (text.length > cap) text = `${text.slice(0, cap)}\n... (truncated at ~${budget} token budget; local BFS fallback)`;
+  return { text, matched: true };
+}
+
 async function main([operation, ...args]) {
   if (operation === "--watch") return startWatcher(args[0]);
   if (operation === "--background") return startWatcher(args[0], true);
   if (operation === "--status") {
     console.log("Monitor Graphify", readState() ?? "inativo");
+    const task = windowsTaskStatus();
+    if (task) console.log("Windows Scheduled Task", task);
     const result = spawnSync("graphify", ["hook", "status"], graphifyOptions());
     if (result.error) throw result.error;
     try {
@@ -196,15 +266,28 @@ async function main([operation, ...args]) {
     return;
   }
   const result = spawnSync("graphify", ["query", ...args], {
-    ...graphifyOptions(), stdio: ["ignore", "pipe", "inherit"], maxBuffer: 16 * 1024 * 1024,
+    ...graphifyOptions(), stdio: ["ignore", "pipe", "inherit"], maxBuffer: 16 * 1024 * 1024, timeout: 15000,
   });
-  if (result.stdout) process.stdout.write(result.stdout);
+  const timedOut = result.error?.code === "ETIMEDOUT";
+  let output = result.stdout ?? "";
+  let status = result.status;
+  let fallback = false;
+  if (timedOut) {
+    if (process.platform === "win32" && result.pid) {
+      spawnSync("taskkill.exe", ["/PID", String(result.pid), "/T", "/F"], { windowsHide: true, timeout: 3000 });
+    }
+    const local = inlineGraphQuery(args);
+    output = `[Graphify] CLI excedeu 15 s; usando BFS local sem custo externo.\n${local.text}\n`;
+    status = local.matched ? 0 : 1;
+    fallback = true;
+  }
+  if (output) process.stdout.write(output);
   const outcome = result.error?.code === "ENOENT" ? "cli_ausente" :
-    stale ? "mapa_desatualizado" : result.status === 0 ? "ok" :
-    result.status === 1 && result.stdout?.includes("No matching nodes") ? "sem_resultado" : "falha";
-  finish(ticket, outcome, result.stdout?.length ?? 0);
-  if (result.error) throw result.error;
-  process.exitCode = result.status ?? 1;
+    fallback ? "timeout_bfs_local" : stale ? "mapa_desatualizado" : status === 0 ? "ok" :
+    status === 1 && output.includes("No matching nodes") ? "sem_resultado" : "falha";
+  finish(ticket, outcome, output.length);
+  if (result.error && !timedOut) throw result.error;
+  process.exitCode = status ?? 1;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
