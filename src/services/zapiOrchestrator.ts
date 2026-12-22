@@ -1,6 +1,7 @@
 import { supabase } from '../lib/supabase';
 import { createWhatsAppAutoServiceFromEnv } from './whatsappAutoService';
 import { communicationService } from './communicationService';
+import { congregationRoleService } from './congregationRoleService';
 import { publisherDirectoryService } from './publisherDirectoryService';
 import { buildUpcomingAssignmentsSummary } from './publisherUpcomingAssignmentsService';
 import {
@@ -368,7 +369,7 @@ class ZApiOrchestrator {
     private async getPhoneByFuncao(funcao: string): Promise<string | null> {
         try {
             const publishers = await publisherDirectoryService.loadAllPublishers();
-            const match = publishers.find(p => p.funcao === funcao);
+            const match = publishers.find(p => p.isServing !== false && p.funcao === funcao);
             return match?.phone?.trim() || null;
         } catch (err) {
             console.error('[zapiOrchestrator] Falha ao localizar telefone por função:', funcao, err);
@@ -387,7 +388,7 @@ class ZApiOrchestrator {
     }
 
     /**
-     * Destinos padrão para envio de S-140/Status via z-api:
+     * Destinos padrão para envio legado com grupo:
      * Ajudante SRVM + SRVM + Grupo (sem duplicatas, sem vazios).
      */
     async getBroadcastRecipients(): Promise<string[]> {
@@ -400,9 +401,14 @@ class ZApiOrchestrator {
         return Array.from(new Set(list));
     }
 
+    private isNonGroupPhone(phone: string | null | undefined): phone is string {
+        return Boolean(phone && phone.trim().length > 0 && !phone.includes('@g.us') && !phone.includes('-group'));
+    }
+
     /**
-     * Destinos exclusivos para o gatilho automático de Status PDF Interativo:
-     * SRVM, Ajd SRVM, Ajd SRVM Lembretes (sem Grupo e sem Presidente).
+     * Destinos exclusivos para o Pacote Status (PDF Interativo / Quadro de Status):
+     * SRVM, Ajudante SRVM, Ajudante SRVM Lembretes e Admin.
+     * Exclui explicitamente Responsável pelo Quadro de Anúncios (recebe apenas S-140) e Grupos.
      */
     async getStatusPdfRecipients(): Promise<string[]> {
         const [srvm, ajd, ajdLembretes] = await Promise.all([
@@ -410,31 +416,33 @@ class ZApiOrchestrator {
             this.getAjdSrvmPhone(),
             this.getPhoneByFuncao('Ajudante SRVM Lembretes'),
         ]);
-        const list = [ajd, srvm, ajdLembretes].filter((x): x is string => !!x && x.trim().length > 0);
+        const list = [ajd, srvm, ajdLembretes].filter((x): x is string => this.isNonGroupPhone(x)).map(x => x.trim());
         return Array.from(new Set(list));
     }
 
     /**
-     * Destinos estritos autorizados para o Pacote S-140 (Ajuste Emergencial 2026-12-18):
-     * EXCLUSIVAMENTE: SRVM + Ajudantes + Admin + Resp. Quadro de Anúncios.
-     * BLOQUEIA EXPLICITAMENTE: Grupos de WhatsApp (@g.us), demais anciãos e servos ministeriais.
+     * Destinos estritos autorizados para o Pacote S-140:
+     * EXCLUSIVAMENTE: SRVM + Ajudante SRVM + Admin + Responsável pelo Quadro de Anúncios.
+     * BLOQUEIA EXPLICITAMENTE: Ajudante SRVM Lembretes (recebe apenas Pacote Status),
+     * Grupos de WhatsApp (@g.us / -group), demais anciãos e servos ministeriais.
      */
     async getS140AuthorizedRecipients(): Promise<string[]> {
         const recipients = new Set<string>();
 
-        // 1. SRVM e Ajudantes
-        const [srvm, ajd, ajdLembretes] = await Promise.all([
+        // 1. SRVM e Ajudante SRVM (exclui Ajudante SRVM Lembretes)
+        const [srvm, ajd, allPublishers] = await Promise.all([
             this.getSrvmPhone(),
             this.getAjdSrvmPhone(),
-            this.getPhoneByFuncao('Ajudante SRVM Lembretes'),
+            publisherDirectoryService.loadAllPublishers().catch(() => [] as Publisher[]),
         ]);
-        if (srvm && !srvm.includes('@g.us')) recipients.add(srvm);
-        if (ajd && !ajd.includes('@g.us')) recipients.add(ajd);
-        if (ajdLembretes && !ajdLembretes.includes('@g.us')) recipients.add(ajdLembretes);
+        if (this.isNonGroupPhone(srvm)) recipients.add(srvm.trim());
+        if (this.isNonGroupPhone(ajd)) recipients.add(ajd.trim());
 
-        // 2. Responsável pelo Quadro de Anúncios
-        const quadroPhone = await this.getPhoneByFuncao('Quadro de Anúncios');
-        if (quadroPhone && !quadroPhone.includes('@g.us')) recipients.add(quadroPhone);
+        // 2. Responsável pelo Quadro de Anúncios (match canônico/normalizado — ex.: "Responsável pelo Quadro de Anúncios")
+        const quadroPhones = congregationRoleService.getQuadroAnunciosPhones(allPublishers);
+        for (const qp of quadroPhones) {
+            if (this.isNonGroupPhone(qp)) recipients.add(qp.trim());
+        }
 
         // 3. Administradores Técnicos (de perfis ou app_settings)
         try {
@@ -455,7 +463,7 @@ class ZApiOrchestrator {
                     
                     ((adminPubs || []) as Array<{ data?: { phone?: string; contact_phone?: string } }>).forEach(p => {
                         const phone = p.data?.phone || p.data?.contact_phone;
-                        if (phone && !phone.includes('@g.us')) {
+                        if (this.isNonGroupPhone(phone)) {
                             recipients.add(phone.replace(/\D/g, ''));
                         }
                     });
@@ -473,24 +481,28 @@ class ZApiOrchestrator {
             if (Array.isArray(adminPhonesCfg?.value)) {
                 for (const raw of adminPhonesCfg.value) {
                     const clean = String(raw || '').replace(/\D/g, '');
-                    if (clean.length >= 10 && !clean.includes('@g.us')) {
+                    if (clean.length >= 10 && this.isNonGroupPhone(clean)) {
                         recipients.add(clean);
                     }
                 }
             }
         } catch { /* não-crítico */ }
 
-        return Array.from(recipients).filter(phone => phone && !phone.includes('@g.us'));
+        return Array.from(recipients).filter(phone => this.isNonGroupPhone(phone));
     }
 
     /**
      * Envia uma imagem (com caption) para uma lista de destinatários, via Edge
      * Function. Retorna o resultado por destinatário.
      */
-    async dispatchImageToRecipients(imageBase64: string, caption: string, recipients: string[]): Promise<{ phone: string; success: boolean; error?: string }[]> {
+    async dispatchImageToRecipients(
+        imageBase64: string,
+        caption: string,
+        recipients: string[],
+        explicitLogType?: 'STATUS_BOARD' | 'PUBLICACAO_S140'
+    ): Promise<{ phone: string; success: boolean; error?: string }[]> {
         const results: { phone: string; success: boolean; error?: string }[] = [];
-        // Se a legenda contiver "Status atual", trata como STATUS_BOARD, senão S-140
-        const logType = caption.includes('Status atual') ? 'STATUS_BOARD' : 'PUBLICACAO_S140';
+        const logType = explicitLogType || (caption.toLowerCase().includes('status') ? 'STATUS_BOARD' : 'PUBLICACAO_S140');
         for (const phone of recipients) {
             const r = await this.sendImageDirect(phone, imageBase64, caption);
             await this.logDispatch(null, logType, phone, r.success ? 'SUCCESS' : 'ERROR: ' + r.error, r.messageId);

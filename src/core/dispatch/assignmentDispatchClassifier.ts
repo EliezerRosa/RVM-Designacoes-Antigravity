@@ -114,16 +114,16 @@ export function classifyAssignmentDispatchFlow(part: AssignmentDispatchInput): A
 }
 
 /**
- * Papéis autorizados a receber o pacote gerencial S-140 (PDF e painel com links WhatsApp).
- * Restrito estritamente a: SRVM, Ajudantes do SRVM, Administrador Técnico e Responsável pelo Quadro de Anúncios.
- * Rejeita explicitamente outros anciãos, SMs comuns e grupos.
+ * Papéis autorizados a receber o pacote gerencial S-140 (PDF e imagem da programação).
+ * Restrito estritamente a: SRVM, Ajudante do SRVM, Administrador Técnico e Responsável pelo Quadro de Anúncios.
+ * Rejeita explicitamente: Ajudante SRVM Lembretes (recebe apenas o Pacote Status),
+ * outros anciãos, SMs comuns e grupos.
  */
 const S140_AUTHORIZED_ROLES = [
   'superintendente da reuniao vida e ministerio',
   'srvm',
   'ajudante do superintendente da reuniao vida e ministerio',
   'ajudante srvm',
-  'ajudante srvm lembretes',
   'administrador tecnico',
   'admin',
   'technical_admin',
@@ -134,12 +134,33 @@ const S140_AUTHORIZED_ROLES = [
 ];
 
 /**
+ * Papéis autorizados a receber o Pacote Status (PDF interativo e quadro de status).
+ * Restrito estritamente a: SRVM, Ajudante do SRVM, Ajudante SRVM Lembretes e Administrador Técnico.
+ * Rejeita explicitamente: Responsável pelo Quadro de Anúncios (recebe apenas S-140),
+ * outros anciãos, SMs comuns e grupos.
+ */
+const STATUS_PDF_AUTHORIZED_ROLES = [
+  'superintendente da reuniao vida e ministerio',
+  'srvm',
+  'ajudante do superintendente da reuniao vida e ministerio',
+  'ajudante srvm',
+  'ajudante srvm lembretes',
+  'administrador tecnico',
+  'admin',
+  'technical_admin'
+];
+
+/**
  * Valida se um destinatário está autorizado a receber o pacote S-140.
  */
 export function isS140AuthorizedRecipient(roleOrFuncao?: string | null, permissions?: string[] | null): boolean {
   if (roleOrFuncao) {
     const normalizedRole = normalizeText(roleOrFuncao);
-    const isDirectRoleMatch = S140_AUTHORIZED_ROLES.some(authRole => 
+    // Ajudante SRVM Lembretes recebe apenas o Pacote Status, não o Pacote S-140
+    if (normalizedRole.includes('lembrete')) {
+      return false;
+    }
+    const isDirectRoleMatch = S140_AUTHORIZED_ROLES.some(authRole =>
       normalizedRole === authRole || normalizedRole.includes(authRole)
     );
     if (isDirectRoleMatch) {
@@ -150,9 +171,41 @@ export function isS140AuthorizedRecipient(roleOrFuncao?: string | null, permissi
   if (permissions && Array.isArray(permissions)) {
     const hasAdminPerm = permissions.some(p => {
       const norm = normalizeText(p);
+      if (norm.includes('lembrete')) return false;
       return norm === 'admin' || norm === 'technical_admin' || norm.includes('srvm');
     });
     if (hasAdminPerm) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Valida se um destinatário está autorizado a receber o Pacote Status PDF / Status Board.
+ */
+export function isStatusPdfAuthorizedRecipient(roleOrFuncao?: string | null, permissions?: string[] | null): boolean {
+  if (roleOrFuncao) {
+    const normalizedRole = normalizeText(roleOrFuncao);
+    // Responsável pelo Quadro de Anúncios recebe apenas o S-140, nunca o Pacote Status
+    if (normalizedRole.includes('quadro') || normalizedRole.includes('anuncio')) {
+      return false;
+    }
+    const isDirectRoleMatch = STATUS_PDF_AUTHORIZED_ROLES.some(authRole =>
+      normalizedRole === authRole || normalizedRole.includes(authRole)
+    );
+    if (isDirectRoleMatch) {
+      return true;
+    }
+  }
+
+  if (permissions && Array.isArray(permissions)) {
+    const hasStatusPerm = permissions.some(p => {
+      const norm = normalizeText(p);
+      return norm === 'admin' || norm === 'technical_admin' || norm.includes('srvm');
+    });
+    if (hasStatusPerm) {
       return true;
     }
   }

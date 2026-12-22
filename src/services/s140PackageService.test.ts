@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { zapiOrchestrator } from './zapiOrchestrator';
+import { publisherDirectoryService } from './publisherDirectoryService';
 import { supabase } from '../lib/supabase';
 import type { Publisher, WorkbookPart } from '../types';
 
@@ -196,5 +197,44 @@ test('s140PackageService - handlePartAdjustment logs real SUCCESS/ERROR status, 
         zapiOrchestrator.logDispatch = origLogDispatch;
         (supabase as unknown as { from: typeof supabase.from }).from = origFrom;
         globalThis.setTimeout = origSetTimeout;
+    }
+});
+
+test('zapiOrchestrator - separa estritamente destinatários do Pacote S-140 (com Quadro, sem Lembretes) e Pacote Status (com Lembretes, sem Quadro)', async () => {
+    const origLoadAll = publisherDirectoryService.loadAllPublishers;
+    const origFrom = supabase.from;
+
+    const pubs: Publisher[] = [
+        { ...makePublisher('pub-srvm', 'Irmão SRVM', '00800010001'), funcao: 'Superintendente da Reunião Vida e Ministério' },
+        { ...makePublisher('pub-ajd', 'Irmão Ajudante', '00800010002'), funcao: 'Ajudante do Superintendente da Reunião Vida e Ministério' },
+        { ...makePublisher('pub-lembretes', 'Irmão Lembretes', '00800010003'), funcao: 'Ajudante SRVM Lembretes' },
+        { ...makePublisher('pub-quadro', 'Irmão Quadro', '00800010004'), funcao: 'Responsável pelo Quadro de Anúncios' },
+    ];
+
+    publisherDirectoryService.loadAllPublishers = async () => pubs;
+    (supabase as unknown as { from: typeof supabase.from }).from = (() => ({
+        select: () => ({
+            eq: () => ({
+                maybeSingle: async () => ({ data: null, error: null }),
+                then: (resolve: (v: { data: unknown[]; error: null }) => void) => resolve({ data: [], error: null }),
+            }),
+        }),
+    })) as unknown as typeof supabase.from;
+
+    try {
+        const s140Recipients = await zapiOrchestrator.getS140AuthorizedRecipients();
+        assert.ok(s140Recipients.includes('00800010001'), 'SRVM deve receber S-140');
+        assert.ok(s140Recipients.includes('00800010002'), 'Ajudante SRVM deve receber S-140');
+        assert.ok(s140Recipients.includes('00800010004'), 'Responsável pelo Quadro de Anúncios deve receber S-140');
+        assert.equal(s140Recipients.includes('00800010003'), false, 'Ajudante SRVM Lembretes NÃO deve receber S-140');
+
+        const statusRecipients = await zapiOrchestrator.getStatusPdfRecipients();
+        assert.ok(statusRecipients.includes('00800010001'), 'SRVM deve receber Pacote Status');
+        assert.ok(statusRecipients.includes('00800010002'), 'Ajudante SRVM deve receber Pacote Status');
+        assert.ok(statusRecipients.includes('00800010003'), 'Ajudante SRVM Lembretes deve receber Pacote Status');
+        assert.equal(statusRecipients.includes('00800010004'), false, 'Responsável pelo Quadro de Anúncios NÃO deve receber Pacote Status');
+    } finally {
+        publisherDirectoryService.loadAllPublishers = origLoadAll;
+        (supabase as unknown as { from: typeof supabase.from }).from = origFrom;
     }
 });

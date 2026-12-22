@@ -522,14 +522,14 @@ export async function publishWeek(
         result.errors.push(`S-140: ${err instanceof Error ? err.message : String(err)}`);
     }
 
-    // 2.5) Status board (imagem) para Ajd SRVM + SRVM + Grupo.
+    // 2.5) Status board (imagem) EXCLUSIVO para SRVM + Ajudante SRVM + Ajudante SRVM Lembretes (sem Grupo e sem Quadro de Anúncios).
     try {
-        const recipients = await zapiOrchestrator.getBroadcastRecipients();
+        const recipients = await zapiOrchestrator.getStatusPdfRecipients();
         if (recipients.length > 0) {
             const statusBase64 = await generateStatusBoardImageBase64(weekId, weekParts, publishers);
             if (statusBase64) {
                 const caption = `Acompanhamento do status das designações — semana de ${weekId}.`;
-                const rs = await zapiOrchestrator.dispatchImageToRecipients(statusBase64, caption, recipients);
+                const rs = await zapiOrchestrator.dispatchImageToRecipients(statusBase64, caption, recipients, 'STATUS_BOARD');
                 result.status = { attempted: rs.length, ok: rs.filter(r => r.success).length };
                 rs.filter(r => !r.success).forEach(r => result.errors.push(`Status ${r.phone}: ${r.error || 'falha'}`));
             } else {

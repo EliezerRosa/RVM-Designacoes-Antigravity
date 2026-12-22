@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   classifyAssignmentDispatchFlow,
   isS140AuthorizedRecipient,
+  isStatusPdfAuthorizedRecipient,
   DEFAULT_EXTERNAL_APP_CONFIG
 } from './assignmentDispatchClassifier.ts';
 
@@ -160,12 +161,12 @@ describe('assignmentDispatchClassifier - Classificação de fluxo S-89', () => {
 });
 
 describe('assignmentDispatchClassifier - Destinatários autorizados S-140', () => {
-  it('1. SRVM e Ajudantes são autorizados', () => {
+  it('1. SRVM e Ajudante SRVM são autorizados (Ajudante SRVM Lembretes recebe apenas Pacote Status)', () => {
     assert.equal(isS140AuthorizedRecipient('Superintendente da Reunião Vida e Ministério'), true);
     assert.equal(isS140AuthorizedRecipient('SRVM'), true);
     assert.equal(isS140AuthorizedRecipient('Ajudante do Superintendente da Reunião Vida e Ministério'), true);
     assert.equal(isS140AuthorizedRecipient('Ajudante SRVM'), true);
-    assert.equal(isS140AuthorizedRecipient('Ajudante SRVM Lembretes'), true);
+    assert.equal(isS140AuthorizedRecipient('Ajudante SRVM Lembretes'), false);
   });
 
   it('2. Administrador Técnico é autorizado', () => {
@@ -191,6 +192,26 @@ describe('assignmentDispatchClassifier - Destinatários autorizados S-140', () =
     assert.equal(isS140AuthorizedRecipient('Grupo 1'), false);
     assert.equal(isS140AuthorizedRecipient(''), false);
     assert.equal(isS140AuthorizedRecipient(null, null), false);
+  });
+});
+
+describe('assignmentDispatchClassifier - Destinatários autorizados Pacote Status PDF', () => {
+  it('1. SRVM, Ajudante SRVM, Ajudante SRVM Lembretes e Admin são autorizados', () => {
+    assert.equal(isStatusPdfAuthorizedRecipient('Superintendente da Reunião Vida e Ministério'), true);
+    assert.equal(isStatusPdfAuthorizedRecipient('Ajudante do Superintendente da Reunião Vida e Ministério'), true);
+    assert.equal(isStatusPdfAuthorizedRecipient('Ajudante SRVM Lembretes'), true);
+    assert.equal(isStatusPdfAuthorizedRecipient('Administrador Técnico'), true);
+    assert.equal(isStatusPdfAuthorizedRecipient(null, ['admin']), true);
+  });
+
+  it('2. Responsável pelo Quadro de Anúncios, demais anciãos, SMs e grupos NÃO recebem Pacote Status', () => {
+    assert.equal(isStatusPdfAuthorizedRecipient('Responsável pelo Quadro de Anúncios'), false);
+    assert.equal(isStatusPdfAuthorizedRecipient('Quadro de Anúncios'), false);
+    assert.equal(isStatusPdfAuthorizedRecipient('Resp. Quadro Anúncios'), false);
+    assert.equal(isStatusPdfAuthorizedRecipient('Ancião'), false);
+    assert.equal(isStatusPdfAuthorizedRecipient('Servo Ministerial'), false);
+    assert.equal(isStatusPdfAuthorizedRecipient('Publicador'), false);
+    assert.equal(isStatusPdfAuthorizedRecipient(null, null), false);
   });
 });
 

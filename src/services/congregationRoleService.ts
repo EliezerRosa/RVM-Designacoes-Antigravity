@@ -245,18 +245,35 @@ export const congregationRoleService = {
      * Localiza os telefones dos irmãos designados como "Responsável pelo Quadro de Anúncios".
      */
     getQuadroAnunciosPhones(publishers: Publisher[]): string[] {
-        const roleName = 'Responsável pelo Quadro de Anúncios';
-        const matches = (publishers || []).filter(p => {
-            if (p.isServing === false || (p as any).active === false) return false;
-            const pFuncao = p.funcao || (p as any).data?.funcao;
-            return pFuncao === roleName || pFuncao === 'Responsável pelo Quadro de Anúncios';
+        type ExtendedPub = Publisher & {
+            active?: boolean;
+            data?: {
+                funcao?: string;
+                phone?: string;
+                contact_phone?: string;
+                canonicalProfile?: { congregationRoles?: string[] };
+            };
+        };
+        const matches = ((publishers || []) as ExtendedPub[]).filter(p => {
+            if (p.isServing === false || p.active === false) return false;
+            const pFuncao = String(p.funcao || p.data?.funcao || '')
+                .toLowerCase()
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .trim();
+            const roles = p.canonicalProfile?.congregationRoles || p.data?.canonicalProfile?.congregationRoles || [];
+            return (
+                pFuncao.includes('quadro de anuncios') ||
+                pFuncao.includes('quadro anuncios') ||
+                roles.includes('announcement_board')
+            );
         });
 
         const phones = matches
-            .map(p => p.phone || (p as any).data?.phone || (p as any).data?.contact_phone)
-            .filter((ph): ph is string => typeof ph === 'string' && ph.trim().length > 0);
+            .map(p => p.phone || p.data?.phone || p.data?.contact_phone)
+            .filter((ph): ph is string => typeof ph === 'string' && ph.trim().length > 0 && !ph.includes('@g.us') && !ph.includes('-group'));
 
-        return Array.from(new Set(phones));
+        return Array.from(new Set(phones.map(ph => ph.trim())));
     },
 
     /**

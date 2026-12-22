@@ -248,7 +248,7 @@ export const s140PackageService = {
             }
         }
 
-        return Array.from(recipients).filter(x => !!x && x.length > 0 && !x.includes('@g.us'));
+        return Array.from(recipients).filter(x => !!x && x.length > 0 && !x.includes('@g.us') && !x.includes('-group'));
     },
 
     /**

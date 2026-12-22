@@ -6,6 +6,7 @@ import {
   resolveMidweekMeetingInfo,
   type CongregationMeetingScheduleConfig,
 } from '../src/services/meetingScheduleService';
+import { isStatusPdfAuthorizedRecipient } from '../src/core/dispatch/assignmentDispatchClassifier';
 import {
   captureBotException,
   flushBotSentry,
@@ -35,29 +36,26 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
 const DEBOUNCE_MINUTES = 2; // Tempo de debounce (esperar 2 min após a última alteração antes de gerar o PDF)
 
 async function getRecipientsPhones(): Promise<string[]> {
-  const targetRoles = [
-    'Superintendente da Reunião Vida e Ministério',
-    'Ajudante do Superintendente da Reunião Vida e Ministério',
-    'Ajudante SRVM Lembretes',
-    'Quadro de Anúncios',
-    'Resp. Quadro Anúncios',
-    'Responsável pelo Quadro de Anúncios'
-  ];
-
   const { data, error } = await supabase.from('publishers').select('data');
   if (error || !data) {
     console.error("Erro ao buscar publicadores:", error);
     return [];
   }
 
+  // Destinatários estritos do Pacote Status PDF:
+  // SRVM, Ajudante SRVM, Ajudante SRVM Lembretes e Admin.
+  // Exclui explicitamente Responsável pelo Quadro de Anúncios (recebe apenas S-140) e grupos.
   const phones = new Set<string>();
   data.forEach((p: any) => {
-    if (p.data) {
-      const isTargetRole = targetRoles.includes(p.data.funcao) || p.data.role === 'admin';
-      if (isTargetRole) {
+    if (p.data && p.data.isServing !== false && p.data.active !== false) {
+      const perms = p.data.role === 'admin' ? ['admin'] : null;
+      if (isStatusPdfAuthorizedRecipient(p.data.funcao, perms)) {
         const phone = p.data.phone || p.data.contact_phone;
-        if (phone && !phone.includes('@g.us')) {
-          phones.add(phone.replace(/\D/g, ''));
+        if (phone && !phone.includes('@g.us') && !phone.includes('-group')) {
+          const digits = String(phone).replace(/\D/g, '');
+          if (digits.length >= 10) {
+            phones.add(digits);
+          }
         }
       }
     }

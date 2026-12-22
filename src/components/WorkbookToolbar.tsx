@@ -286,7 +286,7 @@ export function WorkbookToolbar(props: WorkbookToolbarProps) {
                     {canSendZap && (
                         <button
                             onClick={async () => {
-                                if (!window.confirm('Deseja despachar manualmente o Pacote S-140 via WhatsApp (Z-API) para o Grupo, Equipe RVM, Quadro de Anúncios e Presidentes?')) return;
+                                if (!window.confirm('Deseja despachar manualmente o Pacote S-140 via WhatsApp (Z-API) para a Equipe RVM, Responsável pelo Quadro de Anúncios e Presidentes?')) return;
                                 try {
                                     setLoading(true);
                                     const { s140PackageService } = await import('../services/s140PackageService');
