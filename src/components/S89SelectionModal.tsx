@@ -12,6 +12,7 @@ import {
     resolveMidweekMeetingInfo,
 } from '../services/meetingScheduleService';
 import { zapiOrchestrator } from '../services/zapiOrchestrator';
+import { zapiSimplifiedDispatchService } from '../services/zapiSimplifiedDispatchService';
 import { buildDesignatableCards, resolveS89CardParams } from '../services/weekPublishService';
 import { api } from '../services/api';
 import { supabase } from '../lib/supabase';
@@ -589,18 +590,26 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
                 return;
             }
 
-            // Envio individual (manual): sem idempotência — pode reenviar.
+            // Envio individual (manual): sem idempotência — pode reenviar, respeitando classificador simplificado vs clássico.
             const foundPub = publishers.find(p => p.name === publisherName);
-            const result = await zapiOrchestrator.sendS89Direct(
-                part.id,
-                String(phone),
-                cleanMessage,
+            const result = await zapiSimplifiedDispatchService.dispatchS89({
+                partId: part.id,
+                phone: String(phone),
+                content: cleanMessage,
                 imageBase64,
-                undefined,
+                partInfo: {
+                    tipo_parte: part.tipoParte,
+                    titulo_parte: part.tituloParte,
+                    descricao_parte: part.descricaoParte,
+                    funcao: part.funcao,
+                    has_assistant: Boolean(assistantName),
+                    assistant_name: assistantName,
+                    secao: part.section,
+                },
                 availabilityUrl,
-                foundPub?.id,
-                { canInvertTitularToHelper }
-            );
+                publisherId: foundPublisher?.id || foundPub?.id,
+                options: { canInvertTitularToHelper },
+            });
 
             await communicationService.logNotification({
                 type: 'S89',
@@ -616,6 +625,7 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
                     channel: 'z-api',
                     isSubstitution: substitutionIds.has(part.id),
                     messageId: result.messageId,
+                    flow: result.flow,
                 }
             });
 
@@ -628,10 +638,10 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
                     return { ...prev, [part.id]: arr };
                 });
 
-                // Disparo desacoplado do resumo consolidado de designações futuras (se publicador tiver >= 2 publicadas)
+                // Disparo desacoplado do resumo consolidado de designações futuras apenas para fluxo CLASSIC_FULL
                 const targetPubId = foundPublisher?.id || foundPub?.id || part.resolvedPublisherId || (part as any).publisher_id || publishers.find(p => p.name?.trim().toLowerCase() === publisherName?.trim().toLowerCase())?.id;
                 let summaryNotice = '';
-                if (targetPubId) {
+                if (targetPubId && result.flow === 'CLASSIC_FULL') {
                     try {
                         console.log(`[S89SelectionModal] Acionando resumo desacoplado para ${publisherName} (id: ${targetPubId})...`);
                         // Pausa de 1.5s para cadência cronológica estrita no WhatsApp (S-89 primeiro, Resumo em seguida)

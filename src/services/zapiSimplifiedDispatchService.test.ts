@@ -63,9 +63,10 @@ describe('ZapiSimplifiedDispatchService', () => {
     }
   });
 
-  it('3. Direciona Discurso de Estudante e partes individuais para o fluxo SIMPLIFIED_EXTERNAL_APP com 1 único botão', async () => {
+  it('3. Direciona Discurso de Estudante e partes individuais para o fluxo SIMPLIFIED_EXTERNAL_APP com 1 único botão e orientação da aba Designações', async () => {
     let imageSent = false;
     let buttonActionsSent: any[] | null = null;
+    let messageSent = '';
 
     const origSendImage = zapiOrchestrator.sendImageDirect;
     const origSendButtonActions = zapiOrchestrator.sendButtonActionsDirect;
@@ -76,7 +77,8 @@ describe('ZapiSimplifiedDispatchService', () => {
       return { success: true, messageId: 'msg-img-1' };
     };
 
-    zapiOrchestrator.sendButtonActionsDirect = async (_phone, _content, buttons) => {
+    zapiOrchestrator.sendButtonActionsDirect = async (_phone, content, buttons) => {
+      messageSent = content;
       buttonActionsSent = buttons;
       return { success: true, messageId: 'msg-btn-1' };
     };
@@ -102,6 +104,7 @@ describe('ZapiSimplifiedDispatchService', () => {
       assert.equal(buttonActionsSent![0].type, 'URL');
       assert.ok(buttonActionsSent![0].url);
       assert.ok(buttonActionsSent![0].label);
+      assert.match(messageSent, /aba \*Designações\*/);
     } finally {
       zapiOrchestrator.sendImageDirect = origSendImage;
       zapiOrchestrator.sendButtonActionsDirect = origSendButtonActions;

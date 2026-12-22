@@ -1229,7 +1229,7 @@ async function processWebhookPayload(body: any) {
           );
 
           try {
-            await dispatchGitHubAction(targetPart, currentAssignee, approvalReason);
+            await dispatchGitHubAction(targetPart, currentAssignee, approvalReason, originLabel);
           } catch (ghErr: any) {
             console.error("[zapi-smart-webhook] Erro ao disparar substituição autorizada:", ghErr);
           }
@@ -1996,7 +1996,7 @@ async function processWebhookPayload(body: any) {
 
           // Disparar o GitHub Actions webhook com fallback defensivo para a liderança
           try {
-            await dispatchGitHubAction(targetPart, pubName, reason);
+            await dispatchGitHubAction(targetPart, pubName, reason, originLabel);
           } catch (ghErr: any) {
             console.error('[zapi-smart-webhook] Erro não tratado ao disparar GitHub Action:', ghErr);
             
@@ -2471,7 +2471,7 @@ async function getOrCreateAvailabilityToken(publisherId: string, publisherName: 
 }
 
 /** Dispara o Workflow Assíncrono no GitHub Actions com Fallback Defensivo */
-async function dispatchGitHubAction(targetPart: any, pubName: string, reason: string): Promise<boolean> {
+async function dispatchGitHubAction(targetPart: any, pubName: string, reason: string, originLabel?: string): Promise<boolean> {
   const partId = targetPart?.id;
   try {
     const githubToken = Deno.env.get("GITHUB_DISPATCH_TOKEN") || Deno.env.get("GITHUB_PAT");
@@ -2482,7 +2482,8 @@ async function dispatchGitHubAction(targetPart: any, pubName: string, reason: st
       await dispatchAlertToLeadership(
         targetPart, 
         pubName, 
-        `${reason} — Não foi possível concluir a substituição automática neste momento; por favor, escolha um substituto manualmente no painel.`
+        `${reason} — Não foi possível concluir a substituição automática neste momento; por favor, escolha um substituto manualmente no painel.`,
+        originLabel
       );
       return false;
     }
@@ -2506,7 +2507,8 @@ async function dispatchGitHubAction(targetPart: any, pubName: string, reason: st
       await dispatchAlertToLeadership(
         targetPart, 
         pubName, 
-        `${reason} (Aviso do Sistema: Falha ao acionar GitHub Action [status ${res.status}]. Ação manual necessária.)`
+        `${reason} (Aviso do Sistema: Falha ao acionar GitHub Action [status ${res.status}]. Ação manual necessária.)`,
+        originLabel
       );
       return false;
     } else {
@@ -2518,7 +2520,8 @@ async function dispatchGitHubAction(targetPart: any, pubName: string, reason: st
     await dispatchAlertToLeadership(
       targetPart, 
       pubName, 
-      `${reason} (Aviso do Sistema: Erro inesperado ao acionar automação. Ação manual necessária.)`
+      `${reason} (Aviso do Sistema: Erro inesperado ao acionar automação. Ação manual necessária.)`,
+      originLabel
     );
     return false;
   }

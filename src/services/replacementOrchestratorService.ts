@@ -1,6 +1,7 @@
 import type { WorkbookPart, Publisher } from '../types';
 import { reassignParts, consultReassignmentSuggestion, type HighVisibilityRelaxationAlert } from './reassignmentService';
 import { zapiOrchestrator } from './zapiOrchestrator';
+import { zapiSimplifiedDispatchService } from './zapiSimplifiedDispatchService';
 import { communicationService } from './communicationService';
 import { supabase } from '../lib/supabase';
 import {
@@ -102,6 +103,15 @@ export function isExcludedPublisherReassignment(
  * Identifica se a parte está explicitamente aguardando decisão manual da liderança
  * (ex.: recusa registrada por terceiro no aplicativo externo ou líder clicou "Não").
  */
+export function shouldNotifyOldPublisherOnAutoReassign(
+    hadRefusal: boolean | null | undefined,
+    oldPublisher?: Pick<Publisher, 'isServing'> | null
+): boolean {
+    if (hadRefusal) return false;
+    if (oldPublisher && oldPublisher.isServing === false) return false;
+    return true;
+}
+
 export function isHeldForManualLeadershipDecision(
     reason?: string | null,
     resolution?: string | null
@@ -348,9 +358,12 @@ export const replacementOrchestratorService = {
 
         const updatedPart: WorkbookPart = { ...part, resolvedPublisherId: newPubId, resolvedPublisherName: publishers.find(p => p.id === newPubId)?.name || '', isSubstitution: true, substitutedPublisherName: oldPublisherName || undefined };
 
-        // Proteção pastoral: nunca enviar WhatsApp automático para publicador inativo/removido (isServing === false)
+        // Proteção pastoral:
+        // 1) Nunca enviar WhatsApp automático para publicador inativo/removido (isServing === false).
+        // 2) Se a troca nasceu de recusa do próprio publicador (had_refusal === true), o webhook já
+        //    enviou o recibo cordial de confirmação da recusa — não enviar 2ª mensagem redundante.
         const oldPubRecord = findPublisherByNameOrId(publishers, [oldPublisherName], part.resolvedPublisherId);
-        const shouldNotifyOld = !oldPubRecord || oldPubRecord.isServing !== false;
+        const shouldNotifyOld = shouldNotifyOldPublisherOnAutoReassign(freshPart.had_refusal, oldPubRecord);
 
         // Agora executa o pipeline universal e captura o relatório real de entregas
         const deliveryReport = await this.executeNotificationPipeline(
@@ -1223,26 +1236,36 @@ export const replacementOrchestratorService = {
 
                     const finalMsg = `⚠️ *AVISO IMPORTANTE: SUBSTITUIÇÃO DE DESIGNAÇÃO!*\n_Você foi designado(a) para cobrir a parte de outro publicador._\n\n` + baseMsg;
 
-                    const sendRes = await zapiOrchestrator.sendS89Direct(
-                        part.id,
-                        newPub.phone,
-                        finalMsg,
-                        pdfBase64,
-                        undefined,
+                    const sendRes = await zapiSimplifiedDispatchService.dispatchS89({
+                        partId: part.id,
+                        phone: newPub.phone,
+                        content: finalMsg,
+                        imageBase64: pdfBase64,
+                        partInfo: {
+                            tipo_parte: part.tipoParte,
+                            titulo_parte: part.tituloParte,
+                            descricao_parte: part.descricaoParte,
+                            funcao: part.funcao,
+                            has_assistant: Boolean(partnerPub || partnerPart),
+                            assistant_name: partnerPubName,
+                            secao: part.section,
+                        },
                         availabilityUrl,
-                        newPub.id,
-                        { canInvertTitularToHelper }
-                    );
+                        publisherId: newPub.id,
+                        options: { canInvertTitularToHelper },
+                    });
                     report.newNotified = Boolean(sendRes?.success);
                     if (!sendRes?.success) {
                         report.errors.push(`Falha Z-API novo (${newPub.name}): ${sendRes?.error || 'erro desconhecido'}`);
                     }
 
-                    // Disparo desacoplado do resumo de próximas designações para o novo publicador
-                    try {
-                        await zapiOrchestrator.dispatchUpcomingAssignmentsSummary(newPub.id, newPub.phone, { publishers });
-                    } catch (sumErr) {
-                        console.warn('[ReplacementOrchestrator] Falha ao enviar resumo para novo pub:', sumErr);
+                    // Disparo desacoplado do resumo de próximas designações apenas no fluxo CLASSIC_FULL
+                    if (sendRes?.flow === 'CLASSIC_FULL') {
+                        try {
+                            await zapiOrchestrator.dispatchUpcomingAssignmentsSummary(newPub.id, newPub.phone, { publishers });
+                        } catch (sumErr) {
+                            console.warn('[ReplacementOrchestrator] Falha ao enviar resumo para novo pub:', sumErr);
+                        }
                     }
                 } else {
                     report.errors.push(`Cartão S-89 vazio/não gerado para novo (${newPub.name})`);
@@ -1272,16 +1295,24 @@ export const replacementOrchestratorService = {
                     const rolePartnerChanged = isAjudante ? 'Ajudante' : 'Titular';
                     const finalMsgPartner = `⚠️ *AVISO IMPORTANTE: MUDANÇA DE PARCEIRO(A)!*\n_Houve uma substituição e o seu ${rolePartnerChanged} para esta parte mudou._\n\n` + baseMsgPartner;
 
-                    const partnerRes = await zapiOrchestrator.sendS89Direct(
-                        partnerPart?.id || part.id,
-                        partnerPub.phone,
-                        finalMsgPartner,
-                        pdfBase64Partner,
-                        undefined,
-                        partnerAvailabilityUrl,
-                        partnerPub.id,
-                        { canInvertTitularToHelper: partnerCanInvert }
-                    );
+                    const partnerRes = await zapiSimplifiedDispatchService.dispatchS89({
+                        partId: partnerPart?.id || part.id,
+                        phone: partnerPub.phone,
+                        content: finalMsgPartner,
+                        imageBase64: pdfBase64Partner,
+                        partInfo: {
+                            tipo_parte: partnerPartObjForMsg.tipoParte,
+                            titulo_parte: partnerPartObjForMsg.tituloParte,
+                            descricao_parte: partnerPartObjForMsg.descricaoParte,
+                            funcao: partnerPartObjForMsg.funcao,
+                            has_assistant: true,
+                            assistant_name: newPub.name,
+                            secao: partnerPartObjForMsg.section,
+                        },
+                        availabilityUrl: partnerAvailabilityUrl,
+                        publisherId: partnerPub.id,
+                        options: { canInvertTitularToHelper: partnerCanInvert },
+                    });
                     report.partnerNotified = Boolean(partnerRes?.success);
                     if (!partnerRes?.success) {
                         report.errors.push(`Falha Z-API parceiro (${partnerPub.name}): ${partnerRes?.error || 'erro desconhecido'}`);

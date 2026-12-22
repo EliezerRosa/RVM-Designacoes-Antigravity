@@ -41,6 +41,16 @@ export interface DispatchS89Result {
   error?: string;
 }
 
+const NATIVE_APP_TAB_HINT =
+  '📱 _Ao abrir o aplicativo, toque na aba *Designações* na barra inferior para confirmar._';
+
+function appendNativeAppTabHint(content: string): string {
+  const trimmed = String(content || '').trimEnd();
+  if (!trimmed) return NATIVE_APP_TAB_HINT;
+  if (/aba \*?Designações\*?/i.test(trimmed)) return trimmed;
+  return `${trimmed}\n\n${NATIVE_APP_TAB_HINT}`;
+}
+
 export class ZapiSimplifiedDispatchService {
   private cachedConfig: ExternalAppLinkConfig | null = null;
   private configFetchedAt = 0;
@@ -167,12 +177,13 @@ export class ZapiSimplifiedDispatchService {
       }
     ];
 
-    // 3. Envia o texto da designação acompanhado estritamente de 1 botão de URL
-    let msgRes = await zapiOrchestrator.sendButtonActionsDirect(params.phone, params.content, singleButton);
+    // 3. Envia o texto da designação acompanhado estritamente de 1 botão de URL + orientação da aba
+    const guidedContent = appendNativeAppTabHint(params.content);
+    let msgRes = await zapiOrchestrator.sendButtonActionsDirect(params.phone, guidedContent, singleButton);
 
     if (!msgRes.success) {
       console.warn('[ZapiSimplifiedDispatchService] Falha em sendButtonActionsDirect simplificado, tentando texto com link:', msgRes.error);
-      const textWithLink = `${params.content}\n\n👉 *${appConfig.buttonText}:*\n${resolvedUrl}`;
+      const textWithLink = `${guidedContent}\n\n👉 *${appConfig.buttonText}:*\n${resolvedUrl}`;
       msgRes = await zapiOrchestrator.sendTextDirect(params.phone, textWithLink);
     }
 

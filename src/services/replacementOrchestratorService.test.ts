@@ -6,9 +6,11 @@ import {
     isExcludedPublisherReassignment,
     isLeadershipAuthorizedReassignment,
     isHeldForManualLeadershipDecision,
+    shouldNotifyOldPublisherOnAutoReassign,
     type NotificationDeliveryReport,
 } from './replacementOrchestratorService';
 import { zapiOrchestrator } from './zapiOrchestrator';
+import { zapiSimplifiedDispatchService } from './zapiSimplifiedDispatchService';
 import { communicationService } from './communicationService';
 import type { Publisher, WorkbookPart } from '../types';
 
@@ -554,5 +556,96 @@ test('ReplacementOrchestrator - executeHumanFallbackAlert envia todos os 5 W\'s 
         zapiOrchestrator.getAdminPhones = origGetAdminPhones;
         zapiOrchestrator.sendTextDirect = origSendText;
         zapiOrchestrator.logDispatch = origLogDispatch;
+    }
+});
+
+test('ReplacementOrchestrator - shouldNotifyOldPublisherOnAutoReassign evita 2a mensagem apos recusa e protege inativos', () => {
+    assert.equal(shouldNotifyOldPublisherOnAutoReassign(true, { isServing: true }), false);
+    assert.equal(shouldNotifyOldPublisherOnAutoReassign(true, null), false);
+    assert.equal(shouldNotifyOldPublisherOnAutoReassign(false, { isServing: false }), false);
+    assert.equal(shouldNotifyOldPublisherOnAutoReassign(false, { isServing: true }), true);
+    assert.equal(shouldNotifyOldPublisherOnAutoReassign(null, undefined), true);
+});
+
+test('ReplacementOrchestrator - executeNotificationPipeline usa fluxo simplificado (1 botao URL + dica da aba e sem resumo extra) em parte individual', async () => {
+    const origSendS89 = zapiOrchestrator.sendS89Direct;
+    const origSendImg = zapiOrchestrator.sendImageDirect;
+    const origSendButtons = zapiOrchestrator.sendButtonActionsDirect;
+    const origLogDispatch = zapiOrchestrator.logDispatch;
+    const origHasBeen = zapiOrchestrator.hasBeenDispatched;
+    const origSummary = zapiOrchestrator.dispatchUpcomingAssignmentsSummary;
+    const origPrepare = communicationService.prepareS89Message;
+    const origGetConfig = zapiSimplifiedDispatchService.getExternalAppConfig;
+
+    let classicCalls = 0;
+    let summaryCalls = 0;
+    let imgCalls = 0;
+    let buttonPayload: { message: string; buttons: Array<{ id: string; type: string; label: string; url?: string }> } | null = null;
+
+    zapiOrchestrator.sendS89Direct = async () => {
+        classicCalls++;
+        return { success: true, messageId: 'classic-should-not-run' };
+    };
+    zapiOrchestrator.sendImageDirect = async () => {
+        imgCalls++;
+        return { success: true, messageId: 'img-simp-1' };
+    };
+    zapiOrchestrator.sendButtonActionsDirect = async (_phone: string, message: string, buttons: any) => {
+        buttonPayload = { message, buttons };
+        return { success: true, messageId: 'btn-simp-1' };
+    };
+    zapiOrchestrator.logDispatch = async () => {};
+    zapiOrchestrator.hasBeenDispatched = async () => false;
+    zapiOrchestrator.dispatchUpcomingAssignmentsSummary = async () => {
+        summaryCalls++;
+        return { success: true, skipped: false };
+    };
+    communicationService.prepareS89Message = async () => ({ content: 'Ola irmao, segue sua designacao.', availabilityUrl: '' } as any);
+    zapiSimplifiedDispatchService.getExternalAppConfig = async () => ({
+        buttonText: 'Abrir Aplicativo',
+        url: 'https://rvm-designacoes-antigravity.vercel.app/api/open-app'
+    });
+
+    try {
+        const newPub = makePub('pub-new', 'Substituto Joias', '27999990002');
+        const part = makePart({
+            id: 'part-joias-sub',
+            section: 'Tesouros da Palavra de Deus',
+            tipoParte: 'Joias Espirituais',
+            tituloParte: '2. Joias espirituais',
+            modalidade: 'Discurso de Ensino',
+            funcao: 'Titular',
+            resolvedPublisherId: 'pub-new',
+            resolvedPublisherName: 'Substituto Joias',
+            rawPublisherName: 'Substituto Joias'
+        });
+
+        const report = await replacementOrchestratorService.executeNotificationPipeline(
+            part,
+            'Anterior Joias',
+            [newPub],
+            [part],
+            { notifyOld: false, notifyNew: true, notifyPartner: false },
+            async () => 'base64-png-joias'
+        );
+
+        assert.equal(report.newAttempted, true);
+        assert.equal(report.newNotified, true);
+        assert.equal(classicCalls, 0, 'Parte individual 1-titular nao deve usar fluxo classico');
+        assert.equal(imgCalls, 1, 'Deve enviar imagem S-89');
+        assert.equal(summaryCalls, 0, 'Fluxo simplificado nao deve disparar resumo extra');
+        assert.ok(buttonPayload, 'Deve enviar mensagem com 1 botao URL');
+        assert.equal(buttonPayload!.buttons.length, 1);
+        assert.equal(buttonPayload!.buttons[0].type, 'URL');
+        assert.match(buttonPayload!.message, /aba \*Designações\*/);
+    } finally {
+        zapiOrchestrator.sendS89Direct = origSendS89;
+        zapiOrchestrator.sendImageDirect = origSendImg;
+        zapiOrchestrator.sendButtonActionsDirect = origSendButtons;
+        zapiOrchestrator.logDispatch = origLogDispatch;
+        zapiOrchestrator.hasBeenDispatched = origHasBeen;
+        zapiOrchestrator.dispatchUpcomingAssignmentsSummary = origSummary;
+        communicationService.prepareS89Message = origPrepare;
+        zapiSimplifiedDispatchService.getExternalAppConfig = origGetConfig;
     }
 });
