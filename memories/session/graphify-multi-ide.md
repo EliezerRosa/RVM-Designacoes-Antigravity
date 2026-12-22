@@ -55,3 +55,9 @@ Em 17/12/2026, o monitor indexou uma função TypeScript temporária sem commit.
 A tarefa de login abria o Node em um terminal visível. A versão atual inicia o monitor sem janela, conserva os privilégios limitados do usuário e mantém o terminal disponível na execução manual. A instalação substituiu o processo antigo. A inspeção do Windows confirmou um único monitor, sem janela principal nele ou no iniciador. O comando `npm run graphify:status` mostrou `background` e `ready`.
 
 O registro anterior exibia `status null` e a tentativa seguinte concluiu a atualização. A causa da interrupção original ficou indeterminada. O limite de dez minutos agora conta os intervalos executados pelo monitor para tolerar a suspensão do Windows. Em caso de falha, o estado local registra o último diagnóstico e o horário. Sinais de encerramento, erros do CLI, mapa ausente e limite de tempo têm mensagens próprias. O build e os 29 testes de manutenção passaram.
+
+## Verificação de 22/12/2026
+
+O monitor estava em `ready` com zero falhas. A tarefa principal do Windows estava em `Running` e a de alertas em `Ready`. A consulta local encontrou `synchronize()`, `refreshGraph()` e `collectDeploySnapshot()` no mapa de 6.533 nós. O `graphify:update` detectou sete arquivos alterados entre 1.055 examinados, nenhum de código rastreado. O mapa permaneceu válido sem reconstrução nem extração semântica.
+
+Antes do registro desta sessão, `graphify:deploy -- --refresh` confirmou as UIs 1–3, Pages e Gate CI em `e393f0e`, a UI 4 em `3c85ec8` com `@rvm/core` sincronizado e 15 funções ativas no Supabase com as migrações recentes em dia. O mapa e o índice de produção continuam locais e ignorados pelo Git.
