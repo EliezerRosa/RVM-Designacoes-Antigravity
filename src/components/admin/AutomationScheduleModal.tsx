@@ -19,7 +19,6 @@ interface ScheduleInfo {
 export const AutomationScheduleModal: React.FC<AutomationScheduleModalProps> = ({ onClose }) => {
     const [loading, setLoading] = useState(true);
     const [schedules, setSchedules] = useState<ScheduleInfo[]>([]);
-    const [nextFriday, setNextFriday] = useState<Date | null>(null);
     const [nextSaturday, setNextSaturday] = useState<Date | null>(null);
 
     useEffect(() => {
@@ -41,7 +40,6 @@ export const AutomationScheduleModal: React.FC<AutomationScheduleModalProps> = (
                     return result;
                 };
 
-                setNextFriday(getNextDay(new Date(), 5)); // 5 = Sexta
                 setNextSaturday(getNextDay(new Date(), 6)); // 6 = Sábado
 
                 // Buscar partes futuras (próximos 90 dias)

@@ -110,6 +110,7 @@ test('buildSyntheticHistoryRecord mantém resolvedPublisherId íntegro para chec
 
 test('findSanityCheckInvalidPartIds (Fase 0.5 / M-14): invalida par pré-preenchido de menor restrito com terceiro e preserva par com responsável', () => {
     const basePub = {
+        funcao: null,
         gender: 'sister' as const,
         condition: 'Publicador' as const,
         phone: '',

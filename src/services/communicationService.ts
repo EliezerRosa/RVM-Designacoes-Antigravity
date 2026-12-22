@@ -12,9 +12,8 @@ import { getAppBaseUrl } from '../utils/appUrl';
 import { workbookQueryService } from './workbookQueryService';
 import { publisherDirectoryService } from './publisherDirectoryService';
 import { specialEventQueryService } from './specialEventQueryService';
-import { api } from './api';
 
-export type NotificationType = 'S140' | 'S89' | 'ANNOUNCEMENT' | 'INDIVIDUAL';
+export type NotificationType = 'S140' | 'S89' | 'ANNOUNCEMENT' | 'INDIVIDUAL' | 'SYSTEM';
 export type NotificationStatus = 'PREPARED' | 'SENT' | 'FAILED';
 
 export interface NotificationRecord {
@@ -57,11 +56,6 @@ function getRealPartId(partId: string): string {
 
 import { resolveEffectiveMidweekDow } from './meetingScheduleService';
 
-function normalizeMeetingDayOfWeek(value?: number): number {
-    if (typeof value === 'number' && value >= 0 && value <= 6) return value;
-    return 4;
-}
-
 async function resolveMeetingDayOfWeek(weekId?: string, providedValue?: number): Promise<number> {
     return resolveEffectiveMidweekDow(weekId, providedValue);
 }
@@ -82,7 +76,7 @@ function resolvePartPublisherName(part: WorkbookPart, publishers: Publisher[]): 
 
 function findSrvmPublisher(publishers: Publisher[]): Publisher | undefined {
     return (
-        publishers.find(p => (p.canonicalProfile?.roles || []).includes('rvm_overseer')) ||
+        publishers.find(p => (p.canonicalProfile?.congregationRoles || []).includes('rvm_overseer')) ||
         publishers.find(p => p.funcao === 'Superintendente da Reunião Vida e Ministério') ||
         publishers.find(p => p.name === 'Edmardo Queiroz' || p.name.includes('Edmardo'))
     );
@@ -408,10 +402,6 @@ export const communicationService = {
             meetingDate.setDate(baseDate.getDate() + daysToMeeting);
             displayDate = meetingDate.toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' });
         }
-
-        const hour = new Date().getHours();
-        // PT-BR: "dia" é masculino (bom dia), "tarde" e "noite" são femininos (boa tarde/noite)
-        const greeting = hour < 12 ? 'Bom dia' : hour < 18 ? 'Boa tarde' : 'Boa noite';
 
         let text = `Queridos irmãos, saudações! 👋\n\n`;
         text += `Compartilhamos com alegria a programação da *Reunião Nossa Vida e Ministério Cristão* para a reunião de *${displayDate}*:\n\n`;
@@ -781,7 +771,7 @@ export const communicationService = {
         // Suporte retroativo e fallback explícito para método clássico (WhatsApp Web / Zap manual):
         // Gera o link do portal de confirmação quando não for fluxo Z-API ou quando solicitado explicitamente
         let confirmationUrl: string | undefined;
-        if (!isZApiFlow || options.includeConfirmationLink) {
+        if (publisherId && (!isZApiFlow || options.includeConfirmationLink)) {
             confirmationUrl = (await this.createConfirmationPortalLink(part.id, publisherId)) || undefined;
         }
 

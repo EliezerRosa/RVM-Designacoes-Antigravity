@@ -44,13 +44,14 @@ function mkHist(opts: {
     date: string;            // YYYY-MM-DD
     weekId: string;          // YYYY-MM-DD (segunda-feira)
     tipoParte: string;
+    section?: string;
 }): HistoryRecord {
     return {
         id: `${opts.name}-${opts.date}-${opts.tipoParte}`,
         weekId: opts.weekId,
         weekDisplay: opts.weekId,
         date: opts.date,
-        section: '',
+        section: opts.section || '',
         tipoParte: opts.tipoParte,
         modalidade: opts.tipoParte,
         tituloParte: opts.tipoParte,
@@ -421,6 +422,6 @@ test('Dirigente de A Sentinela (Opção C — apenas informativo): peso 0.00 e i
     assert.equal(globalStats.lastAnyDateById.get('10'), undefined);
     assert.equal(globalStats.totalCountById.get('10'), undefined);
 
-    const ranked = getRankedCandidates([pubA, pubB], 'Discurso Tesouros', dasOnlyHistory, ref);
+    const ranked = getRankedCandidates([pubA, pubB], 'Discurso Tesouros', dasOnlyHistory, undefined, ref);
     assert.equal(ranked[0].publisher.id, '10');
 });

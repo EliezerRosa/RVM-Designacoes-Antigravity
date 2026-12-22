@@ -26,7 +26,7 @@ function isDemoPartForInversion(part: WorkbookPart): boolean {
             .toLowerCase()
             .trim();
     const titleNorm = norm(part.tituloParte || part.tipoParte);
-    const descNorm = norm(part.descricao);
+    const descNorm = norm(part.descricaoParte);
     const modNorm = norm(part.modalidade);
     if (titleNorm.includes('o que voce diria')) return false;
     if (titleNorm.includes('explicando')) {

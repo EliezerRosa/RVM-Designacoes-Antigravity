@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
-import type { WorkbookPart, Publisher } from '../types';
+import type { WorkbookPart } from '../types';
 import { mapDbToWorkbookPart } from '../services/workbookService';
 
 
@@ -48,7 +48,6 @@ export function StatusPdfPrintRoute({ weekId, secret }: StatusPdfPrintRouteProps
         const pubIds = new Set<string>();
         weekParts.forEach(p => {
           if (p.resolvedPublisherId) pubIds.add(p.resolvedPublisherId);
-          if (p?.assistantId) pubIds.add(p?.assistantId);
         });
 
         const { data: pubsData, error: pubsErr } = await supabase
@@ -80,7 +79,7 @@ export function StatusPdfPrintRoute({ weekId, secret }: StatusPdfPrintRouteProps
   if (loading) return <div id="s89-loading" style={{ padding: '20px' }}>Rendering PDF...</div>;
   if (error) return <div style={{ color: 'red', padding: '20px' }}>Erro: {error}</div>;
 
-  const getPhoneDisplay = (pubId?: string, rawName?: string) => {
+  const getPhoneDisplay = (pubId?: string) => {
     if (!pubId) return null;
     const pub = publishersMap[pubId];
     if (!pub || !pub.phone) return null;
@@ -123,7 +122,7 @@ export function StatusPdfPrintRoute({ weekId, secret }: StatusPdfPrintRouteProps
          Click no número para ligar/zap para contato
        </p>
 
-       {weekIds.map((wId, index) => (
+       {weekIds.map((wId) => (
          <div key={wId} style={{ marginBottom: '30px' }}>
            <h2 style={{ fontSize: '18px', marginBottom: '10px', color: '#1e3a8a', padding: '5px', backgroundColor: '#f1f5f9', borderRadius: '4px' }}>
              Semana: {wId}

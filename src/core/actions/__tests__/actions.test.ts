@@ -226,6 +226,18 @@ describe('Onda 0 — Portão Único de Micro-Funções Atômicas DAV & Concessã
                 recordExplanation: async () => {
                     throw new Error('not used');
                 },
+                getRotationAuditMatrix: async () => {
+                    throw new Error('not used');
+                },
+                getWeekProgramSheet: async () => {
+                    throw new Error('not used');
+                },
+                reassignMidweekPart: async () => {
+                    throw new Error('not used');
+                },
+                setReassignmentFlag: async () => {
+                    throw new Error('not used');
+                },
             }
         );
         assert.equal(res.ok, true);

@@ -13,7 +13,6 @@ interface ZApiGroupSyncModalProps {
 
 export function ZApiGroupSyncModal({ isOpen, onClose }: ZApiGroupSyncModalProps) {
     const [groupInput, setGroupInput] = useState('Congregação Parque Jacaraípe');
-    const [groupName, setGroupName] = useState('');
     const [loading, setLoading] = useState(false);
     const [syncing, setSyncing] = useState(false);
     const [items, setItems] = useState<ReconciliationItem[]>([]);
@@ -29,27 +28,20 @@ export function ZApiGroupSyncModal({ isOpen, onClose }: ZApiGroupSyncModalProps)
 
     useEffect(() => {
         if (!isOpen) {
+            setInstanceId('');
+            setInstanceToken('');
+            setClientToken('');
             setItems([]);
             setErrorMsg(null);
             setResultMsg(null);
         } else {
-            checkCredentialsAndLoad();
+            setShowCredsForm(false);
+            void handleFetchMembers();
         }
     }, [isOpen]);
 
     const [searchFilter, setSearchFilter] = useState('');
     const [allPublishers, setAllPublishers] = useState<Array<{ id: string; name: string; phone?: string }>>([]);
-
-    const checkCredentialsAndLoad = async () => {
-        const creds = await zapiGroupSyncService.getZApiCredentials();
-        if (creds) {
-            setInstanceId(creds.instanceId);
-            setInstanceToken(creds.instanceToken);
-            setClientToken(creds.clientToken);
-        }
-        setShowCredsForm(false);
-        handleFetchMembers();
-    };
 
     const handleSaveCreds = async () => {
         if (!instanceId.trim() || !instanceToken.trim() || !clientToken.trim()) {
@@ -81,8 +73,7 @@ export function ZApiGroupSyncModal({ isOpen, onClose }: ZApiGroupSyncModalProps)
         setResultMsg(null);
 
         try {
-            const { groupName: gName, participants } = await zapiGroupSyncService.fetchGroupParticipants(groupInput.trim());
-            setGroupName(gName);
+            const { participants } = await zapiGroupSyncService.fetchGroupParticipants(groupInput.trim());
 
             const [reconciled, pubList] = await Promise.all([
                 zapiGroupSyncService.reconcileWithRvm(participants),

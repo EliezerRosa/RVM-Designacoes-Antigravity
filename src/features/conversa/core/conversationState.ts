@@ -28,18 +28,28 @@ export interface DisambiguationState {
   pendingSlots: ParsedSlots;
 }
 
+export interface InfoValueItem {
+  label: string;
+  value: string;
+  detail?: string;
+  badge?: string;
+}
+
 export interface InfoListItem {
   id: string;
   title: string;
   subtitle?: string;
   badge?: string;
+  badgeColor?: string;
   badgeTone?: 'primary' | 'success' | 'warning' | 'danger';
 }
 
 export interface ConversaCardData {
   title?: string;
+  subtitle?: string;
   description?: string;
   requiresConfirmation?: boolean;
+  actionLabel?: string;
   actionType?: string;
   status?: 'success' | 'error';
   type?:
@@ -47,9 +57,12 @@ export interface ConversaCardData {
     | 'week-parts-list'
     | 'vacant-parts-list'
     | 'pending-weeks-list'
+    | 'assignment-week-board'
+    | 'messaging-timeline'
+    | 'ai-finops-summary'
     | 'info-list';
   items?: Array<
-    UpcomingAssignmentView | WorkbookPart | DocumentCarouselItem | { weekId: string } | InfoListItem
+    UpcomingAssignmentView | WorkbookPart | DocumentCarouselItem | { weekId: string } | InfoListItem | InfoValueItem
   >;
   initialFocusId?: string;
   candidates?: DisambiguationCandidate[];

@@ -6,6 +6,7 @@ import { createSpecialEventQueryService } from './specialEventQueryServiceCore';
 test('getAppliedWeekEvents filters the raw week events down to applied ones', async () => {
     const service = createSpecialEventQueryService({
         specialEventClient: {
+            getAllEvents: async () => { throw new Error('Unexpected query for all events'); },
             getEventsByWeek: async weekId => {
                 assert.equal(weekId, '2026-05-08');
                 return [

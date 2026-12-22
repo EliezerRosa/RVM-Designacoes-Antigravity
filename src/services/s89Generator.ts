@@ -1,7 +1,6 @@
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
 import type { Publisher, WorkbookPart } from '../types';
 import { resolveAppUrl } from '../utils/appUrl';
-import { supabase } from '../lib/supabase';
 
 function resolveS89StudentName(part: WorkbookPart, publishers?: Publisher[]): string {
     if (part.resolvedPublisherId && publishers && publishers.length > 0) {

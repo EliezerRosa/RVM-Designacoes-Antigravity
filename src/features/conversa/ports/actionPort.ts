@@ -819,7 +819,7 @@ export const actionPort = {
           (p) =>
             !p.isChairmanDerived &&
             p.status !== WorkbookStatus.CANCELADA &&
-            isManuallyAssignable(p.tipoParte, p.modalidade) &&
+            isManuallyAssignable(p.tipoParte) &&
             !p.resolvedPublisherId &&
             !p.rawPublisherName
         )

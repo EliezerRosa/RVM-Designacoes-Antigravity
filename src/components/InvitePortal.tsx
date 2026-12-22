@@ -7,7 +7,7 @@ interface InvitePortalProps {
 }
 
 export function InvitePortal({ token }: InvitePortalProps) {
-  const { isAuthenticated, isLoading, signInWithGoogle, needs2FA } = useAuth();
+  const { isAuthenticated, isLoading, signInWithGoogle } = useAuth();
   const [status, setStatus] = useState<'idle' | 'authenticating' | 'processing' | 'success' | 'error'>('idle');
   const [errorMsg, setErrorMsg] = useState<string>('');
 
@@ -17,7 +17,7 @@ export function InvitePortal({ token }: InvitePortalProps) {
       
       setStatus('processing');
       try {
-        const { data, error } = await supabase.rpc('consume_onboarding_token', {
+        const { error } = await supabase.rpc('consume_onboarding_token', {
           p_token: token
         });
 

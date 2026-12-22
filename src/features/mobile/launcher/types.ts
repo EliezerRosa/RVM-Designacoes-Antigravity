@@ -76,6 +76,7 @@ export interface LauncherPage {
 export type AgendaEventColor = 'purple' | 'indigo' | 'lilac' | 'blue' | 'gold';
 
 export interface LauncherAgendaEvent {
+  readonly category?: import('../../../core/schedules').CalendarEventCategory;
   readonly id: string;
   readonly title: string;
   readonly date: string;

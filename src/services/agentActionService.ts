@@ -26,7 +26,6 @@ import { isManuallyAssignable } from '../constants/s140Template';
 import { collectPublisherKnownNames, normalizePublisherLookupKey } from '../contracts/canonicalPublisherContract';
 import { hasMeetingOccurred, toLocalISODate } from '../utils/dateUtils';
 import { resolveEffectiveMidweekDow } from './meetingScheduleService';
-import { api } from './api';
 import { supabase } from '../lib/supabase';
 
 export type AgentActionType =
@@ -1110,7 +1109,7 @@ export const agentActionService = {
                                 order
                             });
                             results[t] = t === 'publishers'
-                                ? filterPublisherRowsByScope((rows || []) as Array<{ id: string; data?: Record<string, unknown> | null }>, publisherScope)
+                                ? filterPublisherRowsByScope((rows || []) as unknown as Array<{ id: string; data?: Record<string, unknown> | null }>, publisherScope)
                                 : rows;
                         }
 

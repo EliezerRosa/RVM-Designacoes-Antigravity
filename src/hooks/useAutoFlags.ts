@@ -32,15 +32,15 @@ async function checkAndConsumeFlags() {
         .eq('key', 'pending_auto_import')
         .maybeSingle();
 
-    if (importFlag?.value?.weeks?.length > 0) {
-        console.log('[useAutoFlags] Flag de import detectada:', importFlag?.value.weeks);
+    if (importFlag && Array.isArray(importFlag.value?.weeks) && importFlag.value.weeks.length > 0) {
+        console.log('[useAutoFlags] Flag de import detectada:', importFlag.value.weeks);
         
         // Importar cada semana individualmente usando o serviço existente
         try {
             const { importWorkbookFromJwOrg } = await import('../services/jwOrgService');
             const results: { weekId: string; success: boolean }[] = [];
 
-            for (const weekId of importFlag?.value.weeks) {
+            for (const weekId of importFlag.value.weeks) {
                 try {
                     const [y, m, d] = weekId.split('-').map(Number);
                     const weekDate = new Date(y, m - 1, d);

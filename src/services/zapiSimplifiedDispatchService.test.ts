@@ -65,7 +65,7 @@ describe('ZapiSimplifiedDispatchService', () => {
 
   it('3. Direciona Discurso de Estudante e partes individuais para o fluxo SIMPLIFIED_EXTERNAL_APP com 1 único botão e orientação da aba Designações', async () => {
     let imageSent = false;
-    let buttonActionsSent: any[] | null = null;
+    const buttonsBySend: Array<Parameters<typeof zapiOrchestrator.sendButtonActionsDirect>[2]> = [];
     let messageSent = '';
 
     const origSendImage = zapiOrchestrator.sendImageDirect;
@@ -79,7 +79,7 @@ describe('ZapiSimplifiedDispatchService', () => {
 
     zapiOrchestrator.sendButtonActionsDirect = async (_phone, content, buttons) => {
       messageSent = content;
-      buttonActionsSent = buttons;
+      buttonsBySend.push(buttons);
       return { success: true, messageId: 'msg-btn-1' };
     };
 
@@ -99,11 +99,12 @@ describe('ZapiSimplifiedDispatchService', () => {
 
       assert.equal(res.flow, 'SIMPLIFIED_EXTERNAL_APP');
       assert.equal(imageSent, true);
-      assert.ok(buttonActionsSent);
-      assert.equal(buttonActionsSent!.length, 1);
-      assert.equal(buttonActionsSent![0].type, 'URL');
-      assert.ok(buttonActionsSent![0].url);
-      assert.ok(buttonActionsSent![0].label);
+      assert.equal(buttonsBySend.length, 1);
+      const [buttonActionsSent] = buttonsBySend;
+      assert.equal(buttonActionsSent.length, 1);
+      assert.equal(buttonActionsSent[0].type, 'URL');
+      assert.ok(buttonActionsSent[0].url);
+      assert.ok(buttonActionsSent[0].label);
       assert.match(messageSent, /aba \*Designações\*/);
     } finally {
       zapiOrchestrator.sendImageDirect = origSendImage;

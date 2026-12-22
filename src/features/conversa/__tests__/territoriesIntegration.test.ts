@@ -18,9 +18,11 @@ function makeGate(opts: { isAdmin?: boolean; capabilities?: CanonicalCapabilityK
     getAccessLevel: () => (opts.isAdmin ? 'elder' : 'publisher'),
     getPublisherFilters: () => ({ accessLevel: opts.isAdmin ? 'all' : 'self' }),
     getPublisherScope: () => ({
+      isAdmin: Boolean(opts.isAdmin),
       accessLevel: opts.isAdmin ? 'all' : 'self',
       selfPublisherId: 'pub-42',
       canSeeSensitiveData: Boolean(opts.isAdmin),
+      filters: { accessLevel: opts.isAdmin ? 'all' : 'self' },
     }),
     getAllowedAgentActions: () => [],
     hasCapability: (c) => Boolean(opts.isAdmin) || capSet.has(c),

@@ -25,7 +25,15 @@ function makeRecord(partial: Partial<HistoryRecord> & { id: string }): HistoryRe
         funcao: 'Titular',
         rawPublisherName: 'João Silva',
         resolvedPublisherName: 'João Silva',
-        status: 'CONCLUIDA',
+        status: 'APPROVED',
+        descricaoParte: '',
+        detalhesParte: '',
+        duracao: 10,
+        horaInicio: '',
+        horaFim: '',
+        importSource: 'Manual',
+        importBatchId: 'batch-test',
+        createdAt: '2026-11-05T00:00:00Z',
         ...partial,
     };
 }
@@ -86,7 +94,7 @@ test('historyIndexService - guarda de performance O(1) para semana completa (14 
         id: `pub-${i}`,
         name: `Publicador ${i}`,
         gender: i % 2 === 0 ? 'brother' : 'sister',
-        condition: i < 12 ? 'Ancião' : i < 24 ? 'Servo Ministerial' : (i % 2 === 0 ? 'Publicador' : 'Publicadora'),
+        condition: i < 12 ? 'Ancião' : i < 24 ? 'Servo Ministerial' : 'Publicador',
         funcao: null,
         phone: '',
         isBaptized: true,
@@ -133,7 +141,7 @@ test('historyIndexService - guarda de performance O(1) para semana completa (14 
     });
 
     const weekParts: WorkbookPart[] = [
-        { id: 'wp-0', section: EnumSecao.INICIO, tipoParte: 'Presidente', modalidade: EnumModalidade.PRESIDENCIA, tituloParte: 'Presidente', seq: 1, funcao: EnumFuncao.TITULAR },
+        { id: 'wp-0', section: EnumSecao.INICIO_REUNIAO, tipoParte: 'Presidente', modalidade: EnumModalidade.PRESIDENCIA, tituloParte: 'Presidente', seq: 1, funcao: EnumFuncao.TITULAR },
         { id: 'wp-1', section: EnumSecao.TESOUROS, tipoParte: 'Discurso Tesouros', modalidade: EnumModalidade.DISCURSO_ENSINO, tituloParte: '1. Tesouros', seq: 2, funcao: EnumFuncao.TITULAR },
         { id: 'wp-2', section: EnumSecao.TESOUROS, tipoParte: 'Joias Espirituais', modalidade: EnumModalidade.DISCURSO_ENSINO, tituloParte: '2. Joias', seq: 3, funcao: EnumFuncao.TITULAR },
         { id: 'wp-3', section: EnumSecao.TESOUROS, tipoParte: 'Leitura da Bíblia', modalidade: EnumModalidade.LEITURA_ESTUDANTE, tituloParte: '3. Leitura da Bíblia', seq: 4, funcao: EnumFuncao.TITULAR },
@@ -146,9 +154,11 @@ test('historyIndexService - guarda de performance O(1) para semana completa (14 
         { id: 'wp-10', section: EnumSecao.VIDA_CRISTA, tipoParte: 'Parte Vida Cristã', modalidade: EnumModalidade.DISCURSO_ENSINO, tituloParte: '7. Vida Cristã', seq: 8, funcao: EnumFuncao.TITULAR },
         { id: 'wp-11', section: EnumSecao.VIDA_CRISTA, tipoParte: 'Dirigente EBC', modalidade: EnumModalidade.DIRIGENTE_EBC, tituloParte: '8. Estudo bíblico de congregação', seq: 9, funcao: EnumFuncao.TITULAR },
         { id: 'wp-12', section: EnumSecao.VIDA_CRISTA, tipoParte: 'Leitor EBC', modalidade: EnumModalidade.LEITOR_EBC, tituloParte: 'Leitor EBC', seq: 10, funcao: EnumFuncao.TITULAR },
-        { id: 'wp-13', section: EnumSecao.FINAL, tipoParte: 'Oração Final', modalidade: EnumModalidade.ORACAO, tituloParte: 'Oração Final', seq: 11, funcao: EnumFuncao.TITULAR },
+        { id: 'wp-13', section: EnumSecao.FINAL_REUNIAO, tipoParte: 'Oração Final', modalidade: EnumModalidade.ORACAO, tituloParte: 'Oração Final', seq: 11, funcao: EnumFuncao.TITULAR },
     ].map(spec => ({
         year: 2026,
+        descricaoParte: '',
+        detalhesParte: '',
         weekId: '2026-12-14',
         weekDisplay: '14-20 de Dezembro',
         date: '2026-12-17',

@@ -98,7 +98,7 @@ type PartialPublisher = Partial<Publisher> & {
 
 // ─── Component ──────────────────────────────────────────────────────────────
 export function PublisherStatusForm({ token, isAdminAccess = false, partsLoader, announcementsOnly = false }: PublisherStatusFormProps) {
-    const { user, _isAuthenticated, isLoading: authLoading, signInWithGoogle, signOut } = useAuth();
+    const { user, isLoading: authLoading, signInWithGoogle, signOut } = useAuth();
     const [validating, setValidating] = useState(!isAdminAccess);
     const [authorized, setAuthorized] = useState(isAdminAccess);
     const [tokenInfo, setTokenInfo] = useState<FormToken | null>(null);

@@ -10,6 +10,7 @@ function makePublisher(id: string, name: string): Publisher {
         name,
         gender: 'brother',
         condition: 'Publicador',
+        funcao: 'Publicador',
         phone: '',
         isBaptized: true,
         isServing: true,
@@ -29,7 +30,7 @@ function makePublisher(id: string, name: string): Publisher {
             canParticipateInMinistry: true,
             canParticipateInLife: true,
         },
-        availability: { mode: 'always', exceptionDates: [] },
+        availability: { mode: 'always', exceptionDates: [], availableDates: [] },
         aliases: [],
     };
 }
@@ -53,7 +54,8 @@ function makePart(overrides: Partial<WorkbookPart> = {}): WorkbookPart {
         horaFim: '19:49',
         rawPublisherName: '',
         resolvedPublisherName: '',
-        status: 'PENDENTE',
+        status: 'PENDENTE' as WorkbookPart['status'],
+        createdAt: '2026-12-01T00:00:00Z',
         ...overrides,
     };
 }
@@ -68,7 +70,7 @@ function makeCandidate(
         publisher: makePublisher(id, name),
         eligible,
         reason,
-    };
+    } as unknown as RankedEligibleCandidate;
 }
 
 describe('PublisherSelect — override manual de Memória de Recusa no fim da lista (M-11 / M-12)', () => {

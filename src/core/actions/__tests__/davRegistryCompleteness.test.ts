@@ -23,13 +23,13 @@ import type { TransversalDataSource } from '../../messaging';
 const ADMIN_ACTOR: ActionActorContext = {
   isAdmin: true,
   actorPublisherId: 'pub-admin',
-  capabilities: new Set(['governance.ui.classic', 'congregation.view_all', 'congregation.admin']),
+  capabilities: new Set(['governance.ui.classic_rvm', 'congregation.view_all', 'congregation.admin']),
 };
 
 const PUBLISHER_ACTOR: ActionActorContext = {
   isAdmin: false,
   actorPublisherId: 'pub-1',
-  capabilities: new Set(['governance.ui.classic']),
+  capabilities: new Set(['governance.ui.classic_rvm']),
 };
 
 test('DAV 100% executável: todo actionId em ATOMIC_ACTIONS possui handler em *Handlers.ts', () => {
@@ -54,7 +54,7 @@ test('DAV 100% executável: todo actionId em ATOMIC_ACTIONS possui handler em *H
 test('runAdminCanonical5WLog bloqueia não-admin (fail-closed) e executa para Admin técnico', async () => {
   let rpcCalled = false;
   const fakeDeps = {
-    async getAdminCanonical5WLogRpc(params) {
+    async getAdminCanonical5WLogRpc(params: Parameters<NonNullable<TransversalDataSource['getAdminCanonical5WLogRpc']>>[0]) {
       rpcCalled = true;
       return {
         daysBack: params.daysBack ?? 14,

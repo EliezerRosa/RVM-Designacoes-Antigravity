@@ -117,10 +117,6 @@ function fuzzyMatchName(rawWaName: string, rawPubName: string): boolean {
     return false;
 }
 
-function cleanWaName(raw: string): string {
-    return removeAccents((raw || '').replace(/^~/, '').trim());
-}
-
 function cleanParticipantName(p: any): { displayName: string; pushName: string; isPushName: boolean } {
     const rawName = typeof p.name === 'string' ? p.name.trim() : '';
     const pushName = (
@@ -292,9 +288,6 @@ export const zapiGroupSyncService = {
             const waDispPhone = formatPhoneDisplay(cleanP);
 
             const { displayName: rawWaName, pushName, isPushName } = cleanParticipantName(p);
-
-            // Limpa ~ e acentos para fazer match com publicadores do banco RVM
-            const _waNameClean = cleanWaName(rawWaName);
 
             let matchedPub = pubMapByPhone.get(cleanP);
             let matchType: 'EXACT_PHONE' | 'NAME_MATCH' | 'UNMATCHED' = matchedPub ? 'EXACT_PHONE' : 'UNMATCHED';
@@ -544,9 +537,3 @@ export const zapiGroupSyncService = {
         throw new Error('Falha ao conectar com o Robô Z-API no backend. Verifique a conexão de rede.');
     }
 };
-
-function pubMapMapByName(pub: any, map: Map<string, any>) {
-    if (pub.data?.name) {
-        map.set(removeAccents(pub.data.name), pub);
-    }
-}

@@ -123,8 +123,8 @@ function buildUserPermissionsExplanation(ctx: SpecialistContextInput): Explanati
     return gate.canAgentAction(intent.actionType);
   });
 
-  const allowedQueries = allowedIntents.filter((i) => i.category !== 'action').map((i) => i.description);
-  const allowedActions = allowedIntents.filter((i) => i.category === 'action').map((i) => i.description);
+  const allowedQueries = allowedIntents.filter((i) => i.category !== 'action').map((i) => i.title);
+  const allowedActions = allowedIntents.filter((i) => i.category === 'action').map((i) => i.title);
 
   const details: string[] = [
     `Perfil e Escopo: ${userName} — ${roleLabel} | Escopo de dados: ${scopeDesc}.`,

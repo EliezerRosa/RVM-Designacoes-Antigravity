@@ -927,7 +927,7 @@ export const CONVERSA_INTENTS: readonly IntentContract[] = [
     intentId: 'request-fsm-role-inversion',
     title: 'Solicitar inversão de papéis (Titular → Ajudante) em demonstração própria',
     category: 'action',
-    actionType: 'CONFIRM_ASSIGNMENT',
+    actionType: 'SHOW_MODAL',
     atomicActionId: 'self.requestFsmRoleInversion',
     slots: ['weekId'],
     cardType: 'action-preview',

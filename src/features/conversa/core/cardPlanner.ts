@@ -7,7 +7,7 @@
 
 import type { PermissionGate } from '../../../services/permissionService';
 import type { Publisher } from '../../../types';
-import type { ParsedSlots } from './nlu/l0Grammar';
+import type { L0ParseResult, ParsedSlots } from './nlu/l0Grammar';
 import type { NLUResolution } from './nlu/l2Classifier';
 import type { ChatMessageItem, ConversaContextState } from './conversationState';
 import { buildActorContextFromGate, checkIntentPermission } from './policyGuard';
@@ -349,7 +349,7 @@ function resolveConversationalEllipsis(
 }
 
 export async function planTurn(
-  rawNlu: NLUResolution,
+  rawNlu: NLUResolution | L0ParseResult,
   context: ConversaContextState,
   gate: PermissionGate,
   allPublishers: Publisher[],
@@ -362,10 +362,19 @@ export async function planTurn(
   const actions = ports.actions || actionPort;
   const queries = ports.queries || queryPort;
   const documents = ports.documents || documentPort;
+  const normalizedNlu: NLUResolution = 'layer' in rawNlu
+    ? rawNlu
+    : {
+        intentId: rawNlu.intentId,
+        slots: rawNlu.slots,
+        confidence: rawNlu.confidence,
+        layer: rawNlu.resolvedBy,
+        rawText: rawNlu.rawText,
+      };
   const nlu =
     !context.activeDisambiguation && !context.pendingAction
-      ? resolveConversationalEllipsis(rawNlu, context)
-      : rawNlu;
+      ? resolveConversationalEllipsis(normalizedNlu, context)
+      : normalizedNlu;
 
   // 1. Resposta a Clarificação Numérica Ativa (0-based via L0 ou clique no card)
   if (context.activeDisambiguation && nlu.slots.choiceIndex !== undefined) {
@@ -2002,7 +2011,8 @@ export async function planTurn(
       };
     }
 
-    const items = listRes.rows.map((r) => ({
+    const items = listRes.rows.map((r, idx) => ({
+      id: `${nlu.intentId}-${idx}`,
       title: r.publisherName,
       subtitle: `${r.uiCapability} · origem: ${r.source}`,
       badge: 'Concedido',
@@ -2234,7 +2244,8 @@ export async function planTurn(
       };
     }
 
-    const items = res.rows.slice(0, 8).map((r) => ({
+    const items = res.rows.slice(0, 8).map((r, idx) => ({
+      id: `${nlu.intentId}-${idx}`,
       title: `${String(r.referenceMonth).padStart(2, '0')}/${r.referenceYear} · ${r.meetingType === 'weekend' ? 'Fim de Semana' : 'Meio de Semana'}`,
       subtitle: `${r.meetingsCount} reunião(ões) · Total: ${r.totalAttendance} (Presencial: ${r.totalInPerson}, Online: ${r.totalOnline})`,
       badge: `Média ${r.averageAttendance}`,
@@ -2290,7 +2301,8 @@ export async function planTurn(
     }
 
     const s = res.summary;
-    const items = s.missingPublishers.slice(0, 15).map((p) => ({
+    const items = s.missingPublishers.slice(0, 15).map((p, idx) => ({
+      id: `${nlu.intentId}-${idx}`,
       title: p.publisherName,
       subtitle: p.fieldGroupName ? `Grupo ${p.fieldGroupName}` : 'Sem grupo vinculado',
       badge: 'Pendente',
@@ -2414,7 +2426,8 @@ export async function planTurn(
       };
     }
 
-    const items = res.rows.slice(0, 15).map((r) => ({
+    const items = res.rows.slice(0, 15).map((r, idx) => ({
+      id: `${nlu.intentId}-${idx}`,
       title: `${r.slotDate} · ${r.templateLabel}`,
       subtitle: r.assigneeName || r.assignedFieldGroupName || 'A designar',
       badge: r.status,
@@ -2466,7 +2479,8 @@ export async function planTurn(
       };
     }
 
-    const items = res.rows.slice(0, 10).map((r) => ({
+    const items = res.rows.slice(0, 10).map((r, idx) => ({
+      id: `${nlu.intentId}-${idx}`,
       title: `${r.meetingDate} · ${r.talkTitle || 'Discurso Público'}`,
       subtitle: `Pres.: ${r.chairmanName || '—'} · Sentinela: ${r.watchtowerReaderName || '—'} · Orador: ${r.speakerName || '—'}`,
       badge: r.isCircuitOverseerVisit ? 'Visita SC' : r.status,
@@ -2567,7 +2581,8 @@ export async function planTurn(
         spokenText: res.error || 'Sem permissão.',
       };
     }
-    const items = res.rows.slice(0, 12).map((t) => ({
+    const items = res.rows.slice(0, 12).map((t, idx) => ({
+      id: `${nlu.intentId}-${idx}`,
       title: `Território ${t.number}${t.neighborhoodName ? ` · ${t.neighborhoodName}` : ''}`,
       subtitle: t.lastCompletedAt ? `Último trabalho: ${formatDateBr(t.lastCompletedAt)}` : 'Nunca trabalhado',
       badge: t.doNotCallCount > 0 ? `${t.doNotCallCount} não visitar` : 'Livre',
@@ -2609,7 +2624,8 @@ export async function planTurn(
         spokenText: res.error || 'Falha ao listar territórios.',
       };
     }
-    const items = res.rows.map((r) => ({
+    const items = res.rows.map((r, idx) => ({
+      id: `${nlu.intentId}-${idx}`,
       title: `Território ${r.number}${r.neighborhoodName ? ` · ${r.neighborhoodName}` : ''}`,
       subtitle: `Retirado em ${formatDateBr(r.checkedOutAt)} · prazo ${formatDateBr(r.dueAt)}`,
       badge: r.status === 'overdue' ? 'Vencido' : `${r.daysUntilDue} dia(s)`,
@@ -2651,7 +2667,8 @@ export async function planTurn(
         spokenText: res.error || 'Sem permissão.',
       };
     }
-    const items = res.rows.slice(0, 12).map((r) => ({
+    const items = res.rows.slice(0, 12).map((r, idx) => ({
+      id: `${nlu.intentId}-${idx}`,
       title: `${r.publisherName || r.publisherId} → ${r.territoryNumber ? `Território ${r.territoryNumber}` : 'Qualquer território'}`,
       subtitle: `Pedido em ${formatDateBr(r.requestedAt.slice(0, 10))}${r.notes ? ` · ${r.notes}` : ''}`,
       badge: 'Pendente',
@@ -3080,8 +3097,8 @@ export async function planTurn(
           items: res.data.slice(0, 20).map((sh) => ({
             id: sh.id,
             title: `${formatDateBr(sh.shiftDate)} · ${sh.locationName || sh.locationCode}`,
-            subtitle: `${sh.startTime.slice(0, 5)}–${sh.endTime.slice(0, 5)} · ${sh.publishers.map((p) => p.name).join(', ') || 'Sem designados'}`,
-            badge: sh.status,
+            subtitle: `${sh.startTime.slice(0, 5)}–${sh.endTime.slice(0, 5)} · ${sh.assignments.map((p) => p.publisherName).join(', ') || 'Sem designados'}`,
+            badge: sh.assignments.length ? `${sh.assignments.length} designado(s)` : undefined,
           })),
         },
       },
@@ -3147,9 +3164,9 @@ export async function planTurn(
           description: text,
           items: res.data.slice(0, 25).map((sp) => ({
             id: sp.id,
-            title: sp.name,
-            subtitle: `${sp.congregationName || 'Local'}${sp.outlineNumbers.length ? ` · Esboços: ${sp.outlineNumbers.slice(0, 6).join(', ')}` : ''}`,
-            badge: sp.isVisiting ? 'Visitante' : 'Local',
+            title: sp.speakerName,
+            subtitle: `${sp.otherCongregationName || (sp.isLocal ? 'Local' : 'Visitante')}${sp.outlineNumbers.length ? ` · Esboços: ${sp.outlineNumbers.slice(0, 6).join(', ')}` : ''}`,
+            badge: !sp.isLocal ? 'Visitante' : 'Local',
           })),
         },
       },
@@ -3235,7 +3252,7 @@ export async function planTurn(
       return { message: { id: messageId, sender: 'assistant', text, timestamp: now, intentId: nlu.intentId }, updatedContext, spokenText: text };
     }
     const s = res.data;
-    const text = `Análise S-10 (${s.serviceYear}): ${s.activePublishers} publicadores ativos · ${s.regularPioneersCount} pioneiros regulares · ${s.irregularPublishers.length} irregular(es).`;
+    const text = `Análise S-10 (${s.serviceYear}): ${s.headcount.activePublishers} publicadores ativos · ${s.headcount.regularPioneers} pioneiros regulares · ${s.headcount.inactivePublishers} inativos.`;
     return {
       message: {
         id: messageId,
@@ -3249,12 +3266,12 @@ export async function planTurn(
           title: `Análise Anual S-10 (${s.serviceYear})`,
           description: text,
           items: [
-            { id: 'summary', title: `${s.activePublishers} publicadores ativos`, subtitle: `${s.regularPioneersCount} pioneiros regulares`, badge: `S-10` },
-            ...s.irregularPublishers.slice(0, 15).map((p, idx) => ({
-              id: `irr-${idx}`,
-              title: p.name,
-              subtitle: `${p.fieldGroupName || 'Sem grupo'} · ${p.monthsPreachedLast6}/6 meses`,
-              badge: p.status,
+            { id: 'summary', title: `${s.headcount.activePublishers} publicadores ativos`, subtitle: `${s.headcount.regularPioneers} pioneiros regulares`, badge: `S-10` },
+            ...s.monthly.map((m) => ({
+              id: `s10-${m.referenceYear}-${m.referenceMonth}`,
+              title: `${String(m.referenceMonth).padStart(2, '0')}/${m.referenceYear}`,
+              subtitle: `${m.totalReporting} relatórios · ${m.totalHours}h · ${m.totalStudies} estudos`,
+              badge: `${m.regPioneersCount} PR`,
             })),
           ],
         },
@@ -3387,6 +3404,7 @@ export async function planTurn(
         cardData: {
           title: 'Solicitar Inversão (Titular → Ajudante)',
           description: previewText,
+          requiresConfirmation: true,
           actionLabel: 'Enviar pedido ao parceiro no WhatsApp',
           details: [
             `Parte: ${partTitle}`,
@@ -3400,14 +3418,14 @@ export async function planTurn(
         ...updatedContext,
         pendingAction: {
           intentId: 'request-fsm-role-inversion',
-          actionType: 'CONFIRM_ASSIGNMENT',
-          summary: `Pedir inversão (Titular → Ajudante) em ${partTitle} (${chosen.week_id || ''})`,
+          title: 'Solicitar Inversão (Titular → Ajudante)',
+          description: previewText,
           params: {
             partId: chosen.id,
             partTitle,
             weekId: chosen.week_id || '',
           },
-          createdAt: now,
+          requiresConfirmation: true,
         },
       },
       spokenText: previewText,

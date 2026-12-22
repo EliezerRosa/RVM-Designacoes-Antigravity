@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { WorkbookPart } from '../../types';
 import { formatWeekFromDate } from '../../utils/dateUtils';
 import { formatRefusalTimestampPtBr } from '../../services/refusalMemoryService';
@@ -37,7 +37,6 @@ export function ManualReplacementModal({
 }: ManualReplacementModalProps) {
     const [notifyOld, setNotifyOld] = useState(true);
     const [notifyNew, setNotifyNew] = useState(true);
-    const [notifyPartner, setNotifyPartner] = useState(true);
     const [blockOldPublisherInWeek, setBlockOldPublisherInWeek] = useState(false);
     const [replacementReason, setReplacementReason] = useState('');
     const [pauseOldPublisher, setPauseOldPublisher] = useState(false);
@@ -274,7 +273,7 @@ export function ManualReplacementModal({
                         onClick={() => onConfirm({
                             notifyOld,
                             notifyNew,
-                            notifyPartner,
+                            notifyPartner: true,
                             pauseOldPublisher,
                             pauseReason,
                             blockOldPublisherInWeek,

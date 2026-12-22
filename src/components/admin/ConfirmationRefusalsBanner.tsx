@@ -3,7 +3,6 @@ import {
     useConfirmationNotifications,
     type ConfirmationChangeNotification,
 } from '../../hooks/useConfirmationNotifications';
-import { reassignParts } from '../../services/reassignmentService';
 import { ChangeNotificationsBanner } from './ChangeNotificationsBanner';
 import type { Publisher, WorkbookPart } from '../../types';
 

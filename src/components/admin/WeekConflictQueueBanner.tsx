@@ -21,7 +21,6 @@ export interface WeekConflictQueueBannerProps {
 }
 
 export const WeekConflictQueueBanner: React.FC<WeekConflictQueueBannerProps> = ({
-    weekId,
     conflictParts,
     publishers,
     allParts,

@@ -1,10 +1,8 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
-import { getModalidadeFromTipo } from '../constants/mappings';
-import { publisherDirectoryService } from '../services/publisherDirectoryService';
-import { workbookService, mapDbToWorkbookPart } from '../services/workbookService';
+import { mapDbToWorkbookPart } from '../services/workbookService';
 import { api } from '../services/api';
-import { EnumModalidade, WorkbookStatus, type WorkbookPart } from '../types';
+import { WorkbookStatus, type WorkbookPart } from '../types';
 import { useAuth } from '../context/AuthContext';
 import './DesignationConfirmationPortal.css';
 

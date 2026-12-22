@@ -507,12 +507,10 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
             try {
                 await zapiOrchestrator.logDispatch(
                     part.id,
-                    phone || '',
                     'S89',
-                    true,
+                    phone || '',
+                    'SUCCESS',
                     'MANUAL_WHATSAPP', // Flag explícita
-                    content,
-                    undefined,
                     part.resolvedPublisherId || undefined
                 );
             } catch (err) {
@@ -617,7 +615,7 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
                 recipient_phone: String(phone),
                 title: `S-89 (Z-API): ${part.tipoParte}`,
                 content: cleanMessage,
-                status: result.success ? 'SENT' : 'ERROR',
+                status: result.success ? 'SENT' : 'FAILED',
                 metadata: {
                     weekId,
                     partId: part.id,
@@ -794,6 +792,7 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
             await loadConfirmationStatuses();
             // pequena espera para o React aplicar o setState antes do html2canvas
             await new Promise(r => setTimeout(r, 80));
+            if (!statusRef.current) return;
             const canvas = await html2canvas(statusRef.current, {
                 scale: 2,
                 backgroundColor: '#ffffff',

@@ -60,7 +60,7 @@ export async function fetchSemanticRulesForWeek(weekId: string): Promise<Semanti
                     // Tenta remover linhas problemáticas como texto_original
                     const sanitized = data.rule_yaml
                         .split('\n')
-                        .filter(line => !line.trim().startsWith('texto_original:'))
+                        .filter((line: string) => !line.trim().startsWith('texto_original:'))
                         .join('\n');
                     parsed = yaml.parse(sanitized) as SemanticRulesDict;
                 } catch (sanitizedErr) {
@@ -456,15 +456,4 @@ export function calculateSemanticScore(
     const isPerfectMatch = hasRules && misses.length === 0;
 
     return { score, matches, misses, isPerfectMatch };
-}
-
-/** 
- * Helper para extrair campos dinâmicos/meta do publicador.
- * (Como o app usa um type flexível para Publisher, alguns campos podem estar em metadata ou direto no objeto)
- */
-function getPublisherField(publisher: any, field: string): any {
-    if (field === 'age_group') return publisher.ageGroup;
-    if (field === 'has_children') return !!publisher.spouseId;
-    if (publisher.metadata && publisher.metadata[field] !== undefined) return publisher.metadata[field];
-    return publisher[field];
 }

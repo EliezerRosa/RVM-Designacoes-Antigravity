@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { deviceAuthService } from '../services/deviceAuthService';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
@@ -42,7 +42,7 @@ export function ForceBiometricModal() {
                 return;
             }
             try {
-                const { data, error } = await supabase.rpc('has_webauthn_credential', { p_profile_id: user.id });
+                const { data } = await supabase.rpc('has_webauthn_credential', { p_profile_id: user.id });
                 if (mounted) {
                     setHasServerCredential(data === true);
                 }

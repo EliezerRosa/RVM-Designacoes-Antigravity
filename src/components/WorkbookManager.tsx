@@ -40,10 +40,7 @@ import { usePermissions } from '../hooks/usePermissions';
 import { usePublisherProfileNotifications } from '../hooks/usePublisherProfileNotifications';
 import { useAvailabilityNotifications } from '../hooks/useAvailabilityNotifications';
 import { useConfirmationNotifications } from '../hooks/useConfirmationNotifications';
-import { zapiOrchestrator } from '../services/zapiOrchestrator';
 import { generateS89PngBase64 } from '../services/s89Generator';
-import { communicationService } from '../services/communicationService';
-import { SemanticDraggableGenerator } from './ui/SemanticDraggableGenerator';
 
 import { ParticipationAnalytics } from './ParticipationAnalytics';
 import { isOnOrAfterToday } from '../utils/dateUtils';

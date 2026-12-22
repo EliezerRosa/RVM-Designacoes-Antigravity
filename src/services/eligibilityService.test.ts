@@ -44,7 +44,7 @@ const sister: Publisher = {
     id: 's1',
     name: 'Irmã Teste',
     gender: 'sister',
-    condition: 'Publicadora',
+    condition: 'Publicador',
     privileges: { canGiveTalks: false, canGiveStudentTalks: false, canConductCBS: false, canReadCBS: false, canPray: false, canPreside: false },
 };
 
@@ -479,7 +479,7 @@ test('PRIVILÉGIO MESTRE ORAÇÃO (midweek.prayer): inibe e aprova qualquer tipo
         },
     };
     const resInitBlocked = checkEligibility(elderWithoutMasterPrayer, EnumModalidade.ORACAO, EnumFuncao.TITULAR, {
-        secao: EnumSecao.INICIO,
+        secao: EnumSecao.INICIO_REUNIAO,
         partTitle: 'Oração Inicial',
         isOracaoInicial: true,
     });
@@ -487,7 +487,7 @@ test('PRIVILÉGIO MESTRE ORAÇÃO (midweek.prayer): inibe e aprova qualquer tipo
     assert.match(resInitBlocked.reason || '', /Não tem privilégio de orar/);
 
     const resFinalBlocked = checkEligibility(elderWithoutMasterPrayer, EnumModalidade.ORACAO, EnumFuncao.TITULAR, {
-        secao: EnumSecao.FINAL,
+        secao: EnumSecao.FINAL_REUNIAO,
         partTitle: 'Oração Final',
         isOracaoFinal: true,
     });
@@ -508,7 +508,7 @@ test('PRIVILÉGIO MESTRE ORAÇÃO (midweek.prayer): inibe e aprova qualquer tipo
     };
     assert.equal(
         checkEligibility(brotherMasterPrayerOnly, EnumModalidade.ORACAO, EnumFuncao.TITULAR, {
-            secao: EnumSecao.FINAL,
+            secao: EnumSecao.FINAL_REUNIAO,
             partTitle: 'Oração Final',
             isOracaoFinal: true,
         }).eligible,
@@ -516,7 +516,7 @@ test('PRIVILÉGIO MESTRE ORAÇÃO (midweek.prayer): inibe e aprova qualquer tipo
     );
     assert.equal(
         checkEligibility(brotherMasterPrayerOnly, EnumModalidade.ORACAO, EnumFuncao.TITULAR, {
-            secao: EnumSecao.INICIO,
+            secao: EnumSecao.INICIO_REUNIAO,
             partTitle: 'Oração Inicial',
             isOracaoInicial: true,
         }).eligible,
@@ -536,7 +536,7 @@ test('PRIVILÉGIO MESTRE ORAÇÃO (midweek.prayer): inibe e aprova qualquer tipo
     };
     assert.equal(
         checkEligibility(elderMasterPrayerOnly, EnumModalidade.ORACAO, EnumFuncao.TITULAR, {
-            secao: EnumSecao.INICIO,
+            secao: EnumSecao.INICIO_REUNIAO,
             partTitle: 'Oração Inicial',
             isOracaoInicial: true,
         }).eligible,
@@ -544,7 +544,7 @@ test('PRIVILÉGIO MESTRE ORAÇÃO (midweek.prayer): inibe e aprova qualquer tipo
     );
     assert.equal(
         checkEligibility(elderMasterPrayerOnly, EnumModalidade.ORACAO, EnumFuncao.TITULAR, {
-            secao: EnumSecao.FINAL,
+            secao: EnumSecao.FINAL_REUNIAO,
             partTitle: 'Oração Final',
             isOracaoFinal: true,
         }).eligible,

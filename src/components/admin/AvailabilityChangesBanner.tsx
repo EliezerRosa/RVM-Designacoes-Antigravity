@@ -3,7 +3,6 @@ import {
     useAvailabilityNotifications,
     type AvailabilityChangeNotification,
 } from '../../hooks/useAvailabilityNotifications';
-import { reassignParts } from '../../services/reassignmentService';
 import { ChangeNotificationsBanner } from './ChangeNotificationsBanner';
 import type { Publisher, WorkbookPart } from '../../types';
 

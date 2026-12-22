@@ -165,9 +165,9 @@ test('parseWorkbookHtml extrai corretamente <article> do jw.org (Jan/2027) com c
         assert.equal(parsed.weekId, '2027-01-04');
         assert.equal(parsed.weekDisplay, '4-10 de Janeiro');
         assert.ok(parsed.parts.every(p => p.weekId === '2027-01-04'), 'nenhuma parte pode ter weekId vazio');
-        assert.ok(parsed.parts.some(p => p.tipoParte === 'Cântico Inicial' && p.tituloParte.includes('83')));
-        assert.ok(parsed.parts.some(p => p.tipoParte === 'Cântico do Meio' && p.tituloParte.includes('2')));
-        assert.ok(parsed.parts.some(p => p.tipoParte === 'Cântico Final' && p.tituloParte.includes('164')));
+        assert.ok(parsed.parts.some(p => p.tipoParte === 'Cântico Inicial' && p.tituloParte?.includes('83')));
+        assert.ok(parsed.parts.some(p => p.tipoParte === 'Cântico do Meio' && p.tituloParte?.includes('2')));
+        assert.ok(parsed.parts.some(p => p.tipoParte === 'Cântico Final' && p.tituloParte?.includes('164')));
         assert.ok(parsed.parts.some(p => p.tipoParte === 'O que você diria?' && p.modalidade === 'Discurso de Ensino'));
         assert.ok(parsed.parts.some(p => p.tipoParte === 'Dirigente EBC'));
         assert.ok(parsed.parts.some(p => p.tipoParte === 'Leitor EBC'));

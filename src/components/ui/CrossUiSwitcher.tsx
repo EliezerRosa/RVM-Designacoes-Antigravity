@@ -19,7 +19,7 @@ export function canShowLocalSyncConsoleLink(
   capabilities: ReadonlySet<CanonicalCapabilityKey> | ReadonlyArray<CanonicalCapabilityKey>
 ): boolean {
   if (isAdmin) return true;
-  if (capabilities instanceof Set) return capabilities.has('governance.integrations');
+  if ('has' in capabilities) return capabilities.has('governance.integrations');
   return capabilities.includes('governance.integrations');
 }
 

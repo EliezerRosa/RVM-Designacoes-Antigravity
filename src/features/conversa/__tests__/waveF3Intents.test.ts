@@ -6,6 +6,7 @@ import { checkIntentPermission } from '../core/policyGuard';
 import { createInitialContext } from '../core/conversationState';
 import { planTurn } from '../core/cardPlanner';
 import { ATOMIC_ACTIONS } from '../../../core/actions';
+import type { AssignmentBoardRow } from '../../../core/lifecycle';
 import { createPermissionGate, type ResolvedPermissions } from '../../../services/permissionService';
 import type { CanonicalCapabilityKey } from '../../../contracts/canonicalPublisherContract';
 
@@ -196,7 +197,7 @@ describe('Onda F3 — Expansão Conversacional UI 2 (L0 $0 + Portão DAV)', () =
               substituted_publisher_name: null,
               needs_reassignment: false,
               reassignment_reason: null,
-            },
+            } as unknown as AssignmentBoardRow,
           ],
         }),
         requestFsmRoleInversion: async (input: { partId: string }) => {

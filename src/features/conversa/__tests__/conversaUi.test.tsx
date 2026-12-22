@@ -524,6 +524,7 @@ test('ConversaShell & MicroPanel: renders info-list and does NOT duplicate text 
         onCloseBriefing: () => undefined,
         onOpenBriefing: () => undefined,
         onSendMessage: () => undefined,
+        onSelectCandidate: () => undefined,
         onClearHistory: () => undefined,
         onSignOut: () => undefined,
       })
@@ -584,6 +585,7 @@ test('ConversaShell & MicroPanel: renders info-list and does NOT duplicate text 
         onCloseBriefing: () => undefined,
         onOpenBriefing: () => undefined,
         onSendMessage: () => undefined,
+        onSelectCandidate: () => undefined,
         onClearHistory: () => undefined,
         onSignOut: () => undefined,
       })
@@ -606,7 +608,7 @@ test('ConversaShell & MicroPanel: renders info-list and does NOT duplicate text 
               tipoParte: 'spiritual_gems',
               tituloParte: '2. Joias espirituais',
               partnerName: 'Maria Silva',
-              role: 'Ajudante',
+              role: 'ajudante',
               status: 'CONCLUIDA',
             },
           ],
@@ -638,6 +640,7 @@ test('ConversaShell & MicroPanel: renders info-list and does NOT duplicate text 
         onCloseBriefing: () => undefined,
         onOpenBriefing: () => undefined,
         onSendMessage: () => undefined,
+        onSelectCandidate: () => undefined,
         onClearHistory: () => undefined,
         onSignOut: () => undefined,
       })

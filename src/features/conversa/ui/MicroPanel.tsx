@@ -1,6 +1,6 @@
 import React from 'react';
 import type { UpcomingAssignmentView } from '../ports/queryPort';
-import type { ConversaCardData, InfoListItem } from '../core/conversationState';
+import type { ConversaCardData, InfoListItem, InfoValueItem } from '../core/conversationState';
 import { formatDateBr } from '../core/dateFormat';
 import type { WorkbookPart } from '../../../types';
 import {
@@ -35,7 +35,7 @@ export const MicroPanel: React.FC<MicroPanelProps> = ({
             style={{ width: 'auto', padding: '10px 20px', borderRadius: '8px' }}
             onClick={onActionConfirm}
           >
-            Confirmar
+            {cardData.actionLabel || 'Confirmar'}
           </button>
           <button
             type="button"
@@ -162,8 +162,16 @@ export const MicroPanel: React.FC<MicroPanelProps> = ({
   }
 
   // 5b. Painel Estruturado (Elegibilidade, Ranking, Perfil, Lista, Analytics)
-  if (cardData.type === 'info-list') {
-    const items = (cardData.items || []) as InfoListItem[];
+  if (
+    cardData.type === 'info-list' ||
+    cardData.type === 'assignment-week-board' ||
+    cardData.type === 'messaging-timeline' ||
+    cardData.type === 'ai-finops-summary'
+  ) {
+    const items = (cardData.items || []).filter(
+      (item): item is InfoListItem | InfoValueItem =>
+        ('label' in item && 'value' in item) || ('id' in item && 'title' in item)
+    );
     return (
       <div className="cv-card">
         <div className="cv-card-title">📌 {cardData.title}</div>
@@ -173,18 +181,22 @@ export const MicroPanel: React.FC<MicroPanelProps> = ({
           </p>
         )}
         <div className="cv-list">
-          {items.map((item, idx) => (
-            <div key={`${item.label}-${idx}`} className="cv-list-item">
-              <div style={{ flex: 1 }}>
-                <strong>{item.label}</strong>
-                {item.detail && <div style={{ fontSize: '13px', color: '#64748b', marginTop: 2 }}>{item.detail}</div>}
+          {items.map((item, idx) => {
+            const detail = 'label' in item ? item.detail : item.subtitle;
+            const color = 'title' in item ? item.badgeColor : undefined;
+            return (
+              <div key={'label' in item ? `${item.label}-${idx}` : item.id} className="cv-list-item">
+                <div style={{ flex: 1 }}>
+                  <strong>{'label' in item ? item.label : item.title}</strong>
+                  {detail && <div style={{ fontSize: '13px', color: '#64748b', marginTop: 2 }}>{detail}</div>}
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                  {'value' in item && <span style={{ fontSize: '13px', fontWeight: 600, color: '#0f172a' }}>{item.value}</span>}
+                  {item.badge && <span className="cv-badge cv-badge-success" style={{ color }}>{item.badge}</span>}
+                </div>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                <span style={{ fontSize: '13px', fontWeight: 600, color: '#0f172a' }}>{item.value}</span>
-                {item.badge && <span className="cv-badge cv-badge-success">{item.badge}</span>}
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     );

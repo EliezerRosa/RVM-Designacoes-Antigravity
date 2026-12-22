@@ -25,8 +25,8 @@ import { useAuth } from '../context/AuthContext';
 import { authorizeMyAssignmentsPortal } from '../services/myAssignmentsPortalService';
 import { copyS89ToClipboard } from '../services/s89Generator';
 import { getTodayWeekIdLocal } from '../utils/dateUtils';
-import { workbookService, mapDbToWorkbookPart } from '../services/workbookService';
-import type { WorkbookPart, Publisher } from '../types';
+import { mapDbToWorkbookPart } from '../services/workbookService';
+import type { WorkbookPart } from '../types';
 import type { AvailabilityToken } from './PublisherAvailabilityPortal';
 
 // ── Constants ──────────────────────────────────────────────────────────────────
@@ -132,7 +132,6 @@ export function MyAssignmentsPortal({ publisherId, token }: Props) {
 
     // Data state
     const [parts,       setParts]       = useState<WorkbookPart[]>([]);
-    const [, setPublishers]  = useState<Publisher[]>([]);
     const [dataLoading, setDataLoading] = useState(false);
     const [weekOrder,   setWeekOrder]   = useState<string[]>([]);
 
@@ -216,7 +215,7 @@ export function MyAssignmentsPortal({ publisherId, token }: Props) {
                 throw new Error('Falha ao buscar designações: ' + partsError.message);
             }
 
-            const allParts = (myPartsData || []).map(row => mapDbToWorkbookPart(row as any));
+            const allParts = Array.isArray(myPartsData) ? myPartsData.map(mapDbToWorkbookPart) : [];
 
             const myParts = allParts.filter(
                 p =>

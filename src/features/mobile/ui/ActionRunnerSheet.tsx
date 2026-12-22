@@ -487,7 +487,7 @@ export function ActionRunnerSheet({
               if (!cleanId || collected.has(cleanId)) continue;
               collected.set(cleanId, {
                 id: cleanId,
-                label: `${formatIsoDateBr(ev.dateIso)} — ${ev.title}`,
+                label: `${formatIsoDateBr(ev.date)} — ${ev.title}`,
                 subtitle: ev.subtitle,
               });
             }
@@ -505,8 +505,8 @@ export function ActionRunnerSheet({
             if (!cancelled && res.ok && res.data) {
               const eligible = res.data.filter((row) => row.derived_state !== 'COMPLETED');
               const sorted = [...eligible].sort((a, b) => {
-                const aPend = a.derived_state === 'CONFIRMED' ? 1 : 0;
-                const bPend = b.derived_state === 'CONFIRMED' ? 1 : 0;
+                const aPend = a.derived_state === 'ACCEPTED' ? 1 : 0;
+                const bPend = b.derived_state === 'ACCEPTED' ? 1 : 0;
                 if (aPend !== bPend) return aPend - bPend;
                 return String(a.week_id || '').localeCompare(String(b.week_id || ''));
               });
@@ -514,7 +514,7 @@ export function ActionRunnerSheet({
                 id: row.id,
                 label: `${row.week_id || 'Semana'} — ${row.part_title || row.tipo_parte || 'Designação'}`,
                 subtitle:
-                  row.derived_state === 'CONFIRMED'
+                  row.derived_state === 'ACCEPTED'
                     ? 'Já confirmada'
                     : row.derived_state === 'DECLINED'
                     ? 'Recusada'
@@ -906,8 +906,8 @@ export function ActionRunnerSheet({
               setQueryRows(
                 res.data.slice(0, 30).map((sh) => ({
                   title: `${sh.shiftDate} · ${sh.locationName || sh.locationCode}`,
-                  subtitle: `${sh.startTime.slice(0, 5)}–${sh.endTime.slice(0, 5)} · ${sh.publishers.map((p) => p.name).join(', ') || 'Sem designados'}`,
-                  badge: sh.status,
+                  subtitle: `${sh.startTime.slice(0, 5)}–${sh.endTime.slice(0, 5)} · ${sh.assignments.map((p) => p.publisherName).join(', ') || 'Sem designados'}`,
+                  badge: sh.assignments.length ? `${sh.assignments.length} designado(s)` : undefined,
                 }))
               );
             }
@@ -933,9 +933,9 @@ export function ActionRunnerSheet({
             else {
               setQueryRows(
                 res.data.slice(0, 30).map((sp) => ({
-                  title: sp.name,
-                  subtitle: `${sp.congregationName || 'Local'}${sp.outlineNumbers.length ? ` · Esboços: ${sp.outlineNumbers.slice(0, 6).join(', ')}` : ''}`,
-                  badge: sp.isVisiting ? 'Visitante' : 'Local',
+                  title: sp.speakerName,
+                  subtitle: `${sp.otherCongregationName || (sp.isLocal ? 'Local' : 'Visitante')}${sp.outlineNumbers.length ? ` · Esboços: ${sp.outlineNumbers.slice(0, 6).join(', ')}` : ''}`,
+                  badge: !sp.isLocal ? 'Visitante' : 'Local',
                 }))
               );
             }
@@ -953,9 +953,9 @@ export function ActionRunnerSheet({
               });
               setQueryRows(
                 res.data.parts.slice(0, 30).map((p) => ({
-                  title: `${p.tipoParte || p.partTitle}`,
-                  subtitle: `${p.publisherName || 'A designar'} · ${p.funcao || 'Titular'}`,
-                  badge: p.derivedState,
+                  title: p.tipo_parte || p.part_title || 'Parte',
+                  subtitle: `${p.publisher_name || 'A designar'} · ${p.funcao || 'Titular'}`,
+                  badge: p.status ?? undefined,
                 }))
               );
             }
@@ -1001,8 +1001,8 @@ export function ActionRunnerSheet({
               });
               setQueryRows(
                 res.data.rows.slice(0, 25).map((r) => ({
-                  title: r.publisherName,
-                  subtitle: `Total: ${r.totalParts} · Última: ${r.lastPartDate || '—'}`,
+                  title: r.publisher_name,
+                  subtitle: `Total: ${r.total_assignments} · Última: ${r.last_overall_date || '—'}`,
                   badge: r.condition,
                 }))
               );
@@ -1019,7 +1019,7 @@ export function ActionRunnerSheet({
             else {
               setFeedback({
                 ok: true,
-                text: `${res.data.s1Summary.totalReports}/${res.data.rows.length} relatórios S-4 em ${refMonth.padStart(2, '0')}/${refYear}.`,
+                text: `${res.data.s1Summary.reportsCount}/${res.data.rows.length} relatórios S-4 em ${refMonth.padStart(2, '0')}/${refYear}.`,
               });
               setQueryRows(
                 res.data.rows.slice(0, 30).map((r) => ({
@@ -1045,8 +1045,8 @@ export function ActionRunnerSheet({
               });
               setQueryRows(
                 res.data.months.map((m) => ({
-                  title: `${String(m.reference_month).padStart(2, '0')}/${m.reference_year}`,
-                  subtitle: `${m.has_preached ? 'Pregou' : 'Sem atividade'}${m.hours ? ` · ${m.hours}h` : ''}${m.bible_studies ? ` · ${m.bible_studies} est.` : ''}`,
+                  title: `${String(m.referenceMonth).padStart(2, '0')}/${m.referenceYear}`,
+                  subtitle: `${m.hasPreached ? 'Pregou' : 'Sem atividade'}${m.hours ? ` · ${m.hours}h` : ''}${m.bibleStudies ? ` · ${m.bibleStudies} est.` : ''}`,
                   badge: m.submitted ? 'Enviado' : '—',
                 }))
               );
@@ -1059,13 +1059,13 @@ export function ActionRunnerSheet({
             else {
               setFeedback({
                 ok: true,
-                text: `S-10 Ano ${res.data.serviceYear}: ${res.data.activePublishers} ativos · ${res.data.regularPioneersCount} PR · ${res.data.irregularPublishers.length} irregulares.`,
+                text: `S-10 Ano ${res.data.serviceYear}: ${res.data.headcount.activePublishers} ativos · ${res.data.headcount.regularPioneers} PR · ${res.data.headcount.inactivePublishers} inativos.`,
               });
               setQueryRows(
-                res.data.irregularPublishers.slice(0, 20).map((p) => ({
-                  title: p.name,
-                  subtitle: `${p.fieldGroupName || 'Sem grupo'} · ${p.monthsPreachedLast6}/6 meses`,
-                  badge: p.status,
+                res.data.monthly.map((m) => ({
+                  title: `${String(m.referenceMonth).padStart(2, '0')}/${m.referenceYear}`,
+                  subtitle: `${m.totalReporting} relatórios · ${m.totalHours}h · ${m.totalStudies} estudos`,
+                  badge: `${m.regPioneersCount} PR`,
                 }))
               );
             }
@@ -2399,7 +2399,7 @@ export function ActionRunnerSheet({
                       fontSize: 12,
                     }}
                   >
-                    Confirmar <strong>{app.title}</strong>?
+                    Confirmar <strong>{app.name}</strong>?
                   </div>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                     <button

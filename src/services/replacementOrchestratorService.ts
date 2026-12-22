@@ -702,7 +702,7 @@ export const replacementOrchestratorService = {
                     decisionDispatchType,
                     info.phone,
                     res.success ? 'SUCCESS' : `ERROR: ${res.error || 'send_failed'}`,
-                    res.messageId || null,
+                    res.messageId,
                     undefined,
                     incidentId
                 );
@@ -720,7 +720,7 @@ export const replacementOrchestratorService = {
                     awarenessDispatchType,
                     info.phone,
                     res.success ? 'SUCCESS' : `ERROR: ${res.error || 'send_failed'}`,
-                    res.messageId || null,
+                    res.messageId,
                     undefined,
                     incidentId
                 );
@@ -757,7 +757,7 @@ export const replacementOrchestratorService = {
                     decisionDispatchType,
                     adminPhone,
                     res.success ? 'SUCCESS' : `ERROR: ${res.error || 'send_failed'}`,
-                    res.messageId || null,
+                    res.messageId,
                     undefined,
                     incidentId
                 );
@@ -845,7 +845,7 @@ export const replacementOrchestratorService = {
                         'ALERTA_PRIVILEGIO_ENCERRADO',
                         phone,
                         res.success ? 'SUCCESS' : `ERROR: ${res.error || 'send_failed'}`,
-                        res.messageId || null,
+                        res.messageId,
                         undefined,
                         incidentId
                     );
@@ -961,7 +961,7 @@ export const replacementOrchestratorService = {
                     'FALLBACK_ADMIN',
                     phone,
                     res.success ? 'SUCCESS' : `ERROR: ${res.error || 'send_failed'}`,
-                    res.messageId || null
+                    res.messageId
                 );
             }
         }
@@ -981,7 +981,7 @@ export const replacementOrchestratorService = {
                 'FALLBACK_PARCEIRO',
                 partnerPub.phone,
                 res.success ? 'SUCCESS' : `ERROR: ${res.error || 'send_failed'}`,
-                res.messageId || null
+                res.messageId
             );
         }
     },
@@ -1085,7 +1085,7 @@ export const replacementOrchestratorService = {
                         'ALERTA_LIDERANCA_SUBSTITUICAO',
                         phone,
                         statusLog,
-                        sendRes.messageId || null
+                        sendRes.messageId
                     );
                 } catch {
                     // não-bloqueante em testes unitários sem DB

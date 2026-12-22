@@ -53,7 +53,7 @@ import { useAutoFlags } from './hooks/useAutoFlags'
 
 type ActiveTab = AppActiveTab
 
-function getPortalParams(): { portal: string | null; partId: string | null; publisherId: string | null; token: string | null; mode: string | null; action: string | null; pubId: string | null } {
+function getPortalParams(): { portal: string | null; partId: string | null; publisherId: string | null; token: string | null; mode: string | null; action: string | null; pubId: string | null; weekId: string | null } {
   const searchParams = new URLSearchParams(window.location.search)
   const hashValue = window.location.hash || ''
   const hashQueryIndex = hashValue.indexOf('?')
@@ -232,7 +232,7 @@ function App() {
 }
 
 function AuthenticatedApp({ onSignOut, userEmail, isFocusMode, focusPartId }: { onSignOut: () => void; userEmail: string, isFocusMode?: boolean, focusPartId?: string }) {
-  const { profile, registerDeviceAuth, isAppUnlocked } = useAuth()
+  const { profile, isAppUnlocked } = useAuth()
   const { permissions, isLoading: permissionsLoading } = usePermissions(profile)
 
   // Hook de consumo de flags de automação (import/geração mensal via Cron)

@@ -50,11 +50,6 @@ function extractPartNumber(titulo?: string): string {
     return match ? match[1] : '';
 }
 
-function normalizeMeetingDayOfWeek(value?: number): number {
-    if (typeof value === 'number' && value >= 0 && value <= 6) return value;
-    return DEFAULT_MEETING_DAY_OF_WEEK;
-}
-
 /**
  * Replica EXATAMENTE a seleção de partes designáveis do modal S89SelectionModal
  * (prepareParts): cartões a partir do S-140 unificado (Titular/Ajudante) +
@@ -462,7 +457,7 @@ export async function publishWeek(
                     funcao: card.funcao,
                     has_assistant: Boolean(assistantName),
                     assistant_name: assistantName,
-                    secao: card.secao
+                    secao: card.section
                 },
                 idempotencyType: 'PUBLICACAO_S89',
                 availabilityUrl,
@@ -622,23 +617,4 @@ export async function unpublishWeek(
     } catch (err) {
         return { success: false, clearedLogs: 0, error: err instanceof Error ? err.message : String(err) };
     }
-}
-
-/** Legenda padrão do S-140 (saudação + data da reunião). Espelha o modal. */
-function buildS140Caption(weekId: string, meetingDayOfWeek: number): string {
-    const hour = new Date().getHours();
-    const greeting = hour < 12 ? 'bom dia' : hour < 18 ? 'boa tarde' : 'boa noite';
-    const [y, m, d] = weekId.split('-').map(Number);
-    const weekDate = new Date(y, m - 1, d);
-    const daysToTarget = (meetingDayOfWeek - weekDate.getDay() + 7) % 7;
-    const targetDate = new Date(weekDate);
-    targetDate.setDate(weekDate.getDate() + daysToTarget);
-    const day = targetDate.getDate();
-    const months = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
-    const weekDays = ['domingo', 'segunda-feira', 'terca-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sabado'];
-    const dayName = weekDays[targetDate.getDay()] || 'quinta-feira';
-    const month = months[targetDate.getMonth()];
-    const year = targetDate.getFullYear();
-    const formattedDate = `${day} de ${month} de ${year}`;
-    return `Queridos irmãos, saudações! 👋\n\nCompartilhamos a programação da *Reunião Nossa Vida e Ministério Cristão* para ${dayName}, dia ${formattedDate}.\n\n_"Que a bondade de Jeová, nosso Deus, esteja sobre nós; faze prosperar o trabalho das nossas mãos. Sim, faze prosperar o trabalho das nossas mãos."_ (Salmo 90:17 — TNM) ✨`;
 }

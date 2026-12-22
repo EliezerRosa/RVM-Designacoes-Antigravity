@@ -17,7 +17,7 @@ import { buildEligibilityContext, checkEligibility } from '../../../services/eli
 import { getRankedEligibleForPart } from '../../../services/rankedEligibleService';
 import { getModalidadeFromTipo } from '../../../constants/mappings';
 import { formatDateBr } from './documentPort';
-import type { InfoListItem } from '../core/conversationState';
+import type { InfoValueItem } from '../core/conversationState';
 
 export interface UpcomingAssignmentView {
   partId: string;
@@ -457,7 +457,7 @@ export const queryPort = {
     partType?: string,
     weekId?: string,
     allPublishers: Publisher[] = []
-  ): Promise<{ title: string; summary: string; items: InfoListItem[]; eligible?: boolean }> {
+  ): Promise<{ title: string; summary: string; items: InfoValueItem[]; eligible?: boolean }> {
     let targetWeek = weekId;
     if (targetWeek === 'current-week' || !targetWeek) {
       const weeks = await queryPort.getAvailableWeeks();
@@ -497,7 +497,7 @@ export const queryPort = {
       const ctx = buildEligibilityContext(refPart, weekParts, allPublishers.length ? allPublishers : [publisher]);
       const res = checkEligibility(publisher, (mappedModalidade || refPart.modalidade) as never, funcao, ctx);
 
-      const items: InfoListItem[] = [
+      const items: InfoValueItem[] = [
         {
           label: `${mappedModalidade} (${funcao})`,
           value: res.eligible ? 'Elegível' : 'Inelegível',
@@ -536,7 +536,7 @@ export const queryPort = {
       { label: 'Oração', modalidade: EnumModalidade.ORACAO, funcao: EnumFuncao.TITULAR, section: 'Final da Reunião' },
     ];
 
-    const items: InfoListItem[] = checks.map((c) => {
+    const items: InfoValueItem[] = checks.map((c) => {
       const virtualPart: WorkbookPart = {
         id: `virtual-${c.label}`,
         weekId: targetWeek || getTodayWeekIdLocal(),
@@ -584,7 +584,7 @@ export const queryPort = {
     partType: string | undefined,
     targetPublisher: Publisher | undefined,
     allPublishers: Publisher[]
-  ): Promise<{ title: string; summary: string; items: InfoListItem[] }> {
+  ): Promise<{ title: string; summary: string; items: InfoValueItem[] }> {
     const weeks = await queryPort.getAvailableWeeks();
     const todayWeek = getTodayWeekIdLocal();
     const resolvedWeek =
@@ -659,7 +659,7 @@ export const queryPort = {
       }));
 
     const ranking = getRankedEligibleForPart(targetPart, weekParts, allPublishers, historyRecords);
-    const items: InfoListItem[] = ranking.eligibleCandidates.slice(0, 6).map((c, idx) => ({
+    const items: InfoValueItem[] = ranking.eligibleCandidates.slice(0, 6).map((c, idx) => ({
       label: `#${idx + 1} ${c.publisher.name}`,
       value: `Balde ${c.priorityBucket} · Última vez: ${c.lastAnyDate || 'Nunca'}`,
       detail: [
@@ -701,7 +701,7 @@ export const queryPort = {
   getPublisherProfileSummary(
     publisher: Publisher,
     canSeeSensitive: boolean
-  ): { title: string; summary: string; items: InfoListItem[] } {
+  ): { title: string; summary: string; items: InfoValueItem[] } {
     const privs: string[] = [];
     if (publisher.privileges?.canPreside) privs.push('Presidente');
     if (publisher.privileges?.canGiveTalks) privs.push('Discursos de Ensino');
@@ -715,7 +715,7 @@ export const queryPort = {
     if (publisher.privilegesBySection?.canParticipateInMinistry) sections.push('Ministério');
     if (publisher.privilegesBySection?.canParticipateInLife) sections.push('Vida Cristã');
 
-    const items: InfoListItem[] = [
+    const items: InfoValueItem[] = [
       {
         label: 'Condição e Função',
         value: publisher.condition,
@@ -767,7 +767,7 @@ export const queryPort = {
   getPublisherListSummary(
     publishers: Publisher[],
     filter?: string
-  ): { title: string; summary: string; items: InfoListItem[] } {
+  ): { title: string; summary: string; items: InfoValueItem[] } {
     const normFilter = normalizeName(filter);
     let filtered = publishers;
     let label = 'Todos os Publicadores';
@@ -792,7 +792,7 @@ export const queryPort = {
       label = 'Ativos e Elegíveis';
     }
 
-    const items: InfoListItem[] = filtered.slice(0, 15).map((p) => ({
+    const items: InfoValueItem[] = filtered.slice(0, 15).map((p) => ({
       label: p.name,
       value: p.condition,
       detail: p.funcao || (p.isServing ? 'Ativo' : 'Pausado/Inativo'),
@@ -818,7 +818,7 @@ export const queryPort = {
   async getAnalyticsSummary(
     publishers: Publisher[],
     rawQuery: string
-  ): Promise<{ title: string; summary: string; items: InfoListItem[] }> {
+  ): Promise<{ title: string; summary: string; items: InfoValueItem[] }> {
     const norm = normalizeName(rawQuery);
 
     if (norm.includes('fila') || norm.includes('necessidades locais') || norm.includes(' nl')) {
@@ -844,7 +844,7 @@ export const queryPort = {
         assigned_to_part_id?: string | null;
       }>;
 
-      const items: InfoListItem[] = rows.slice(0, 12).map((r) => ({
+      const items: InfoValueItem[] = rows.slice(0, 12).map((r) => ({
         label: `#${r.order_position} — ${r.theme}`,
         value: r.assignee_name,
         detail: r.assigned_to_part_id ? 'Já alocada' : r.target_week ? `Semana alvo: ${formatDateBr(r.target_week)}` : 'Aguardando próxima NL',
@@ -883,7 +883,7 @@ export const queryPort = {
         approval_status?: string | null;
       }>;
 
-      const items: InfoListItem[] = rows.map((ev) => ({
+      const items: InfoValueItem[] = rows.map((ev) => ({
         label: `${formatDateBr(ev.week)} — ${ev.theme || ev.template_id}`,
         value: ev.is_applied ? 'Aplicado' : 'Pendente',
         detail: ev.approval_status ? `Aprovação CS: ${ev.approval_status}` : undefined,
@@ -914,7 +914,7 @@ export const queryPort = {
       designada: futureParts.filter((p) => p.status === WorkbookStatus.DESIGNADA || p.status === WorkbookStatus.APROVADA).length,
     };
 
-    const items: InfoListItem[] = [
+    const items: InfoValueItem[] = [
       { label: 'Publicadores Ativos', value: `${activePubs.length} (${brothers} irmãos · ${sisters} irmãs)` },
       { label: 'Anciãos e Servos', value: `${elders} ancião(s) · ${ms} servo(s) ministerial(is)` },
       { label: 'Partes Futuras — Pendentes', value: `${countByStatus.pendente}` },

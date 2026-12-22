@@ -34,7 +34,7 @@ export function initBrowserObservability(surface: RvmUiSurface): boolean {
       dsn,
       environment: import.meta.env.MODE || 'production',
       tracesSampleRate: 0.1,
-      sendDefaultPii: false,
+      ...{ sendDefaultPii: false },
       integrations: [Sentry.browserTracingIntegration()],
       beforeSend(event) {
         return scrubSentryEvent(event as unknown as Record<string, unknown>) as unknown as typeof event;

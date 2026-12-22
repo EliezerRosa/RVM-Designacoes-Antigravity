@@ -29,7 +29,7 @@ import { findPublisherImpediments, type ImpedimentEntry } from '../services/publ
 import { workbookManagementService } from '../services/workbookManagementService';
 import { PublisherImpedimentModal } from './PublisherImpedimentModal';
 import { zapiOrchestrator } from '../services/zapiOrchestrator';
-import type { Publisher, WorkbookPart } from '../types';
+import { WorkbookStatus, type Publisher, type WorkbookPart } from '../types';
 
 // ── Token structure (stored in app_settings key 'availability_tokens') ─────
 export interface AvailabilityToken {
@@ -319,14 +319,15 @@ export function PublisherAvailabilityPortal({ token }: PublisherAvailabilityPort
                 descricaoParte: '',
                 detalhesParte: '',
                 seq: (row.seq as number) || 0,
-                funcao: (row.funcao as string) || 'Titular',
+                funcao: row.funcao === 'Ajudante' ? 'Ajudante' : 'Titular',
                 duracao: '',
                 horaInicio: '',
                 horaFim: '',
                 rawPublisherName: (row.raw_publisher_name as string) || '',
                 resolvedPublisherName: (row.resolved_publisher_name as string) || '',
                 resolvedPublisherId: '',
-                status: (row.status as string) || '',
+                status: Object.values(WorkbookStatus).find(value => value === row.status) ?? WorkbookStatus.PENDENTE,
+                createdAt: typeof row.created_at === 'string' ? row.created_at : '',
                 isManualOverride: Boolean(row.is_manual_override),
             }));
 

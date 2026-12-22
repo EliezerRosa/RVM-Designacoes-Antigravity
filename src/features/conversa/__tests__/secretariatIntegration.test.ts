@@ -22,9 +22,11 @@ function makeGate(opts: {
     getAccessLevel: () => (opts.isAdmin ? 'elder' : 'publisher'),
     getPublisherFilters: () => ({ accessLevel: opts.isAdmin ? 'all' : 'self' }),
     getPublisherScope: () => ({
+      isAdmin: Boolean(opts.isAdmin),
       accessLevel: opts.isAdmin ? 'all' : 'self',
       selfPublisherId: 'pub-42',
       canSeeSensitiveData: Boolean(opts.isAdmin),
+      filters: { accessLevel: opts.isAdmin ? 'all' : 'self' },
     }),
     getAllowedAgentActions: () => [],
     hasCapability: (c) => Boolean(opts.isAdmin) || capSet.has(c),
@@ -70,7 +72,7 @@ describe('Onda 1 · Bloco 1B — Secretaria (S-88 & S-4) integrada na UI 2 Conve
     const secGate = makeGate({
       capabilities: ['governance.ui.conversa', 'attendance.enter'],
     });
-    let captured: { inPersonCount: number; onlineCount?: number; meetingType: string } | null = null;
+    let captured: { meetingDate?: string; inPersonCount: number; onlineCount?: number; meetingType: string } | null = null;
 
     const nlu1 = parseL0Grammar('registrar assistência fim de semana: 105 presenciais e 15 online');
     const turn1 = await planTurn(

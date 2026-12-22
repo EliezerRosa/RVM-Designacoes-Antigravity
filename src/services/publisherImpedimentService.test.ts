@@ -10,6 +10,7 @@ function buildTestPublisher(overrides: Partial<Publisher> = {}): Publisher {
         name: 'Sofia Ficticia',
         gender: 'sister',
         condition: 'Publicador',
+        funcao: null,
         phone: '',
         isBaptized: false,
         isServing: true,
@@ -20,7 +21,6 @@ function buildTestPublisher(overrides: Partial<Publisher> = {}): Publisher {
         isNotQualified: false,
         requestedNoParticipation: false,
         isIndefinitelyPaused: false,
-        canPairWithFamily: true,
         privileges: {
             canGiveTalks: false,
             canConductCBS: false,

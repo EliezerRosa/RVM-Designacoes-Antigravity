@@ -3,7 +3,6 @@ import { createWhatsAppAutoServiceFromEnv } from './whatsappAutoService';
 import { communicationService } from './communicationService';
 import { publisherDirectoryService } from './publisherDirectoryService';
 import { buildUpcomingAssignmentsSummary } from './publisherUpcomingAssignmentsService';
-import { isS140AuthorizedRecipient } from '../core/dispatch/assignmentDispatchClassifier';
 import {
     appendNotificationOrigin,
     resolveNotificationOriginLabels,

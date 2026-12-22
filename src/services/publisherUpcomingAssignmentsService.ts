@@ -82,8 +82,6 @@ const DIAS_PT = [
     'quinta-feira', 'sexta-feira', 'sábado'
 ];
 
-const DEFAULT_MEETING_DOW = 4; // Quinta-feira
-
 const REMINDER_TYPES_WITH_UPCOMING_SUMMARY = new Set([
     'COBRANCA_72H',
     'COBRANCA_D9',

@@ -543,8 +543,22 @@ export const SemanticDraggableGenerator: React.FC<Props> = ({ weekId, parts, pub
                                                     </div>
                                                     
                                                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '8px' }}>
-                                                        {analysis.rule.perfil_sintetico && <RuleBadge label="Sintético" value={analysis.rule.perfil_sintetico} colorClass="#db2777" bgColor="#fce7f3" />}
-                                                        {analysis.rule.afinidade_tipo_parte && <RuleBadge label="Afinidade" value={analysis.rule.afinidade_tipo_parte} colorClass="#059669" bgColor="#d1fae5" />}
+                                                        {analysis.rule.perfil_sintetico && (
+                                                            <RuleBadge
+                                                                label="Sintético"
+                                                                value={typeof analysis.rule.perfil_sintetico === 'string' ? analysis.rule.perfil_sintetico : `${analysis.rule.perfil_sintetico.tipo} (${analysis.rule.perfil_sintetico.peso})`}
+                                                                colorClass="#db2777"
+                                                                bgColor="#fce7f3"
+                                                            />
+                                                        )}
+                                                        {analysis.rule.afinidade_tipo_parte && (
+                                                            <RuleBadge
+                                                                label="Afinidade"
+                                                                value={typeof analysis.rule.afinidade_tipo_parte === 'string' ? analysis.rule.afinidade_tipo_parte : `${analysis.rule.afinidade_tipo_parte.tipo} (${analysis.rule.afinidade_tipo_parte.peso})`}
+                                                                colorClass="#059669"
+                                                                bgColor="#d1fae5"
+                                                            />
+                                                        )}
                                                         {analysis.rule.demografia_alvo && <RuleBadge label="Alvo" value={analysis.rule.demografia_alvo} colorClass="#047857" bgColor="#d1fae5" />}
                                                         {analysis.rule.genero_alvo && <RuleBadge label="Gênero" value={analysis.rule.genero_alvo} colorClass="#4338ca" bgColor="#e0e7ff" />}
                                                         {analysis.rule.foco_treinamento && <RuleBadge label="Treinamento" value={analysis.rule.foco_treinamento} colorClass="#b45309" bgColor="#fef3c7" />}

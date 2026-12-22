@@ -38,10 +38,13 @@ function resolveRvmLeadershipRecipients(publishers: Publisher[]): LeadershipReci
         }
     };
 
+    const publisherPhone = (publisher: Publisher) => publisher.phone ||
+        ('contact_phone' in publisher && typeof publisher.contact_phone === 'string' ? publisher.contact_phone : undefined);
+
     // 1. SRVM (Superintendente da Reunião Vida e Ministério - Edmardo Queiroz)
     const srvm = publishers.find(p => p.funcao === 'Superintendente da Reunião Vida e Ministério');
     if (srvm) {
-        addRecipient(srvm.name, srvm.phone || srvm.contact_phone, 'SRVM');
+        addRecipient(srvm.name, publisherPhone(srvm), 'SRVM');
     }
 
     // 2. Ajudantes do SRVM (todos os ajudantes cadastrados do SRVM)
@@ -50,7 +53,7 @@ function resolveRvmLeadershipRecipients(publishers: Publisher[]): LeadershipReci
         return f.toLowerCase().includes('ajudante') && f.includes('Superintendente da Reunião Vida e Ministério');
     });
     for (const ajd of ajdList) {
-        addRecipient(ajd.name, ajd.phone || ajd.contact_phone, 'Ajudante SRVM');
+        addRecipient(ajd.name, publisherPhone(ajd), 'Ajudante SRVM');
     }
 
     // 3. Admin técnico do sistema (resolvido dinamicamente via cadastro ou variável de ambiente — sem telefone literal no código público)
@@ -124,7 +127,7 @@ export const AutomationWorker: React.FC<AutomationWorkerProps> = ({ token }) => 
                     .eq('key', 'pending_auto_import')
                     .maybeSingle();
 
-                if (importFlag?.value?.weeks?.length > 0) {
+                if (importFlag && Array.isArray(importFlag.value?.weeks) && importFlag.value.weeks.length > 0) {
                     appendLog(`[Auto-Import] Detectadas ${importFlag.value.weeks.length} semanas pendentes. Iniciando extração do jw.org...`);
                     
                     let successCount = 0;
@@ -175,7 +178,7 @@ export const AutomationWorker: React.FC<AutomationWorkerProps> = ({ token }) => 
 
                 appendLog('Carregando publicadores ativos...');
                 const allPubs = await api.loadPublishers();
-                const publishers = (allPubs || []).filter(p => p.active !== false);
+                const publishers = (allPubs || []).filter(p => p.isServing !== false && (!('active' in p) || p.active !== false));
 
                 // Resolução dos destinatários restritos (Admin + SRVM + Ajd SRVM)
                 const leadershipRecipients = resolveRvmLeadershipRecipients(publishers);
@@ -266,8 +269,6 @@ export const AutomationWorker: React.FC<AutomationWorkerProps> = ({ token }) => 
 
                                     const genRes = await generationService.generateDesignations(weekParts, publishers, {
                                         isDryRun: false,
-                                        skipLocalNeeds: false,
-                                        preventWeekendClashes: true,
                                     });
 
                                     if (logEntry?.id) {

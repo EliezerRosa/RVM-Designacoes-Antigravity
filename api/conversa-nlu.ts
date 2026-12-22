@@ -65,12 +65,14 @@ export default async function handler(req: Request) {
   }
 
   try {
-    const body = await req.json().catch(() => null);
+    const json: unknown = await req.json().catch(() => null);
+    const body = json && typeof json === 'object' ? json : {};
+    const text = 'text' in body ? body.text : null;
     const rawUtterance =
-      typeof body?.utterance === 'string'
+      'utterance' in body && typeof body.utterance === 'string'
         ? body.utterance
-        : typeof body?.text === 'string'
-        ? body.text
+        : typeof text === 'string'
+        ? text
         : '';
     const utterance = rawUtterance.trim();
 
@@ -187,8 +189,11 @@ Responda SOMENTE um objeto JSON com formato:
       );
     }
 
-    const geminiData = await geminiRes.json();
-    const rawText = geminiData?.candidates?.[0]?.content?.parts?.[0]?.text;
+    const geminiData: unknown = await geminiRes.json();
+    const candidate = geminiData && typeof geminiData === 'object' && 'candidates' in geminiData
+      && Array.isArray(geminiData.candidates) ? geminiData.candidates[0] : null;
+    const result: unknown = candidate?.content?.parts?.[0]?.text;
+    const rawText = typeof result === 'string' ? result : null;
     const parsed = rawText ? JSON.parse(rawText) : null;
 
     if (parsed && ALLOWED_INTENTS.includes(parsed.intentId)) {

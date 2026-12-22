@@ -19,7 +19,7 @@ import {
 import { cloneConfig } from './schema';
 import { collapseTinyFolders, ensurePage, firstEmpty, uid } from './layout';
 import { RVM_DEFAULT_APPS } from './defaultRvmManifest';
-import type { LauncherAppDef, LauncherConfig } from './types';
+import type { LauncherAppDef, LauncherConfig, LauncherHomeItem } from './types';
 
 export function isLauncherAppAllowed(
   app: LauncherAppDef,
@@ -105,7 +105,7 @@ export function reconcileLauncherWithCapabilities(
 
   // Filtra referências revogadas nas páginas
   for (const page of next.pages) {
-    page.items = page.items.flatMap((item) => {
+    page.items = page.items.flatMap<LauncherHomeItem>((item) => {
       if (item.type === 'app') {
         return allowedAppIds.has(item.appId) ? [item] : [];
       }

@@ -349,11 +349,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     sessionStorage.removeItem('rvm_unlocked');
     
     await supabase.auth.signOut();
-    setState({
+    setState(prev => ({
       user: null, session: null, profile: null,
       isLoading: false, isAuthenticated: false, isAdmin: false, needs2FA: false,
       isAppUnlocked: false,
-    });
+      authSystemMode: prev.authSystemMode,
+    }));
   }, [state.user]);
 
   const requestWhatsAppCode = useCallback(async (phone: string) => {

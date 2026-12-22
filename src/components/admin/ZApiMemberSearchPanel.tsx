@@ -10,8 +10,7 @@ interface PublisherItem {
 
 export function ZApiMemberSearchPanel() {
     const [searchQuery, setSearchQuery] = useState('');
-    const [pasteText, setPasteText] = useState('');
-    const [groupName, setGroupName] = useState('Congregação Parque Jacaraípe');
+    const groupName = 'Congregação Parque Jacaraípe';
     const [loading, setLoading] = useState(false);
     const [publishers, setPublishers] = useState<PublisherItem[]>([]);
     const [searchResults, setSearchResults] = useState<Array<{
@@ -40,7 +39,6 @@ export function ZApiMemberSearchPanel() {
 
     /** Processa texto copiado/colado do WhatsApp Web (ex: "~Gerson Ribeiro +55 27 98889-1292") */
     const handleParsePastedProfile = (raw: string) => {
-        setPasteText(raw);
         if (!raw.trim()) return;
 
         setActionMsg(null);

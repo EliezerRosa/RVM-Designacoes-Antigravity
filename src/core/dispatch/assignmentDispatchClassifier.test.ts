@@ -2,8 +2,6 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   classifyAssignmentDispatchFlow,
-  isBibleReadingPart,
-  isSpeechPart,
   isS140AuthorizedRecipient,
   DEFAULT_EXTERNAL_APP_CONFIG
 } from './assignmentDispatchClassifier.ts';

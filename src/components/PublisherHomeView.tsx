@@ -21,13 +21,9 @@ interface PublisherHomeViewProps {
     userEmail: string;
 }
 
-interface PartWithDetails extends WorkbookPart {
-    weekDisplay?: string;
-}
-
 export function PublisherHomeView({ onSignOut, userEmail }: PublisherHomeViewProps) {
     const { profile, registerDeviceAuth, authSystemMode } = useAuth();
-    const [parts, setParts] = useState<PartWithDetails[]>([]);
+    const [parts, setParts] = useState<WorkbookPart[]>([]);
     const [loading, setLoading] = useState(true);
     const [publisherName, setPublisherName] = useState<string | null>(null);
 
@@ -60,29 +56,19 @@ export function PublisherHomeView({ onSignOut, userEmail }: PublisherHomeViewPro
                 }
 
                 // A RPC já retorna apenas as partes do usuário, mas precisamos filtrar status e data
-                const myParts = (myPartsData || [])
-                    .map(row => mapDbToWorkbookPart(row as any))
+                const myParts = (Array.isArray(myPartsData) ? myPartsData : [])
+                    .map(mapDbToWorkbookPart)
                     .filter(p => (p.status === 'PROPOSTA' || p.status === 'DESIGNADA') && p.weekId >= todayWeekId);
 
                 const mapped = myParts.map(p => ({
-                    id: p.id,
-                    weekId: p.weekId,
+                    ...p,
                     weekDisplay: p.weekDisplay || '',
                     date: p.date || '',
                     section: p.section || '',
-                    tipoParte: p.tipoParte || '',
-                    tituloParte: p.tituloParte || '',
-                    descricaoParte: p.descricaoParte || '',
-                    detalhesParte: p.detalhesParte || '',
                     duracao: String(p.duracao || ''),
-                    funcao: p.funcao || '',
-                    horaInicio: p.horaInicio || '',
-                    horaFim: p.horaFim || '',
-                    rawPublisherName: p.rawPublisherName || '',
-                    status: p.status || 'pending',
                     seq: p.seq || 0,
                     modalidade: p.modalidade || getModalidadeFromTipo(p.tipoParte || ''),
-                })) as PartWithDetails[];
+                }));
                 
                 setParts(mapped);
             } catch (err) {

@@ -77,14 +77,14 @@ export const s140PackageService = {
         if (!prevSig) return [];
         const prevPartsMap = new Map<string, string>();
         prevSig.split('|').forEach(str => {
-            const [id, tipo, pubId, pubName] = str.split(':');
+            const [id] = str.split(':');
             if (id) prevPartsMap.set(id, str);
         });
 
         const currentSigStr = this.calculateWeekSignature(currentParts);
         const currentPartsMap = new Map<string, string>();
         currentSigStr.split('|').forEach(str => {
-            const [id, tipo, pubId, pubName] = str.split(':');
+            const [id] = str.split(':');
             if (id) currentPartsMap.set(id, str);
         });
 
@@ -233,8 +233,9 @@ export const s140PackageService = {
         } catch {}
 
         for (const p of publishers) {
-            const hasAdminRole = p.role === 'admin' || (p as { data?: { role?: string } }).data?.role === 'admin';
-            if (p.active !== false && hasAdminRole && p.phone && !p.phone.includes('@g.us')) {
+            const hasAdminRole = ('role' in p && p.role === 'admin') ||
+                ('data' in p && typeof p.data === 'object' && p.data !== null && 'role' in p.data && p.data.role === 'admin');
+            if ((!('active' in p) || p.active !== false) && hasAdminRole && p.phone && !p.phone.includes('@g.us')) {
                 recipients.add(p.phone.trim());
             }
         }

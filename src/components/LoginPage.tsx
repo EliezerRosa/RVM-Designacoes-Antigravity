@@ -10,7 +10,6 @@ export function LoginPage() {
   const [phone, setPhone] = useState('');
   const [code, setCode] = useState('');
 
-  const [deviceEmail, setDeviceEmail] = useState('');
   const [showFallbackGoogleLogin, setShowFallbackGoogleLogin] = useState(false);
 
   useEffect(() => {
@@ -43,7 +42,7 @@ export function LoginPage() {
     setIsLoggingIn(true);
     setError(null);
     try {
-      const target = overrideEmail || deviceEmail || localStorage.getItem('rvm_last_device_user') || undefined;
+      const target = overrideEmail || localStorage.getItem('rvm_last_device_user') || undefined;
       const res = await signInWithDeviceAuth(target);
       if (!res.success) {
         setShowFallbackGoogleLogin(true);

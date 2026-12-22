@@ -110,6 +110,7 @@ export function MobileApp() {
         });
         const events: LauncherAgendaEvent[] = feed.items.map((item) => ({
           id: item.uid,
+          category: item.category,
           title: item.title,
           date: item.eventDate,
           start: item.startTime ?? undefined,

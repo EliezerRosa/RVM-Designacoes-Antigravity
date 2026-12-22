@@ -361,6 +361,8 @@ export interface WorkbookPart {
 
     // Auditoria de designação
     isManualOverride?: boolean;     // true = designado manualmente (dropdown ou agente explícito)
+    hadRefusal?: boolean;
+    statusChangedAt?: string;
     isSubstitution?: boolean;       // true = parte sofreu substituição
     substitutedPublisherName?: string; // Nome do publicador original que foi substituído
 

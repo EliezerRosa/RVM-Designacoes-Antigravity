@@ -41,7 +41,7 @@ export const deviceAuthService = {
      * Registra o dispositivo do usuário para login biométrico futuro (WebAuthn Passkey)
      * Chama as Edge Functions: webauthn-challenge e webauthn-register
      */
-    async registerDevice(userEmail: string, userId: string): Promise<DeviceAuthResult> {
+    async registerDevice(userEmail: string, _userId: string): Promise<DeviceAuthResult> {
         try {
             const isAvailable = await this.isWebAuthnAvailable();
             if (!isAvailable) {

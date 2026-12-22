@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import React from 'react';
-import { render, fireEvent } from '@testing-library/react';
+import { render } from '@testing-library/react';
 import { installDom } from '../../test/componentTestUtils';
 import { LeftPanelActions } from './LeftPanelActions';
 import type { ChatActionChipItem, PostResponseActionItem } from './agentDrawerTypes';

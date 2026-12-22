@@ -22,9 +22,11 @@ function makeGate(opts: {
     getAccessLevel: () => (opts.isAdmin ? 'elder' : 'publisher'),
     getPublisherFilters: () => ({ accessLevel: opts.isAdmin ? 'all' : 'self' }),
     getPublisherScope: () => ({
+      isAdmin: Boolean(opts.isAdmin),
       accessLevel: opts.isAdmin ? 'all' : 'self',
       selfPublisherId: 'pub-actor',
       canSeeSensitiveData: Boolean(opts.isAdmin),
+      filters: { accessLevel: opts.isAdmin ? 'all' : 'self' },
     }),
     getAllowedAgentActions: () => [],
     hasCapability: (c) => Boolean(opts.isAdmin) || capSet.has(c),
@@ -62,7 +64,7 @@ const samplePublishers: Publisher[] = [
       canParticipateInMinistry: true,
       canParticipateInLife: true,
     },
-    availability: { mode: 'always', exceptionDates: [] },
+    availability: { mode: 'always', exceptionDates: [], availableDates: [] },
     aliases: [],
   },
 ];

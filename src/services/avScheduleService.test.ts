@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findAvAssignmentForPublisher, getMechanicalAbsorptionLevel, AvAssignment } from './avScheduleService';
+import { findAvAssignmentForPublisher, getMechanicalAbsorptionLevel, type AvAssignment } from './avScheduleService';
 
 test('findAvAssignmentForPublisher - matches by publisher_id and weekId', () => {
     const assignments: AvAssignment[] = [

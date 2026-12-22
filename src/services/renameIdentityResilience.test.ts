@@ -10,6 +10,7 @@ function mkPub(id: string, name: string, aliases: string[] = []): Publisher {
         name,
         gender: 'brother',
         condition: 'Ancião',
+        funcao: null,
         phone: '',
         isBaptized: true,
         isServing: true,
@@ -19,7 +20,7 @@ function mkPub(id: string, name: string, aliases: string[] = []): Publisher {
         canPairWithNonParent: true,
         privileges: { canGiveTalks: true, canConductCBS: true, canReadCBS: true, canPray: true, canPreside: true },
         privilegesBySection: { canParticipateInLife: true, canParticipateInMinistry: true, canParticipateInTreasures: true },
-        availability: { mode: 'always', exceptionDates: [] },
+        availability: { mode: 'always', exceptionDates: [], availableDates: [] },
         aliases,
     };
 }

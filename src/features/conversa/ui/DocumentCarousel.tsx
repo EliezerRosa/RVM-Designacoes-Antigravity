@@ -14,7 +14,7 @@ interface DocumentCarouselProps {
   selfPublisherId?: string | null;
   selfPublisherName?: string | null;
   onConfirmAssignment?: (partId: string) => void | Promise<void>;
-  onRefuseAssignment?: (partId: string, reason?: string) => void | Promise<void>;
+  onRefuseAssignment?: (partId: string, reason: string) => void | Promise<void>;
   onRequestRoleInversion?: (partId: string, partnerName?: string) => void | Promise<void>;
   onRespondRoleInversion?: (
     requestId: string,

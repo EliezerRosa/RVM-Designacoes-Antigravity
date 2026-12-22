@@ -580,7 +580,7 @@ test('ReplacementOrchestrator - executeNotificationPipeline usa fluxo simplifica
     let classicCalls = 0;
     let summaryCalls = 0;
     let imgCalls = 0;
-    let buttonPayload: { message: string; buttons: Array<{ id: string; type: string; label: string; url?: string }> } | null = null;
+    const buttonPayloads: Array<{ message: string; buttons: Parameters<typeof zapiOrchestrator.sendButtonActionsDirect>[2] }> = [];
 
     zapiOrchestrator.sendS89Direct = async () => {
         classicCalls++;
@@ -591,7 +591,7 @@ test('ReplacementOrchestrator - executeNotificationPipeline usa fluxo simplifica
         return { success: true, messageId: 'img-simp-1' };
     };
     zapiOrchestrator.sendButtonActionsDirect = async (_phone: string, message: string, buttons: any) => {
-        buttonPayload = { message, buttons };
+        buttonPayloads.push({ message, buttons });
         return { success: true, messageId: 'btn-simp-1' };
     };
     zapiOrchestrator.logDispatch = async () => {};
@@ -634,10 +634,12 @@ test('ReplacementOrchestrator - executeNotificationPipeline usa fluxo simplifica
         assert.equal(classicCalls, 0, 'Parte individual 1-titular nao deve usar fluxo classico');
         assert.equal(imgCalls, 1, 'Deve enviar imagem S-89');
         assert.equal(summaryCalls, 0, 'Fluxo simplificado nao deve disparar resumo extra');
+        assert.equal(buttonPayloads.length, 1);
+        const [buttonPayload] = buttonPayloads;
         assert.ok(buttonPayload, 'Deve enviar mensagem com 1 botao URL');
-        assert.equal(buttonPayload!.buttons.length, 1);
-        assert.equal(buttonPayload!.buttons[0].type, 'URL');
-        assert.match(buttonPayload!.message, /aba \*Designações\*/);
+        assert.equal(buttonPayload.buttons.length, 1);
+        assert.equal(buttonPayload.buttons[0].type, 'URL');
+        assert.match(buttonPayload.message, /aba \*Designações\*/);
     } finally {
         zapiOrchestrator.sendS89Direct = origSendS89;
         zapiOrchestrator.sendImageDirect = origSendImg;

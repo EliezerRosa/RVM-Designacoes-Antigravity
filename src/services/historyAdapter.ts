@@ -140,7 +140,7 @@ export async function loadCompletedParticipations(forceRefresh = false): Promise
                     resolvedPublisherName: r.publisherName || '',
                     resolvedPublisherId: r.publisherId || '',
                     status: HistoryStatus.APPROVED,
-                    importSource: 'Hourglass',
+                    importSource: 'JSON',
                     importBatchId: 'weekend-sync',
                     createdAt: r.date,
                     updatedAt: r.date
