@@ -8,7 +8,7 @@ const _coreService = createUnifiedActionContextService({
         async getPartEligibilityRecord(partId: string) {
             const { data, error } = await supabase
                 .from('workbook_parts')
-                .select('week_id, tipo_parte, modalidade, date, section, funcao, part_title')
+                .select('id, week_id, tipo_parte, modalidade, date, section, funcao, part_title, descricao, detalhes_parte, seq')
                 .eq('id', partId)
                 .single();
 
@@ -17,6 +17,7 @@ const _coreService = createUnifiedActionContextService({
             }
 
             return {
+                id: data.id,
                 weekId: data.week_id,
                 tipoParte: data.tipo_parte,
                 modalidade: data.modalidade,
@@ -24,13 +25,16 @@ const _coreService = createUnifiedActionContextService({
                 section: data.section,
                 funcao: data.funcao,
                 partTitle: data.part_title,
+                descricaoParte: data.descricao,
+                detalhesParte: data.detalhes_parte,
+                seq: data.seq,
             };
         },
 
         async getWeekTitulares(weekId: string) {
             const { data, error } = await supabase
                 .from('workbook_parts')
-                .select('part_title, resolved_publisher_name')
+                .select('part_title, resolved_publisher_id, resolved_publisher_name')
                 .eq('week_id', weekId)
                 .eq('funcao', 'Titular');
 
@@ -40,7 +44,37 @@ const _coreService = createUnifiedActionContextService({
 
             return data.map(row => ({
                 partTitle: row.part_title,
+                resolvedPublisherId: row.resolved_publisher_id,
                 resolvedPublisherName: row.resolved_publisher_name,
+            }));
+        },
+
+        async getWeekParts(weekId: string) {
+            const { data, error } = await supabase
+                .from('workbook_parts')
+                .select('id, week_id, date, section, tipo_parte, modalidade, part_title, descricao, detalhes_parte, seq, funcao, resolved_publisher_id, resolved_publisher_name, raw_publisher_name, status')
+                .eq('week_id', weekId);
+
+            if (error || !data) {
+                return [];
+            }
+
+            return data.map(row => ({
+                id: String(row.id),
+                weekId: String(row.week_id || weekId),
+                date: row.date,
+                section: row.section,
+                tipoParte: row.tipo_parte,
+                modalidade: row.modalidade,
+                partTitle: row.part_title,
+                descricaoParte: row.descricao,
+                detalhesParte: row.detalhes_parte,
+                seq: row.seq,
+                funcao: row.funcao,
+                resolvedPublisherId: row.resolved_publisher_id,
+                resolvedPublisherName: row.resolved_publisher_name,
+                rawPublisherName: row.raw_publisher_name,
+                status: row.status,
             }));
         },
     },

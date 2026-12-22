@@ -3,7 +3,7 @@ import { EnumModalidade, EnumFuncao, HistoryStatus } from '../types';
 import { loadCompletedParticipations } from './historyAdapter';
 import { loadRefusedNamesByWeek } from './refusalMemoryService';
 import { loadAvSchedule, type AvAssignment } from './avScheduleService';
-import { checkEligibility } from './eligibilityService';
+import { buildEligibilityContext, checkEligibility } from './eligibilityService';
 import { getRotationConfig } from './unifiedRotationService';
 import { getRankedEligibleForPart } from './rankedEligibleService';
 import { generationCommitService } from './generationCommitService';
@@ -74,6 +74,42 @@ export function buildSyntheticHistoryRecord(part: WorkbookPart, selected: { id: 
         importBatchId: '',
         createdAt: new Date().toISOString(),
     };
+}
+
+/**
+ * Fase 0.5 (Sanity Check): identifica partes pré-preenchidas cuja designação
+ * atual viola regras de elegibilidade (incluindo contexto completo da semana,
+ * M-14 e S-38), resolvendo o publicador prioritariamente por ID.
+ */
+export function findSanityCheckInvalidPartIds(
+    partsToCheck: WorkbookPart[],
+    allWeekPartsResolver: (weekId: string) => WorkbookPart[],
+    publishers: Publisher[],
+): Set<string> {
+    const invalidIds = new Set<string>();
+    for (const part of partsToCheck) {
+        if (part.resolvedPublisherId || part.resolvedPublisherName) {
+            const publisher = publishers.find(pub =>
+                (part.resolvedPublisherId && pub.id === part.resolvedPublisherId) ||
+                (part.resolvedPublisherName && pub.name === part.resolvedPublisherName)
+            );
+            if (publisher) {
+                const mod = part.modalidade || getModalidadeFromTipo(part.tipoParte, part.section);
+                const sanityContext = buildEligibilityContext(part, allWeekPartsResolver(part.weekId), publishers);
+                const eligibility = checkEligibility(
+                    publisher,
+                    mod as Parameters<typeof checkEligibility>[1],
+                    part.funcao,
+                    sanityContext,
+                );
+
+                if (!eligibility.eligible) {
+                    invalidIds.add(part.id);
+                }
+            }
+        }
+    }
+    return invalidIds;
 }
 
 function parseGenerationDate(dateStr: string): Date {
@@ -324,27 +360,10 @@ export const generationService = {
             // ===================================
             // FASE 0.5: SANITY CHECK (Invalid Assignments)
             // ===================================
-            // Remove designações inválidas (ex: Irmãs em Discurso) para permitir que o motor tente preencher corretamente
-            for (const part of partsNeedingAssignment) {
-                if (part.resolvedPublisherName) {
-                    const pubName = part.resolvedPublisherName;
-                    const publisher = publishers.find(pub => pub.name === pubName);
-                    if (publisher) {
-                        const mod = part.modalidade || getModalidadeFromTipo(part.tipoParte, part.section);
-                        const eligibility = checkEligibility(publisher, mod as any, part.funcao, {
-                            date: part.date,
-                            secao: part.section,
-                            partTitle: part.tituloParte,
-                            partDescription: part.descricaoParte,
-                            partDetails: part.detalhesParte,
-                        });
-
-                        if (!eligibility.eligible) {
-                            // Não marca CLEANUP aqui: as fases 2–4 pulam partes já selecionadas e a parte sumiria como CONCLUIDA vazia.
-                            invalidPartIds.add(part.id);
-                        }
-                    }
-                }
+            // Remove designações inválidas (ex: Irmãs em Discurso, par violando M-14/S-38) para permitir que o motor tente preencher corretamente
+            for (const invalidId of findSanityCheckInvalidPartIds(partsNeedingAssignment, getFullWeekParts, publishers)) {
+                // Não marca CLEANUP aqui: as fases 2–4 pulam partes já selecionadas e a parte sumiria como CONCLUIDA vazia.
+                invalidPartIds.add(invalidId);
             }
 
             // ===================================

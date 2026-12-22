@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
     canAutoRecoverConflict,
+    hasEligibilityAffectingPublisherDiff,
     isRecoverablePrivilegeOrRemovalReason,
 } from './publisherEligibilityAuditService';
 import { resolveReassignmentMeta } from '../utils/reassignmentReasonMeta';
-import type { WorkbookPart } from '../types';
+import type { Publisher, WorkbookPart } from '../types';
 
 test('canAutoRecoverConflict (Modelo 1): decide por reassignment_kind e reassignment_resolution sem depender de texto', () => {
     // Qualquer redação livre em `reassignment_reason` é ignorada quando `reassignment_kind` + `reassignment_resolution` estão preenchidos
@@ -143,4 +144,60 @@ test('isRecoverablePrivilegeOrRemovalReason: NUNCA limpa recusas, indisponibilid
     assert.equal(isRecoverablePrivilegeOrRemovalReason('Mantido esta vez por Edmardo em 10/12/2026 09:00'), false);
     assert.equal(isRecoverablePrivilegeOrRemovalReason(null), false);
     assert.equal(isRecoverablePrivilegeOrRemovalReason(''), false);
+});
+
+test('hasEligibilityAffectingPublisherDiff (M-14): detecta alterações em canPairWithNonParent, parentIds e ageGroup', () => {
+    const base = {
+        id: 'pub-minor-1',
+        name: 'Sofia Ficticia',
+        gender: 'sister',
+        condition: 'Publicador',
+        isServing: true,
+        isBaptized: false,
+        isHelperOnly: false,
+        isNotQualified: false,
+        requestedNoParticipation: false,
+        isIndefinitelyPaused: false,
+        ageGroup: 'Jovem',
+        canPairWithNonParent: true,
+        parentIds: ['p-mom', 'p-dad'],
+        privileges: {
+            canGiveTalks: false,
+            canConductCBS: false,
+            canReadCBS: false,
+            canPray: false,
+            canPreside: false,
+            canGiveStudentTalks: false,
+        },
+        privilegesBySection: {
+            canParticipateInTreasures: false,
+            canParticipateInMinistry: true,
+            canParticipateInLife: false,
+        },
+        canonicalProfile: { extendedPrivileges: [] },
+    } as unknown as Publisher;
+
+    // Mesmos valores (inclusive parentIds apenas reordenados) → false
+    assert.equal(
+        hasEligibilityAffectingPublisherDiff(base, { ...base, parentIds: ['p-dad', 'p-mom'] }),
+        false
+    );
+
+    // Alteração em canPairWithNonParent → true
+    assert.equal(
+        hasEligibilityAffectingPublisherDiff(base, { ...base, canPairWithNonParent: false }),
+        true
+    );
+
+    // Alteração em parentIds → true
+    assert.equal(
+        hasEligibilityAffectingPublisherDiff(base, { ...base, parentIds: ['p-mom'] }),
+        true
+    );
+
+    // Alteração em ageGroup → true
+    assert.equal(
+        hasEligibilityAffectingPublisherDiff(base, { ...base, ageGroup: 'Adulto' }),
+        true
+    );
 });

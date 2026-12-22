@@ -112,6 +112,12 @@ export function hasEligibilityAffectingPublisherDiff(prev: Publisher | null | un
     if (Boolean(prev.isNotQualified) !== Boolean(next.isNotQualified)) return true;
     if (Boolean(prev.requestedNoParticipation) !== Boolean(next.requestedNoParticipation)) return true;
     if (Boolean(prev.isIndefinitelyPaused) !== Boolean(next.isIndefinitelyPaused)) return true;
+    if (Boolean(prev.canPairWithNonParent ?? true) !== Boolean(next.canPairWithNonParent ?? true)) return true;
+    if (prev.ageGroup !== next.ageGroup) return true;
+
+    const prevParents = [...(prev.parentIds || [])].sort().join(',');
+    const nextParents = [...(next.parentIds || [])].sort().join(',');
+    if (prevParents !== nextParents) return true;
 
     const prevPriv = JSON.stringify(prev.privileges || {});
     const nextPriv = JSON.stringify(next.privileges || {});
@@ -170,6 +176,67 @@ export async function auditAndFlagIneligiblePartsForPublisher(
     }
     if (!rows || rows.length === 0) return out;
 
+    // Carrega todas as partes das semanas afetadas e o diretório completo para que
+    // `buildEligibilityContext` enxergue o parceiro da dupla (regras de gênero S-38 e M-14).
+    const affectedWeekIds = [...new Set(
+        (rows as Array<Record<string, unknown>>)
+            .map(r => String(r.week_id || ''))
+            .filter(Boolean)
+    )];
+    let weekPartsByWeek = new Map<string, WorkbookPart[]>();
+    if (affectedWeekIds.length > 0) {
+        const { data: weekRows } = await supabase
+            .from('workbook_parts')
+            .select('id, week_id, week_display, date, section, tipo_parte, modalidade, part_title, descricao, detalhes_parte, seq, funcao, raw_publisher_name, resolved_publisher_id, resolved_publisher_name, status')
+            .in('week_id', affectedWeekIds);
+        if (Array.isArray(weekRows)) {
+            for (const wr of weekRows as Array<Record<string, unknown>>) {
+                const wId = String(wr.week_id || '');
+                const tp = String(wr.tipo_parte || '');
+                const mapped: WorkbookPart = {
+                    id: String(wr.id),
+                    weekId: wId,
+                    weekDisplay: String(wr.week_display || wId),
+                    date: String(wr.date || wId),
+                    section: String(wr.section || ''),
+                    tipoParte: tp,
+                    modalidade: String(wr.modalidade || '') || getModalidadeFromTipo(tp, String(wr.section || '')),
+                    tituloParte: String(wr.part_title || ''),
+                    descricaoParte: String(wr.descricao || ''),
+                    detalhesParte: String(wr.detalhes_parte || ''),
+                    seq: Number(wr.seq || 0),
+                    funcao: String(wr.funcao || '') === 'Ajudante' ? 'Ajudante' : 'Titular',
+                    rawPublisherName: String(wr.raw_publisher_name || ''),
+                    resolvedPublisherId: wr.resolved_publisher_id ? String(wr.resolved_publisher_id) : undefined,
+                    resolvedPublisherName: wr.resolved_publisher_name ? String(wr.resolved_publisher_name) : undefined,
+                    status: String(wr.status || 'PROPOSTA') as WorkbookPart['status'],
+                    createdAt: nowIso,
+                };
+                const list = weekPartsByWeek.get(wId) || [];
+                list.push(mapped);
+                weekPartsByWeek.set(wId, list);
+            }
+        }
+    }
+
+    let publishersForContext: Publisher[] = options?.allPublishers
+        ? options.allPublishers.map(p => (p.id === publisher.id ? publisher : p))
+        : [publisher];
+    if (!options?.allPublishers) {
+        try {
+            const { data: pubRows } = await supabase.from('publishers').select('id, data');
+            if (Array.isArray(pubRows) && pubRows.length > 0) {
+                publishersForContext = pubRows.map(pr => {
+                    const id = String((pr as { id: unknown }).id);
+                    if (id === publisher.id) return publisher;
+                    return { id, ...((pr as { data?: Record<string, unknown> }).data || {}) } as Publisher;
+                });
+            }
+        } catch {
+            // fallback seguro: mantém [publisher]
+        }
+    }
+
     const newlyFlaggedParts: Array<{ part: WorkbookPart; reason: string; kind: 'removed' | 'privilege'; incidentId: string }> = [];
     const recoveredParts: Array<{ part: WorkbookPart; incidentId: string | null }> = [];
 
@@ -211,7 +278,8 @@ export async function auditAndFlagIneligiblePartsForPublisher(
         };
 
         const funcaoEnum = part.funcao === 'Ajudante' ? EnumFuncao.AJUDANTE : EnumFuncao.TITULAR;
-        const ctx = buildEligibilityContext(part, [], [publisher]);
+        const weekPartsForPart = weekPartsByWeek.get(part.weekId) || [part];
+        const ctx = buildEligibilityContext(part, weekPartsForPart, publishersForContext);
         const check = checkEligibility(
             publisher,
             part.modalidade as Parameters<typeof checkEligibility>[1],

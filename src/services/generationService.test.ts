@@ -1,8 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { WorkbookStatus } from '../types';
+import { WorkbookStatus, type Publisher } from '../types';
 import { buildWorkbookPart } from '../test/factories';
-import { shouldIncludePartForGeneration, excludeRegeneratedFromHistory, buildSyntheticHistoryRecord } from './generationService';
+import {
+    shouldIncludePartForGeneration,
+    excludeRegeneratedFromHistory,
+    buildSyntheticHistoryRecord,
+    findSanityCheckInvalidPartIds,
+} from './generationService';
 
 const requestedWeek = '2026-06-15';
 const today = new Date('2026-06-01T12:00:00');
@@ -101,4 +106,118 @@ test('buildSyntheticHistoryRecord mantém resolvedPublisherId íntegro para chec
     assert.equal(record.resolvedPublisherId, '23');
     assert.equal(record.resolvedPublisherName, 'Edmardo José Queiroz');
     assert.equal(record.weekId, requestedWeek);
+});
+
+test('findSanityCheckInvalidPartIds (Fase 0.5 / M-14): invalida par pré-preenchido de menor restrito com terceiro e preserva par com responsável', () => {
+    const basePub = {
+        gender: 'sister' as const,
+        condition: 'Publicador' as const,
+        phone: '',
+        isBaptized: false,
+        isServing: true,
+        isHelperOnly: false,
+        isNotQualified: false,
+        requestedNoParticipation: false,
+        isIndefinitelyPaused: false,
+        canPairWithFamily: true,
+        privileges: {
+            canGiveTalks: false,
+            canConductCBS: false,
+            canReadCBS: false,
+            canPray: false,
+            canPreside: false,
+            canGiveStudentTalks: false,
+        },
+        privilegesBySection: {
+            canParticipateInTreasures: false,
+            canParticipateInMinistry: true,
+            canParticipateInLife: false,
+        },
+        availability: { mode: 'always' as const, exceptionDates: [], availableDates: [] },
+        aliases: [],
+    };
+
+    const minor: Publisher = {
+        ...basePub,
+        id: 'pub-minor',
+        name: 'Sofia Ficticia',
+        ageGroup: 'Jovem',
+        canPairWithNonParent: false,
+        parentIds: ['pub-mom'],
+    };
+    const mom: Publisher = {
+        ...basePub,
+        id: 'pub-mom',
+        name: 'Lucia Mae',
+        ageGroup: 'Adulto',
+        canPairWithNonParent: true,
+        parentIds: [],
+    };
+    const outsider: Publisher = {
+        ...basePub,
+        id: 'pub-out',
+        name: 'Helena Terceira',
+        ageGroup: 'Adulto',
+        canPairWithNonParent: true,
+        parentIds: [],
+    };
+
+    // Par inválido: menor restrita como Titular + terceira como Ajudante
+    const badTitular = buildWorkbookPart({
+        id: 'p-bad-tit',
+        weekId: '2027-01-18',
+        date: '2027-01-18',
+        section: 'Faça Seu Melhor no Ministério',
+        tipoParte: 'Iniciando Conversas',
+        modalidade: 'Demonstração',
+        tituloParte: '4. Iniciando conversas',
+        seq: 4,
+        funcao: 'Titular',
+        status: WorkbookStatus.PROPOSTA,
+        resolvedPublisherId: 'pub-minor',
+        resolvedPublisherName: 'Sofia Nome Antigo', // valida resolução ID-first
+    });
+    const badHelper = buildWorkbookPart({
+        id: 'p-bad-ajud',
+        weekId: '2027-01-18',
+        date: '2027-01-18',
+        section: 'Faça Seu Melhor no Ministério',
+        tipoParte: 'Iniciando Conversas (Ajudante)',
+        modalidade: 'Demonstração',
+        tituloParte: '4. Iniciando conversas - Ajudante',
+        seq: 5,
+        funcao: 'Ajudante',
+        status: WorkbookStatus.PROPOSTA,
+        resolvedPublisherId: 'pub-out',
+        resolvedPublisherName: 'Helena Terceira',
+    });
+
+    // Par válido na semana seguinte: menor restrita como Titular + mãe como Ajudante
+    const goodTitular = buildWorkbookPart({
+        ...badTitular,
+        id: 'p-good-tit',
+        weekId: '2027-01-25',
+        date: '2027-01-25',
+        resolvedPublisherName: 'Sofia Ficticia',
+    });
+    const goodHelper = buildWorkbookPart({
+        ...badHelper,
+        id: 'p-good-ajud',
+        weekId: '2027-01-25',
+        date: '2027-01-25',
+        resolvedPublisherId: 'pub-mom',
+        resolvedPublisherName: 'Lucia Mae',
+    });
+
+    const allParts = [badTitular, badHelper, goodTitular, goodHelper];
+    const invalidIds = findSanityCheckInvalidPartIds(
+        allParts,
+        weekId => allParts.filter(p => p.weekId === weekId),
+        [minor, mom, outsider],
+    );
+
+    assert.equal(invalidIds.has('p-bad-tit'), true);
+    assert.equal(invalidIds.has('p-bad-ajud'), true);
+    assert.equal(invalidIds.has('p-good-tit'), false);
+    assert.equal(invalidIds.has('p-good-ajud'), false);
 });

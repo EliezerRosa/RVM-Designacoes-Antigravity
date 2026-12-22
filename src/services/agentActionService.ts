@@ -1305,6 +1305,25 @@ export const agentActionService = {
                         }
                     }
 
+                    const { unifiedActionService } = await import('./unifiedActionService');
+
+                    // Validação prévia de Hard Rules (ex.: Necessidades Locais, M-14 menor/restrito a pais)
+                    // ANTES mesmo de abrir modal de confirmação em semana publicada.
+                    if (resolvedName) {
+                        const resolvedPubObj =
+                            (publisherId ? publishers.find(p => p.id === publisherId) : undefined) ||
+                            publishers.find(p => p.name === resolvedName);
+                        try {
+                            await unifiedActionService.validateHardRules(targetPart.id, resolvedName, resolvedPubObj);
+                        } catch (hardErr: unknown) {
+                            const errMsg = hardErr instanceof Error ? hardErr.message : String(hardErr);
+                            return {
+                                success: false,
+                                message: `❌ Designação BLOQUEADA para "${targetPart.tituloParte || targetPart.tipoParte}". Motivo: ${errMsg}`,
+                            };
+                        }
+                    }
+
                     const oldPublisherName = targetPart.resolvedPublisherName || targetPart.rawPublisherName;
                     if (resolvedName && oldPublisherName && oldPublisherName !== resolvedName) {
                         const { isWeekPublished } = await import('./weekPublishService');
@@ -1331,8 +1350,6 @@ export const agentActionService = {
                     if (resolvedName) {
                         undoService.captureSingle(targetPart, `Agente: Designar ${resolvedName}`);
                     }
-
-                    const { unifiedActionService } = await import('./unifiedActionService');
                     let actionResult;
                     if (resolvedName) {
                         actionResult = await unifiedActionService.executeDesignation(

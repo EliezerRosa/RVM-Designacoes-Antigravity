@@ -24,9 +24,16 @@ function hasImpedimentCausingChange(old: Publisher, updated: Publisher): boolean
     if (old.isServing !== updated.isServing) return true;
     if (old.isNotQualified !== updated.isNotQualified) return true;
     if (old.requestedNoParticipation !== updated.requestedNoParticipation) return true;
+    if (old.isIndefinitelyPaused !== updated.isIndefinitelyPaused) return true;
     if (old.isHelperOnly !== updated.isHelperOnly) return true;
     if (old.gender !== updated.gender) return true;
     if (old.isBaptized !== updated.isBaptized) return true;
+    if (old.ageGroup !== updated.ageGroup) return true;
+    if (Boolean(old.canPairWithNonParent ?? true) !== Boolean(updated.canPairWithNonParent ?? true)) return true;
+    if (JSON.stringify([...(old.parentIds || [])].sort()) !== JSON.stringify([...(updated.parentIds || [])].sort())) return true;
+    const oldExt = [...(old.canonicalProfile?.extendedPrivileges || [])].sort().join(',');
+    const newExt = [...(updated.canonicalProfile?.extendedPrivileges || [])].sort().join(',');
+    if (oldExt !== newExt) return true;
 
     // Privilégios gerais
     const op = old.privileges || ({} as Partial<Publisher['privileges']>);
@@ -82,11 +89,12 @@ export function findPublisherImpediments(
     // Atalho: se nenhum campo relevante mudou, não há o que verificar
     if (!hasImpedimentCausingChange(oldPublisher, updatedPublisher)) return [];
 
-    // Partes atribuídas a este publicador em semanas atuais ou futuras
+    // Partes atribuídas a este publicador em semanas atuais ou futuras (ID-first + fallback nome)
     const name = updatedPublisher.name.trim().toLowerCase();
     const futureParts = allParts.filter(p => {
+        const matchesId = Boolean(p.resolvedPublisherId && p.resolvedPublisherId === updatedPublisher.id);
         const assigned = (p.resolvedPublisherName || '').trim().toLowerCase();
-        if (assigned !== name) return false;
+        if (!matchesId && assigned !== name) return false;
         if (p.weekId < todayWeekId) return false;
         // Ignorar partes já concluídas ou canceladas
         if (p.status === 'CONCLUIDA' || p.status === 'CANCELADA') return false;

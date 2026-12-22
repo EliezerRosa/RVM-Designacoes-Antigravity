@@ -13,8 +13,9 @@
  * - Notificação de mudanças (via retorno ou events)
  */
 
-import type { WorkbookPart } from '../types';
-import { checkEligibility } from './eligibilityService';
+import type { Publisher, WorkbookPart } from '../types';
+import { EnumFuncao, EnumModalidade } from '../types';
+import { checkEligibility, type EligibilityContext } from './eligibilityService';
 import { isBlocked, getBlockInfo } from './cooldownService';
 import { workbookAssignmentService } from './workbookAssignmentService';
 import { workbookLifecycleService } from './workbookLifecycleService';
@@ -28,6 +29,62 @@ export interface ActionResult {
     part?: WorkbookPart;
     error?: string;
     warnings?: string[];
+}
+
+/**
+ * Avalia regras estruturais inegociáveis (Hard Rules) sem acesso ao banco.
+ * Qualquer retorno não-nulo representa violação que DEVE bloquear todas as fontes (MANUAL, AGENT, BATCH).
+ */
+export function checkHardRuleViolation(
+    publisher: Publisher,
+    context: EligibilityContext & { modalidade?: string; funcao?: typeof EnumFuncao[keyof typeof EnumFuncao] }
+): string | null {
+    const modalidade = (context.modalidade || '').toString();
+    const isNecessidadesLocais = modalidade === 'Necessidades Locais';
+
+    if (isNecessidadesLocais) {
+        const cond = (publisher.condition || '').toString();
+        const isAnciao = cond === 'Ancião' || cond === 'Anciao';
+        if (!isAnciao) {
+            return `[Hard Rule] "Necessidades Locais" é exclusivo para Anciãos. ${publisher.name} (${cond || 'sem condição'}) não pode ser designado.`;
+        }
+    }
+
+    // M-14: Proteção bidirecional absoluta de menores/restritos a pais (canPairWithNonParent === false)
+    const isDemoOrHelper = modalidade === EnumModalidade.DEMONSTRACAO || context.funcao === EnumFuncao.AJUDANTE;
+    if (isDemoOrHelper) {
+        if (publisher.canPairWithNonParent === false && (!publisher.parentIds || publisher.parentIds.length === 0)) {
+            return `[Hard Rule M-14] ${publisher.name} está restrito(a) a atuar apenas com pais/responsáveis, mas não há responsáveis vinculados no cadastro.`;
+        }
+
+        if (context.funcao === EnumFuncao.AJUDANTE) {
+            if (context.titularCanPairWithNonParent === false && !(context.titularParentIds || []).includes(publisher.id)) {
+                return `[Hard Rule M-14] O titular desta demonstração só pode parear com pais/responsáveis cadastrados (${publisher.name} não consta na família).`;
+            }
+            if (
+                publisher.canPairWithNonParent === false &&
+                (context.titularPublisherId || context.titularGender) &&
+                !(context.titularPublisherId && (publisher.parentIds || []).includes(context.titularPublisherId))
+            ) {
+                return `[Hard Rule M-14] ${publisher.name} só pode atuar como ajudante com pais/responsáveis cadastrados.`;
+            }
+        } else if (context.assistantPublisherId || context.assistantGender) {
+            if (
+                publisher.canPairWithNonParent === false &&
+                !(context.assistantPublisherId && (publisher.parentIds || []).includes(context.assistantPublisherId))
+            ) {
+                return `[Hard Rule M-14] ${publisher.name} só pode atuar como titular com pais/responsáveis cadastrados.`;
+            }
+            if (
+                context.assistantCanPairWithNonParent === false &&
+                !(context.assistantParentIds || []).includes(publisher.id)
+            ) {
+                return `[Hard Rule M-14] O ajudante desta demonstração só pode parear com pais/responsáveis cadastrados (${publisher.name} não consta na família).`;
+            }
+        }
+    }
+
+    return null;
 }
 
 export const unifiedActionService = {
@@ -191,21 +248,13 @@ export const unifiedActionService = {
      *
      * Regras atuais:
      *  - Necessidades Locais: somente Anciãos podem ser designados.
+     *  - M-14: menores/restritos (canPairWithNonParent === false) só pareiam com pais/responsáveis cadastrados.
      */
     async validateHardRules(partId: string, publisherName: string, publisherOverride?: Awaited<ReturnType<typeof unifiedActionContextService.resolvePublisherByName>>): Promise<void> {
         const { publisher, context } = await unifiedActionContextService.buildEligibilityContext(partId, publisherName, publisherOverride || undefined);
-
-        const modalidade = (context.modalidade || '').toString();
-        const isNecessidadesLocais = modalidade === 'Necessidades Locais';
-
-        if (isNecessidadesLocais) {
-            const cond = (publisher.condition || '').toString();
-            const isAnciao = cond === 'Ancião' || cond === 'Anciao';
-            if (!isAnciao) {
-                throw new Error(
-                    `[Hard Rule] "Necessidades Locais" é exclusivo para Anciãos. ${publisher.name} (${cond || 'sem condição'}) não pode ser designado.`
-                );
-            }
+        const violation = checkHardRuleViolation(publisher, context);
+        if (violation) {
+            throw new Error(violation);
         }
     },
 
