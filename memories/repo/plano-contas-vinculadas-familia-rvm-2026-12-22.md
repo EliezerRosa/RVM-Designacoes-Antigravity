@@ -1,8 +1,8 @@
 # Plano de Arquitetura — Contas Vinculadas e Delegação Familiar no RVM (Multi-UI)
 
 > **Data**: 2026-12-22  
-> **Status**: **SOMENTE PLANO** (memória permanente de projeto — **não implementado**, aguardando autorização futura)  
-> **Escopo**: Permitir que familiares autorizados (cônjuges e pais/responsáveis) consultem e executem ações legítimas em nome de outro membro da família (confirmação/recusa de designações RVM e de apoio, envio de relatório S-4, registro de ausências) com governança explícita, auditoria 5 W's e impacto medido nas **4 UIs (UI 1, UI 2, UI 3 e UI 4)**.
+> **Status**: **ONDAS D0, D1 e D2 IMPLEMENTADAS E VALIDADAS (`2026-12-22`)** · **Onda D3 opcional/adiada**  
+> **Escopo**: Permitir que familiares autorizados (cônjuges e pais/responsáveis) consultem e executem ações legítimas em nome de outro membro da família (confirmação/recusa de designações RVM e de apoio, envio de relatório S-4, registro de ausências) com governança explícita, auditoria 5 W's e impacto entregue nas **4 UIs (UI 1, UI 2, UI 3 e UI 4)**.
 
 ---
 
@@ -87,9 +87,9 @@ Uma auditoria direta no banco em produção e no grafo de código confirmou que 
 
 ---
 
-## 5. Decisões Prévias Necessárias Antes de Iniciar (Quando Autorizado)
+## 5. Decisões Aprovadas e Aplicadas (`2026-12-22`)
 
-1. **Escopo inicial de permissões**: ativar todas as 3 já existentes (`confirm`, `report`, `absence`) ou começar apenas por `confirm` + `absence`?
-2. **Recusa por delegado em parte já confirmada (`DESIGNADA`)**: aceitar diretamente (notificando o titular) ou reter para confirmação manual da liderança?
-3. **Inversão bilateral FSM (`Titular → Ajudante`)**: manter exclusiva do próprio titular/parceiro ou liberar para pais de menores sem conta?
-4. **Prioridade de UI**: iniciar pela gestão Admin/Secretário (UI 1 / UI 4) + uso pessoal no Celular (UI 3), deixando Conversa (UI 2) para a segunda fatia?
+1. **Escopo inicial de permissões**: **Aprovado — todas as 3 permissões** (`can_confirm_assignments`, `can_submit_report`, `can_register_absence`), informadas explicitamente no RPC `secretariat_set_family_delegation`.
+2. **Recusa por delegado em parte já confirmada (`DESIGNADA`)**: **Aprovado — retenção para revisão humana da liderança** (`status` mantido como `'DESIGNADA'`, `needs_reassignment = TRUE`, `reassignment_kind = 'refusal'`, `reassignment_resolution = 'manual_decision'`, sino Admin + recibo espelho WhatsApp), implementada na migration `20261222181849_family_delegation_d0_d1.sql`.
+3. **Inversão bilateral FSM (`Titular → Ajudante`)**: **Aprovado — mantida estritamente exclusiva do próprio titular/parceiro afetado** (jamais delegável; travada em `DELEGABLE_SELF_ACTION_IDS`, UI 2, UI 3, UI 4 e Edge Functions `request-fsm-role-inversion`/`respond-fsm-role-inversion`).
+4. **Prioridade de UI**: **Aprovado — Ondas D0 + D1 + D2 entregues juntas** (SQL `20261222181849_family_delegation_d0_d1.sql`, `@rvm/core` com `122` ações DAV — `+directory.listFamilyDelegations`, `+self.getFamilyContext`, `+self.setFamilyDelegation` —, UI 1 `PublisherDelegationsPanel`, UI 2 `familyDelegationHelper`/`cardPlanner`/`l0Grammar`/`MicroPanel`, UI 3 `FamilyContextBar`/`MyFamilyDelegationCard`/`ActionRunnerSheet`/`MobileMyAssignmentsPanel`, UI 4 `FamilyContextSwitcher`/`PublisherDelegationsSection`). **Onda D3** (fallback WhatsApp para menores sem telefone próprio) mantida como opcional/futura.

@@ -12,6 +12,7 @@ import {
     getCircuitOverseerVisitPackage,
     getCongregationS10Analysis,
     getPublisherS21Card,
+    listFamilyContext,
     listMissingMonthlyReports,
     listMonthS4Reports,
     queryS88Summary,
@@ -187,6 +188,61 @@ export async function runDirectorySetFamilyDelegation(
         {
             ...options,
             target: options.target || { targetPublisherId: input.delegatorPublisherId },
+        }
+    );
+}
+
+export async function runDirectoryListFamilyDelegations(
+    params: { targetPublisherId?: string | null } = {},
+    actor: ActionActorContext,
+    options: ActionExecutionOptions = {},
+    deps: SecretariatDataSource = supabaseSecretariatDataSource
+) {
+    return executeAtomicAction(
+        'directory.listFamilyDelegations',
+        params,
+        actor,
+        async (payload) => listFamilyContext(payload.targetPublisherId ?? null, deps),
+        {
+            ...options,
+            target: options.target || { targetPublisherId: params.targetPublisherId ?? null },
+        }
+    );
+}
+
+export async function runSelfGetFamilyContext(
+    params: Record<string, never> = {},
+    actor: ActionActorContext,
+    options: ActionExecutionOptions = {},
+    deps: SecretariatDataSource = supabaseSecretariatDataSource
+) {
+    return executeAtomicAction(
+        'self.getFamilyContext',
+        params,
+        actor,
+        async () => listFamilyContext(actor.actorPublisherId ?? null, deps),
+        {
+            ...options,
+            target: options.target || { targetPublisherId: actor.actorPublisherId ?? null },
+        }
+    );
+}
+
+export async function runSelfSetFamilyDelegation(
+    input: Omit<FamilyDelegationInput, 'delegatorPublisherId'> & { readonly delegatorPublisherId?: string },
+    actor: ActionActorContext,
+    options: ActionExecutionOptions = {},
+    deps: SecretariatDataSource = supabaseSecretariatDataSource
+) {
+    const delegatorId = (input.delegatorPublisherId || actor.actorPublisherId || '').trim();
+    return executeAtomicAction(
+        'self.setFamilyDelegation',
+        { ...input, delegatorPublisherId: delegatorId },
+        actor,
+        async (payload) => setFamilyDelegation(payload, deps),
+        {
+            ...options,
+            target: options.target || { targetPublisherId: delegatorId || null },
         }
     );
 }

@@ -803,7 +803,7 @@ export function parseL0Grammar(rawText: string): L0ParseResult {
     };
   }
   if (
-    /\b(inverter\s+(?:minha\s+)?(?:parte|papel|papeis|demonstracao)|trocar\s+(?:minha\s+parte\s+)?(?:para|pra|p\/)\s+ajudante|passar\s+(?:para|pra)\s+ajudante|pedir\s+inversao|solicitar\s+inversao|virar\s+ajudante)\b/.test(
+    /\b(inverter\s+(?:a\s+|minha\s+)?(?:parte|papel|papeis|demonstracao)|trocar\s+(?:a\s+|minha\s+)?(?:parte\s+)?(?:para|pra|p\/)\s+ajudante|passar\s+(?:para|pra)\s+ajudante|pedir\s+inversao|solicitar\s+inversao|virar\s+ajudante)\b/.test(
       norm
     )
   ) {
@@ -1063,6 +1063,21 @@ export function parseL0Grammar(rawText: string): L0ParseResult {
       intentId: 'proactive-briefing',
       slots,
       confidence: 0.95,
+      resolvedBy: 'l0-grammar',
+      rawText,
+    };
+  }
+
+  // 14b. Contexto de delegação familiar / contas vinculadas
+  if (
+    /\b(minha\s+familia|delegac(?:ao|oes)\s+familiar(?:es)?|contas\s+vinculadas|quem\s+(?:eu\s+)?posso\s+representar|quem\s+pode\s+agir\s+por\s+mim)\b/.test(
+      norm
+    )
+  ) {
+    return {
+      intentId: 'self-family-context',
+      slots,
+      confidence: 0.96,
       resolvedBy: 'l0-grammar',
       rawText,
     };

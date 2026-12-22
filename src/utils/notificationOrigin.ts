@@ -115,6 +115,9 @@ export function resolveBellNotificationOriginLabel(
     if (src === 'mobile') {
         return `${labels.internal} (Mobile)`;
     }
+    if (src === 'family_delegate') {
+        return `${labels.internal} (Delegação Familiar)`;
+    }
     return labels.internal;
 }
 

@@ -299,7 +299,7 @@ export interface RespondFsmRoleInversionResult {
 
 export interface LifecycleDataSource {
   getWeekBoard(params: { weekId?: string | null; limit?: number }): Promise<WeekAssignmentBoard>;
-  listMyUpcomingParts?(): Promise<AssignmentBoardRow[]>;
+  listMyUpcomingParts?(targetPublisherId?: string | null): Promise<AssignmentBoardRow[]>;
   explainPart(partId: string): Promise<AssignmentPartExplanation>;
   recordExplanation(input: RecordExplanationInput): Promise<RecordExplanationResult>;
   getRotationAuditMatrix(params: { monthsBack?: number }): Promise<RotationAuditMatrix>;

@@ -953,6 +953,21 @@ export const CONVERSA_INTENTS: readonly IntentContract[] = [
       'status da inversão de papéis',
     ],
   },
+  {
+    intentId: 'self-family-context',
+    title: 'Consultar minha família e delegações familiares ativas',
+    category: 'query',
+    actionType: 'FETCH_DATA',
+    atomicActionId: 'self.getFamilyContext',
+    slots: [],
+    cardType: 'micro-panel',
+    risk: 'low',
+    examplePhrases: [
+      'minha família',
+      'quem posso representar',
+      'ver delegações familiares',
+    ],
+  },
 ] as const;
 
 export type ConversaIntentId = (typeof CONVERSA_INTENTS)[number]['intentId'];

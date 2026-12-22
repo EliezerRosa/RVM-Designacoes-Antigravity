@@ -13,6 +13,7 @@ import {
 import { curatorKnowledgeBaseService, type CuratorProfile } from '../services/curatorKnowledgeBaseService'
 import { congregationRoleService, type CongregationRole } from '../services/congregationRoleService'
 import { RoleManagerModal } from './admin/RoleManagerModal'
+import { PublisherDelegationsPanel } from './admin/PublisherDelegationsPanel'
 
 type PrivilegeDomainTab = 'midweek' | 'weekend' | 'support' | 'field_cleaning'
 
@@ -686,6 +687,13 @@ export default function PublisherForm({ publisher, publishers, onSave, onCancel 
                                 </div>
                             );
                         })()}
+
+                        {/* Delegações Familiares (Contas Vinculadas — DAV) */}
+                        <PublisherDelegationsPanel
+                            publisherId={formData.id}
+                            publisherName={formData.name}
+                            publishers={publishers}
+                        />
 
                         {/* Perfis Sintéticos Curador IA (Multi-Seleção) */}
                         <div style={{

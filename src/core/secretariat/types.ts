@@ -166,6 +166,46 @@ export interface FamilyDelegationResult {
     readonly isActive: boolean;
 }
 
+export interface FamilyDelegatorItem {
+    readonly id: string;
+    readonly delegatorPublisherId: string;
+    readonly delegatorName: string;
+    readonly canConfirmAssignments: boolean;
+    readonly canSubmitReport: boolean;
+    readonly canRegisterAbsence: boolean;
+    readonly isActive: boolean;
+    readonly notes: string | null;
+    readonly updatedAt: string | null;
+}
+
+export interface FamilyDelegateItem {
+    readonly id: string;
+    readonly delegatePublisherId: string;
+    readonly delegateName: string;
+    readonly canConfirmAssignments: boolean;
+    readonly canSubmitReport: boolean;
+    readonly canRegisterAbsence: boolean;
+    readonly isActive: boolean;
+    readonly notes: string | null;
+    readonly updatedAt: string | null;
+}
+
+export type FamilyRelationshipKind = 'spouse' | 'parent' | 'child';
+
+export interface FamilySuggestionItem {
+    readonly publisherId: string;
+    readonly publisherName: string;
+    readonly relationship: FamilyRelationshipKind;
+}
+
+export interface FamilyContextData {
+    readonly actorPublisherId: string | null;
+    readonly targetPublisherId: string | null;
+    readonly delegators: readonly FamilyDelegatorItem[];
+    readonly delegates: readonly FamilyDelegateItem[];
+    readonly suggestions: readonly FamilySuggestionItem[];
+}
+
 export interface NotificationRecipientInput {
     readonly areaCode: string;
     readonly publisherId: string;
@@ -414,6 +454,7 @@ export interface SecretariatDataSource {
     closeMonthRpc(input: MonthClosureInput): Promise<MonthClosureResult>;
     upsertEmergencyContactRpc(input: EmergencyContactInput): Promise<EmergencyContactResult>;
     setFamilyDelegationRpc(input: FamilyDelegationInput): Promise<FamilyDelegationResult>;
+    listFamilyContextRpc?(targetPublisherId?: string | null): Promise<FamilyContextData>;
     setNotificationRecipientRpc(input: NotificationRecipientInput): Promise<NotificationRecipientResult>;
     recordFormInstanceRpc(
         input: FormInstanceInput & { readonly renderHash: string }

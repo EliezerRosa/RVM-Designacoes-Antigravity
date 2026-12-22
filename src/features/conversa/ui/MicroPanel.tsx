@@ -27,6 +27,11 @@ export const MicroPanel: React.FC<MicroPanelProps> = ({
     return (
       <div className="cv-card" style={{ borderColor: 'var(--cv-warning)' }}>
         <div className="cv-card-title">⚠️ {cardData.title}</div>
+        {cardData.subtitle && (
+          <div style={{ fontSize: '13px', fontWeight: 600, color: '#0284c7', marginTop: '4px' }}>
+            {cardData.subtitle}
+          </div>
+        )}
         <p style={{ margin: '8px 0 16px 0', fontSize: '16px' }}>{cardData.description}</p>
         <div style={{ display: 'flex', gap: '10px' }}>
           <button
@@ -56,6 +61,11 @@ export const MicroPanel: React.FC<MicroPanelProps> = ({
     return (
       <div className="cv-card">
         <div className="cv-card-title">📅 {cardData.title}</div>
+        {cardData.subtitle && (
+          <div style={{ fontSize: '13px', fontWeight: 600, color: '#0284c7', marginBottom: '8px' }}>
+            {cardData.subtitle}
+          </div>
+        )}
         <div className="cv-list">
           {items.map((item) => (
             <div key={item.partId} className="cv-list-item">

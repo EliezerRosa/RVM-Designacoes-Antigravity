@@ -48,11 +48,14 @@ export const supabaseLifecycleDataSource: LifecycleDataSource = {
     return data as WeekAssignmentBoard;
   },
 
-  async listMyUpcomingParts() {
+  async listMyUpcomingParts(targetPublisherId?: string | null) {
     const todayMonday = getTodayMondayIso();
-    const { data: rpcData, error: rpcErr } = await supabase.rpc('get_my_workbook_parts');
+    const cleanTarget = targetPublisherId?.trim() || null;
+    const { data: rpcData, error: rpcErr } = cleanTarget
+      ? await supabase.rpc('get_family_workbook_parts', { p_target_publisher_id: cleanTarget })
+      : await supabase.rpc('get_my_workbook_parts');
     if (rpcErr || !Array.isArray(rpcData)) {
-      throw new Error(rpcErr?.message || 'Não foi possível consultar suas designações.');
+      throw new Error(rpcErr?.message || 'Não foi possível consultar designações.');
     }
 
     const rawParts = (rpcData as Array<Record<string, unknown>>)

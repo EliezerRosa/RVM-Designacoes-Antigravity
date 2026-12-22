@@ -13,13 +13,17 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   runMidweekListFsmRoleInversions,
   runSelfConfirmOrRefuseAssignment,
+  runSelfGetFamilyContext,
   runSelfQueryMyAssignments,
   runSelfRequestFsmRoleInversion,
   runSelfRespondFsmRoleInversion,
   type ActionActorContext,
 } from '../../../core/actions';
 import type { AssignmentBoardRow, FsmRoleInversionRequestRecord } from '../../../core/lifecycle';
+import type { FamilyContextData } from '../../../core/secretariat';
 import type { LauncherAgendaEvent } from '../launcher';
+import { FamilyContextBar } from './FamilyContextBar';
+import { MyFamilyDelegationCard } from './MyFamilyDelegationCard';
 
 function formatDateBr(raw?: string | null): string {
   if (!raw) return '—';
@@ -85,6 +89,35 @@ export function MobileMyAssignmentsPanel({
   const [manualDecision, setManualDecision] = useState<'confirmed' | 'refused'>('confirmed');
 
   const selfPubId = actor.actorPublisherId ? String(actor.actorPublisherId) : '';
+  const [familyContext, setFamilyContext] = useState<FamilyContextData | null>(null);
+  const [activeTargetId, setActiveTargetId] = useState<string>(selfPubId);
+
+  useEffect(() => {
+    if (selfPubId && !activeTargetId) {
+      setActiveTargetId(selfPubId);
+    }
+  }, [activeTargetId, selfPubId]);
+
+  const confirmableDelegators = (familyContext?.delegators || []).filter(
+    (d) => d.isActive && d.canConfirmAssignments
+  );
+  const effectiveTargetId = activeTargetId || selfPubId;
+  const isActingAsDelegate = Boolean(selfPubId && effectiveTargetId && effectiveTargetId !== selfPubId);
+  const activeDelegator = isActingAsDelegate
+    ? confirmableDelegators.find((d) => d.delegatorPublisherId === effectiveTargetId) || null
+    : null;
+
+  const loadFamilyContext = useCallback(async () => {
+    if (!selfPubId) return;
+    const res = await runSelfGetFamilyContext({}, actor, { shell: 'mobile' });
+    if (res.ok && res.data) {
+      setFamilyContext(res.data);
+    }
+  }, [actor, selfPubId]);
+
+  useEffect(() => {
+    void loadFamilyContext();
+  }, [loadFamilyContext]);
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -92,12 +125,18 @@ export function MobileMyAssignmentsPanel({
       const [partsRes, invRes] = await Promise.all([
         mode === 'inversions'
           ? Promise.resolve({ ok: true, data: [] as AssignmentBoardRow[] })
-          : runSelfQueryMyAssignments({}, actor, { shell: 'mobile' }),
-        runMidweekListFsmRoleInversions(
-          { status: mode === 'inversions' ? 'all' : 'pending' },
-          actor,
-          { shell: 'mobile' }
-        ),
+          : runSelfQueryMyAssignments(
+              effectiveTargetId ? { publisherId: effectiveTargetId } : {},
+              actor,
+              { shell: 'mobile' }
+            ),
+        isActingAsDelegate
+          ? Promise.resolve({ ok: true, data: [] as FsmRoleInversionRequestRecord[] })
+          : runMidweekListFsmRoleInversions(
+              { status: mode === 'inversions' ? 'all' : 'pending' },
+              actor,
+              { shell: 'mobile' }
+            ),
       ]);
 
       if (partsRes.ok && Array.isArray(partsRes.data)) {
@@ -109,7 +148,7 @@ export function MobileMyAssignmentsPanel({
     } finally {
       setLoading(false);
     }
-  }, [actor, mode]);
+  }, [actor, effectiveTargetId, isActingAsDelegate, mode]);
 
   useEffect(() => {
     void reload();
@@ -139,7 +178,7 @@ export function MobileMyAssignmentsPanel({
         const res = await runSelfConfirmOrRefuseAssignment(
           {
             partId: pendingAction.part.id,
-            publisherId: actor.actorPublisherId,
+            publisherId: effectiveTargetId || actor.actorPublisherId,
             response: 'confirmed',
           },
           actor,
@@ -147,7 +186,11 @@ export function MobileMyAssignmentsPanel({
         );
         setFeedback({
           ok: res.ok,
-          text: res.ok ? '✅ Designação confirmada com sucesso!' : res.error || 'Falha ao confirmar designação.',
+          text: res.ok
+            ? isActingAsDelegate && activeDelegator
+              ? `✅ Designação confirmada em nome de ${activeDelegator.delegatorName}!`
+              : '✅ Designação confirmada com sucesso!'
+            : res.error || 'Falha ao confirmar designação.',
         });
         if (res.ok) {
           onDataMutated?.();
@@ -157,17 +200,22 @@ export function MobileMyAssignmentsPanel({
         const res = await runSelfConfirmOrRefuseAssignment(
           {
             partId: pendingAction.part.id,
-            publisherId: actor.actorPublisherId,
+            publisherId: effectiveTargetId || actor.actorPublisherId,
             response: 'refused',
             reason: refusalReason.trim() || 'Não poderei realizar a designação (informado via Mobile).',
           },
           actor,
           { shell: 'mobile', confirmed: true }
         );
+        const retained = Boolean(res.data && (res.data as Record<string, unknown>).retained_for_leadership === true);
         setFeedback({
           ok: res.ok,
           text: res.ok
-            ? '❌ Indisponibilidade registrada. Os responsáveis serão avisados.'
+            ? retained && activeDelegator
+              ? `⚠️ Recusa de parte já confirmada registrada em nome de ${activeDelegator.delegatorName} e retida para revisão da liderança.`
+              : isActingAsDelegate && activeDelegator
+                ? `❌ Indisponibilidade registrada em nome de ${activeDelegator.delegatorName}. Os responsáveis serão avisados.`
+                : '❌ Indisponibilidade registrada. Os responsáveis serão avisados.'
             : res.error || 'Falha ao registrar indisponibilidade.',
         });
         if (res.ok) {
@@ -255,7 +303,20 @@ export function MobileMyAssignmentsPanel({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      {loading ? <p style={{ fontSize: 12.5, color: 'var(--mob-muted)', margin: 0 }}>Carregando suas designações…</p> : null}
+      {mode !== 'inversions' ? (
+        <FamilyContextBar
+          selfPublisherId={selfPubId}
+          delegators={confirmableDelegators}
+          selectedPublisherId={effectiveTargetId}
+          onSelect={(nextId) => {
+            setPendingAction(null);
+            setFeedback(null);
+            setActiveTargetId(nextId);
+          }}
+        />
+      ) : null}
+
+      {loading ? <p style={{ fontSize: 12.5, color: 'var(--mob-muted)', margin: 0 }}>Carregando designações…</p> : null}
 
       {feedback ? (
         <div className={feedback.ok ? 'rvm-alert-ok' : 'rvm-alert-err'}>{feedback.text}</div>
@@ -277,14 +338,14 @@ export function MobileMyAssignmentsPanel({
           <div style={{ fontSize: 12.5, lineHeight: 1.45 }}>
             {pendingAction.kind === 'confirm' && (
               <>
-                ✅ Confirmar presença em{' '}
+                ✅ Confirmar presença{isActingAsDelegate && activeDelegator ? ` em nome de ${activeDelegator.delegatorName}` : ''} em{' '}
                 <strong>{pendingAction.part.part_title || pendingAction.part.tipo_parte}</strong> (
                 {formatDateBr(pendingAction.part.part_date || pendingAction.part.week_id)})?
               </>
             )}
             {pendingAction.kind === 'refuse' && (
               <>
-                ❌ Informar que não poderá realizar{' '}
+                ❌ Informar que {isActingAsDelegate && activeDelegator ? `${activeDelegator.delegatorName} não poderá` : 'não poderá'} realizar{' '}
                 <strong>{pendingAction.part.part_title || pendingAction.part.tipo_parte}</strong> (
                 {formatDateBr(pendingAction.part.part_date || pendingAction.part.week_id)})?
               </>
@@ -414,7 +475,8 @@ export function MobileMyAssignmentsPanel({
               const pendingAsTitular = pendingRequestedByPartId.get(part.id);
               const pendingAsPartner = pendingForPartnerByPartId.get(part.id);
               const canInvert = Boolean(
-                isTitular &&
+                !isActingAsDelegate &&
+                  isTitular &&
                   !isRefused &&
                   !pendingAsTitular &&
                   isFsmDemoRow(part) &&
@@ -700,6 +762,14 @@ export function MobileMyAssignmentsPanel({
           )}
         </>
       )}
+
+      {mode === 'assignments' ? (
+        <MyFamilyDelegationCard
+          actor={actor}
+          context={familyContext}
+          onUpdated={loadFamilyContext}
+        />
+      ) : null}
     </div>
   );
 }

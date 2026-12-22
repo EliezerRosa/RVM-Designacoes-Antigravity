@@ -45,11 +45,17 @@ import {
   runPwListLocations,
   runPwListShifts,
   runReportGetS10Analysis,
+  runSelfGetFamilyContext,
   runSelfQueryMyAssignments,
   runSelfRequestFsmRoleInversion,
   runWeekendListSpeakers,
 } from '../../../core/actions';
-import { resolveDefaultPendingReportPeriod, type MeetingAttendanceType } from '../../../core/secretariat';
+import {
+  resolveDefaultPendingReportPeriod,
+  type FamilyDelegatorItem,
+  type MeetingAttendanceType,
+} from '../../../core/secretariat';
+import { buildFamilyActingBadge, resolveDelegatedFamilyTarget } from './familyDelegationHelper';
 import type { SupportScheduleTypeCode } from '../../../core/schedules';
 import type { UiShellKey } from '../../../core/directory/capabilityResolver';
 
@@ -63,6 +69,7 @@ export interface PlanUserContext {
   publisherId?: string | null;
   publisherName?: string | null;
   isAdmin?: boolean;
+  familyDelegators?: readonly FamilyDelegatorItem[];
 }
 
 export interface CardPlannerPorts {
@@ -112,6 +119,7 @@ export interface CardPlannerPorts {
     requestFsmRoleInversion?: typeof runSelfRequestFsmRoleInversion;
     listFsmRoleInversions?: typeof runMidweekListFsmRoleInversions;
     queryMyAssignments?: typeof runSelfQueryMyAssignments;
+    getFamilyContext?: typeof runSelfGetFamilyContext;
   };
   secretariat?: Partial<SecretariatPortInterface>;
   schedules?: Partial<SchedulesPortInterface>;
@@ -154,13 +162,37 @@ function resolveTargetPerson(
   resolvedPerson: Publisher | undefined,
   rawText: string,
   context: ConversaContextState,
-  userContext: PlanUserContext
-): { id?: string; name?: string; isSelf: boolean } {
+  userContext: PlanUserContext,
+  personNameSlot?: string
+): { id?: string; name?: string; isSelf: boolean; isDelegatedFamily?: boolean } {
   if (resolvedPerson) {
+    const isSelf = Boolean(userContext.publisherId && resolvedPerson.id === userContext.publisherId);
+    const isDelegated =
+      !isSelf &&
+      Boolean(
+        userContext.familyDelegators?.some(
+          (d) => d.isActive && d.delegatorPublisherId === resolvedPerson.id
+        )
+      );
     return {
       id: resolvedPerson.id,
       name: resolvedPerson.name,
-      isSelf: Boolean(userContext.publisherId && resolvedPerson.id === userContext.publisherId),
+      isSelf,
+      isDelegatedFamily: isDelegated,
+    };
+  }
+
+  const delegatedMatch = resolveDelegatedFamilyTarget(
+    rawText,
+    personNameSlot,
+    userContext.familyDelegators
+  );
+  if (delegatedMatch) {
+    return {
+      id: delegatedMatch.delegatorPublisherId,
+      name: delegatedMatch.delegatorName,
+      isSelf: false,
+      isDelegatedFamily: true,
     };
   }
 
@@ -747,7 +779,19 @@ export async function planTurn(
     }
     resolvedPerson = pRes.person;
     if (!resolvedPerson) {
-      explicitPersonNotFound = true;
+      const delegatedFallback = resolveDelegatedFamilyTarget(
+        nlu.rawText,
+        nlu.slots.personName,
+        userContext.familyDelegators
+      );
+      if (delegatedFallback) {
+        resolvedPerson = {
+          id: delegatedFallback.delegatorPublisherId,
+          name: delegatedFallback.delegatorName,
+        } as Publisher;
+      } else {
+        explicitPersonNotFound = true;
+      }
     }
   }
 
@@ -2332,8 +2376,20 @@ export async function planTurn(
 
   if (nlu.intentId === 'secretariat-submit-s4') {
     const norm = normText(nlu.rawText);
-    const targetPubId = resolvedPerson?.id || userContext.publisherId;
-    const targetPubName = resolvedPerson?.name || userContext.publisherName || 'Você';
+    const delegatedTarget = resolveDelegatedFamilyTarget(
+      nlu.rawText,
+      nlu.slots.personName,
+      userContext.familyDelegators
+    );
+    const actingForFamily = Boolean(
+      delegatedTarget && delegatedTarget.canSubmitReport && delegatedTarget.delegatorPublisherId !== userContext.publisherId
+    );
+    const targetPubId = actingForFamily
+      ? delegatedTarget!.delegatorPublisherId
+      : resolvedPerson?.id || userContext.publisherId;
+    const targetPubName = actingForFamily
+      ? delegatedTarget!.delegatorName
+      : resolvedPerson?.name || userContext.publisherName || 'Você';
     if (!targetPubId) {
       return {
         message: {
@@ -2370,6 +2426,7 @@ export async function planTurn(
         cardType: 'action-preview',
         cardData: {
           title: `Enviar Relatório S-4 (${mm}/${period.referenceYear})`,
+          subtitle: actingForFamily ? buildFamilyActingBadge(targetPubName) : undefined,
           description: `${targetPubName} · ${summaryDetails}`,
           requiresConfirmation: true,
           actionType: 'UPDATE_PUBLISHER',
@@ -3351,6 +3408,20 @@ export async function planTurn(
   }
 
   if (nlu.intentId === 'request-fsm-role-inversion') {
+    const delegatedInversionAttempt = resolveDelegatedFamilyTarget(
+      nlu.rawText,
+      nlu.slots.personName,
+      userContext.familyDelegators
+    );
+    if (delegatedInversionAttempt) {
+      const text =
+        `A inversão de papéis (Titular → Ajudante) é exclusiva do próprio designado ou parceiro afetado — não pode ser solicitada em nome de ${delegatedInversionAttempt.delegatorName} por delegação familiar.`;
+      return {
+        message: { id: messageId, sender: 'assistant', text, timestamp: now, intentId: nlu.intentId },
+        updatedContext,
+        spokenText: text,
+      };
+    }
     if (!userContext.publisherId) {
       const text = 'Seu acesso precisa estar vinculado ao seu cadastro de publicador para solicitar inversão como Titular.';
       return {
@@ -3470,6 +3541,70 @@ export async function planTurn(
                 : `${r.requesterPublisherName} ↔ ${r.partnerPublisherName}${r.responseNote ? ` · ${r.responseNote}` : ''}`,
             badge: r.status === 'pending' ? 'Pendente' : r.status.toUpperCase(),
           })),
+        },
+      },
+      updatedContext,
+      spokenText: text,
+    };
+  }
+
+  if (nlu.intentId === 'self-family-context') {
+    const actor = buildActorContextFromGate(gate, userContext.publisherId);
+    const fn = ports.waveF3?.getFamilyContext || runSelfGetFamilyContext;
+    const res = await fn({}, actor, { shell: 'conversa' });
+    if (!res.ok || !res.data) {
+      const text = res.error || 'Não foi possível consultar suas delegações familiares no momento.';
+      return {
+        message: { id: messageId, sender: 'assistant', text, timestamp: now, intentId: nlu.intentId },
+        updatedContext,
+        spokenText: text,
+      };
+    }
+    const { delegators, delegates } = res.data;
+    const activeDelegates = delegates.filter((d) => d.isActive);
+    const items = [
+      ...delegators.map((d) => ({
+        id: `delegator-${d.delegatorPublisherId}`,
+        title: `Representar: ${d.delegatorName}`,
+        subtitle: [
+          d.canConfirmAssignments ? 'Confirmar partes' : null,
+          d.canSubmitReport ? 'S-4' : null,
+          d.canRegisterAbsence ? 'Ausências' : null,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        badge: 'Você age por',
+      })),
+      ...activeDelegates.map((d) => ({
+        id: `delegate-${d.delegatePublisherId}`,
+        title: `Autorizado por você: ${d.delegateName}`,
+        subtitle: [
+          d.canConfirmAssignments ? 'Confirmar partes' : null,
+          d.canSubmitReport ? 'S-4' : null,
+          d.canRegisterAbsence ? 'Ausências' : null,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        badge: 'Age por você',
+      })),
+    ];
+    const text =
+      items.length === 0
+        ? 'Você não possui delegações familiares ativas no momento.'
+        : `Encontrei ${delegators.length} familiar(es) que você pode representar e ${activeDelegates.length} autorizado(s) a agir em seu nome.`;
+    return {
+      message: {
+        id: messageId,
+        sender: 'assistant',
+        text,
+        timestamp: now,
+        intentId: nlu.intentId,
+        cardType: 'micro-panel',
+        cardData: {
+          type: 'info-list',
+          title: 'Minha Família — Delegações Ativas',
+          description: text,
+          items,
         },
       },
       updatedContext,

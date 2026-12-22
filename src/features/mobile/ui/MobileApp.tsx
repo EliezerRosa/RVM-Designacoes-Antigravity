@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../../context/AuthContext';
 import { createPermissionGate, loadPermissions, type PermissionGate } from '../../../services/permissionService';
-import type { ActionActorContext } from '../../../core/actions';
+import { runSelfGetFamilyContext, type ActionActorContext } from '../../../core/actions';
 import { getSyncGovernanceConfig } from '../../../core/messaging';
 import { supabaseSchedulesDataSource, type CalendarEventCategory } from '../../../core/schedules';
 import type { CanonicalCapabilityKey } from '../../../contracts/canonicalPublisherContract';
@@ -52,6 +52,7 @@ export function MobileApp() {
   const [jsonError, setJsonError] = useState<string | null>(null);
   const [jsonOpen, setJsonOpen] = useState(false);
   const [liveEvents, setLiveEvents] = useState<LauncherAgendaEvent[]>([]);
+  const [delegatedPublisherIds, setDelegatedPublisherIds] = useState<string[]>([]);
   const [refreshTick, setRefreshTick] = useState(0);
 
   const actorPublisherId = profile?.publisher_id ?? null;
@@ -130,7 +131,7 @@ export function MobileApp() {
     };
   }, [actorPublisherId, refreshTick]);
 
-  const actor: ActionActorContext = useMemo(() => {
+  const baseActor: ActionActorContext = useMemo(() => {
     if (!gate) {
       return {
         isAdmin: false,
@@ -145,6 +146,35 @@ export function MobileApp() {
       legacyAllowedAgentActions: new Set<string>(gate.getAllowedAgentActions()),
     };
   }, [actorPublisherId, gate]);
+
+  useEffect(() => {
+    if (!actorPublisherId || !gate) {
+      setDelegatedPublisherIds([]);
+      return;
+    }
+    let cancelled = false;
+    runSelfGetFamilyContext({}, baseActor, { shell: 'mobile' })
+      .then((res) => {
+        if (cancelled) return;
+        if (res.ok && res.data) {
+          setDelegatedPublisherIds(
+            res.data.delegators.filter((d) => d.isActive).map((d) => d.delegatorPublisherId)
+          );
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [actorPublisherId, baseActor, gate, refreshTick]);
+
+  const actor: ActionActorContext = useMemo(
+    () => ({
+      ...baseActor,
+      delegatedPublisherIds: new Set<string>(delegatedPublisherIds),
+    }),
+    [baseActor, delegatedPublisherIds]
+  );
 
   const reconciled = useMemo(() => {
     const withLiveEvents: LauncherConfig = {

@@ -98,6 +98,9 @@ export function humanizeRefusalChannel(source?: string | null, reason?: string |
     if (src === 'external_sync' || src.endsWith('-sync-inbound')) {
         return 'App-Terceiros (Sincronização Externa)';
     }
+    if (src === 'family_delegate') {
+        return 'App-Nosso (Delegação Familiar)';
+    }
     if (src === 'manual_replacement' || rsn.includes('indicado na troca') || rsn.includes('troca manual')) {
         return 'Troca manual no Painel (bloqueio explícito)';
     }

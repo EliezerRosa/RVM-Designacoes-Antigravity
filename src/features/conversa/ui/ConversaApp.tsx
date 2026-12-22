@@ -12,10 +12,12 @@ import { briefingPort, type UserBriefingData } from '../ports/briefingPort';
 import { actionPort } from '../ports/actionPort';
 import { voicePort } from '../ports/voicePort';
 import {
+  runSelfGetFamilyContext,
   runSelfRequestFsmRoleInversion,
   runSelfRespondFsmRoleInversion,
   type ActionActorContext,
 } from '../../../core/actions';
+import type { FamilyDelegatorItem } from '../../../core/secretariat';
 import type { CanonicalCapabilityKey } from '../../../contracts/canonicalPublisherContract';
 import type { DisambiguationCandidate } from '../core/entityResolver';
 import { ConversaShell } from './ConversaShell';
@@ -36,6 +38,7 @@ export const ConversaApp: React.FC = () => {
   const [isProcessing, setIsProcessing] = useState(false);
   const [allPublishers, setAllPublishers] = useState<Publisher[]>([]);
   const [availableWeeks, setAvailableWeeks] = useState<string[]>([]);
+  const [familyDelegators, setFamilyDelegators] = useState<FamilyDelegatorItem[]>([]);
 
   // Estado do Briefing Proativo (Requisito 10)
   const [briefingData, setBriefingData] = useState<UserBriefingData | null>(null);
@@ -114,6 +117,32 @@ export const ConversaApp: React.FC = () => {
       active = false;
     };
   }, [isPermsLoading, user, gate, profile?.publisher_id]);
+
+  // 1b. Carrega contexto de delegação familiar ativa (silencioso; vazio quando 0 delegações)
+  useEffect(() => {
+    if (isPermsLoading || !user || !selfPublisherId) {
+      setFamilyDelegators([]);
+      return;
+    }
+    let active = true;
+    const actor: ActionActorContext = {
+      isAdmin: gate.isFullAdmin(),
+      actorPublisherId: selfPublisherId,
+      capabilities: new Set<CanonicalCapabilityKey>(gate.getCapabilities()),
+      legacyAllowedAgentActions: new Set<string>(gate.getAllowedAgentActions()),
+    };
+    runSelfGetFamilyContext({}, actor, { shell: 'conversa' })
+      .then((res) => {
+        if (!active) return;
+        if (res.ok && res.data) {
+          setFamilyDelegators(res.data.delegators.filter((d) => d.isActive));
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [isPermsLoading, user, selfPublisherId, gate]);
 
   // 2. Disparo do Briefing Proativo (Boot, Login, Retorno de Foco)
   const triggerBriefing = useCallback(
@@ -228,6 +257,7 @@ export const ConversaApp: React.FC = () => {
           publisherId: selfPublisherId,
           publisherName: userDisplayName,
           isAdmin,
+          familyDelegators,
         }
       );
 

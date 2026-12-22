@@ -12,8 +12,10 @@ import type {
     CoVisitPackageData,
     EmergencyContactInput,
     EmergencyContactResult,
+    FamilyContextData,
     FamilyDelegationInput,
     FamilyDelegationResult,
+    FamilyRelationshipKind,
     FormInstanceInput,
     FormInstanceResult,
     MeetingAttendanceType,
@@ -253,6 +255,61 @@ export const supabaseSecretariatDataSource: SecretariatDataSource = {
             delegatorPublisherId: String(r.delegator_publisher_id ?? input.delegatorPublisherId),
             delegatePublisherId: String(r.delegate_publisher_id ?? input.delegatePublisherId),
             isActive: Boolean(r.is_active),
+        };
+    },
+
+    async listFamilyContextRpc(targetPublisherId?: string | null): Promise<FamilyContextData> {
+        const { data, error } = await supabase.rpc('family_list_my_context', {
+            p_target_publisher_id: targetPublisherId?.trim() || null,
+        });
+        if (error) throw new Error(error.message);
+        const r = asRecord(data);
+        const rawDelegators = Array.isArray(r.delegators) ? r.delegators : [];
+        const rawDelegates = Array.isArray(r.delegates) ? r.delegates : [];
+        const rawSuggestions = Array.isArray(r.suggestions) ? r.suggestions : [];
+
+        return {
+            actorPublisherId: r.actor_publisher_id ? String(r.actor_publisher_id) : null,
+            targetPublisherId: r.target_publisher_id ? String(r.target_publisher_id) : null,
+            delegators: rawDelegators.map((item) => {
+                const row = asRecord(item);
+                return {
+                    id: String(row.id ?? ''),
+                    delegatorPublisherId: String(row.delegator_publisher_id ?? ''),
+                    delegatorName: String(row.delegator_name ?? ''),
+                    canConfirmAssignments: Boolean(row.can_confirm_assignments),
+                    canSubmitReport: Boolean(row.can_submit_report),
+                    canRegisterAbsence: Boolean(row.can_register_absence),
+                    isActive: Boolean(row.is_active),
+                    notes: row.notes ? String(row.notes) : null,
+                    updatedAt: row.updated_at ? String(row.updated_at) : null,
+                };
+            }),
+            delegates: rawDelegates.map((item) => {
+                const row = asRecord(item);
+                return {
+                    id: String(row.id ?? ''),
+                    delegatePublisherId: String(row.delegate_publisher_id ?? ''),
+                    delegateName: String(row.delegate_name ?? ''),
+                    canConfirmAssignments: Boolean(row.can_confirm_assignments),
+                    canSubmitReport: Boolean(row.can_submit_report),
+                    canRegisterAbsence: Boolean(row.can_register_absence),
+                    isActive: Boolean(row.is_active),
+                    notes: row.notes ? String(row.notes) : null,
+                    updatedAt: row.updated_at ? String(row.updated_at) : null,
+                };
+            }),
+            suggestions: rawSuggestions.map((item) => {
+                const row = asRecord(item);
+                const rel = String(row.relationship ?? 'spouse');
+                const relationship: FamilyRelationshipKind =
+                    rel === 'parent' || rel === 'child' ? rel : 'spouse';
+                return {
+                    publisherId: String(row.publisher_id ?? ''),
+                    publisherName: String(row.publisher_name ?? ''),
+                    relationship,
+                };
+            }),
         };
     },
 

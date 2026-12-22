@@ -55,6 +55,8 @@ export interface ActionActorContext {
     readonly actorCongregationId?: string | null;
     readonly actorFieldGroupId?: string | null;
     readonly capabilities: ReadonlySet<CanonicalCapabilityKey>;
+    /** IDs de familiares que este ator está explicitamente autorizado a representar (family_delegations). */
+    readonly delegatedPublisherIds?: ReadonlySet<string>;
     /** Fallback somente para ações legadas com `legacyAgentAction` definido. */
     readonly legacyAllowedAgentActions?: ReadonlySet<string>;
 }

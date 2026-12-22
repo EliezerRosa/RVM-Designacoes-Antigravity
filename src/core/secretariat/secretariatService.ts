@@ -13,6 +13,7 @@ import type {
     CoVisitPackageData,
     EmergencyContactInput,
     EmergencyContactResult,
+    FamilyContextData,
     FamilyDelegationInput,
     FamilyDelegationResult,
     FormInstanceInput,
@@ -193,6 +194,21 @@ export async function setFamilyDelegation(
         return { ok: true, data };
     } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : 'Falha ao definir delegação.' };
+    }
+}
+
+export async function listFamilyContext(
+    targetPublisherId?: string | null,
+    deps: SecretariatDataSource = supabaseSecretariatDataSource
+): Promise<SecretariatCommandResult<FamilyContextData>> {
+    if (typeof deps.listFamilyContextRpc !== 'function') {
+        return { ok: false, error: 'Provedor de leitura de contexto familiar indisponível.' };
+    }
+    try {
+        const data = await deps.listFamilyContextRpc(targetPublisherId ?? null);
+        return { ok: true, data };
+    } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : 'Falha ao consultar contexto familiar.' };
     }
 }
 

@@ -46,6 +46,7 @@ import {
   runReportQueueMissingReminders,
   runReportSubmitS4,
   runSelfConfirmOrRefuseAssignment,
+  runSelfGetFamilyContext,
   runSelfQueryMyAssignments,
   runSelfRequestFsmRoleInversion,
   runSupportAssignSlot,
@@ -75,12 +76,14 @@ import {
 } from '../../../core/lifecycle';
 import {
   resolveDefaultPendingReportPeriod,
+  type FamilyDelegatorItem,
   type MeetingAttendanceType,
   type MonthClosureStatus,
 } from '../../../core/secretariat';
 import type { UiShellKey } from '../../../core/directory/capabilityResolver';
 import type { LauncherAgendaEvent, LauncherAppDef } from '../launcher';
 import { MobileMyAssignmentsPanel } from './MobileMyAssignmentsPanel';
+import { FamilyContextBar } from './FamilyContextBar';
 import {
   MobilePublisherMultiPicker,
   MobilePublisherPicker,
@@ -190,6 +193,8 @@ export function ActionRunnerSheet({
   const [closureStatus, setClosureStatus] = useState<MonthClosureStatus>('closed');
 
   const [targetPubId, setTargetPubId] = useState(actor.actorPublisherId || '');
+  const [familyDelegators, setFamilyDelegators] = useState<FamilyDelegatorItem[]>([]);
+  const [selectedFamilyTargetId, setSelectedFamilyTargetId] = useState(actor.actorPublisherId || '');
   const [fieldGroupName, setFieldGroupName] = useState('');
   const [contactName, setContactName] = useState('');
   const [contactRelation, setContactRelation] = useState('');
@@ -1141,6 +1146,36 @@ export function ActionRunnerSheet({
     };
   }, [actor, refMonth, refYear, spec, todayIso, upcomingEvents]);
 
+  useEffect(() => {
+    const isPersonalDelegable =
+      spec?.actionId === 'absence.upsert' ||
+      spec?.actionId === 'self.registerAbsence' ||
+      spec?.actionId === 'report.submitS4';
+    if (!isPersonalDelegable || !actor.actorPublisherId) {
+      setFamilyDelegators([]);
+      return;
+    }
+    let cancelled = false;
+    runSelfGetFamilyContext({}, actor, { shell: 'mobile' })
+      .then((res) => {
+        if (cancelled || !res.ok || !res.data) return;
+        const allowed = res.data.delegators.filter((d) =>
+          spec?.actionId === 'report.submitS4' ? d.canSubmitReport : d.canRegisterAbsence
+        );
+        setFamilyDelegators(allowed);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [actor, spec?.actionId]);
+
+  const effectivePersonalPubId = selectedFamilyTargetId || actor.actorPublisherId || targetPubId;
+  const activePersonalDelegator =
+    effectivePersonalPubId && effectivePersonalPubId !== actor.actorPublisherId
+      ? familyDelegators.find((d) => d.delegatorPublisherId === effectivePersonalPubId) || null
+      : null;
+
   const executeConfirmedCommand = async () => {
     if (!spec) return;
     setBusy(true);
@@ -1149,19 +1184,21 @@ export function ActionRunnerSheet({
       if (spec.actionId === 'absence.upsert' || spec.actionId === 'self.registerAbsence') {
         const res = await runAbsenceUpsert(
           {
-            publisherId: actor.actorPublisherId || targetPubId,
+            publisherId: effectivePersonalPubId,
             startDate,
             endDate,
             pwOnly,
             reason: reason.trim() || undefined,
           },
           actor,
-          { shell: 'mobile', confirmed: true }
+          { shell: 'mobile', confirmed: true, target: { targetPublisherId: effectivePersonalPubId } }
         );
         setFeedback({
           ok: res.ok,
           text: res.ok
-            ? `Ausência registrada (${startDate} a ${endDate}) e sincronizada com o motor.`
+            ? activePersonalDelegator
+              ? `Ausência registrada em nome de ${activePersonalDelegator.delegatorName} (${startDate} a ${endDate}).`
+              : `Ausência registrada (${startDate} a ${endDate}) e sincronizada com o motor.`
             : res.error || 'Falha ao registrar ausência.',
         });
         if (res.ok) onDataMutated?.();
@@ -1186,7 +1223,7 @@ export function ActionRunnerSheet({
       } else if (spec.actionId === 'report.submitS4') {
         const res = await runReportSubmitS4(
           {
-            publisherId: actor.actorPublisherId || targetPubId,
+            publisherId: effectivePersonalPubId,
             referenceYear: Number(refYear),
             referenceMonth: Number(refMonth),
             hasPreached,
@@ -1195,12 +1232,14 @@ export function ActionRunnerSheet({
             isAuxiliaryPioneer: isAuxPioneer,
           },
           actor,
-          { shell: 'mobile', confirmed: true }
+          { shell: 'mobile', confirmed: true, target: { targetPublisherId: effectivePersonalPubId } }
         );
         setFeedback({
           ok: res.ok,
           text: res.ok
-            ? `Relatório S-4 (${refMonth.padStart(2, '0')}/${refYear}) enviado com sucesso.`
+            ? activePersonalDelegator
+              ? `Relatório S-4 (${refMonth.padStart(2, '0')}/${refYear}) enviado em nome de ${activePersonalDelegator.delegatorName}.`
+              : `Relatório S-4 (${refMonth.padStart(2, '0')}/${refYear}) enviado com sucesso.`
             : res.error || 'Falha ao enviar S-4.',
         });
       } else if (spec.actionId === 'report.closeMonth') {
@@ -1715,6 +1754,14 @@ export function ActionRunnerSheet({
 
               {(spec?.actionId === 'absence.upsert' || spec?.actionId === 'self.registerAbsence') && (
                 <>
+                  <div style={{ marginBottom: 10 }}>
+                    <FamilyContextBar
+                      selfPublisherId={actor.actorPublisherId || ''}
+                      delegators={familyDelegators}
+                      selectedPublisherId={effectivePersonalPubId}
+                      onSelect={setSelectedFamilyTargetId}
+                    />
+                  </div>
                   <div className="rvm-field">
                     <label>Data inicial</label>
                     <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
@@ -1762,6 +1809,14 @@ export function ActionRunnerSheet({
 
               {spec?.actionId === 'report.submitS4' && (
                 <>
+                  <div style={{ marginBottom: 10 }}>
+                    <FamilyContextBar
+                      selfPublisherId={actor.actorPublisherId || ''}
+                      delegators={familyDelegators}
+                      selectedPublisherId={effectivePersonalPubId}
+                      onSelect={setSelectedFamilyTargetId}
+                    />
+                  </div>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                     <div className="rvm-field">
                       <label>Mês</label>

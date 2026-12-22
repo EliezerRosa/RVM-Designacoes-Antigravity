@@ -425,7 +425,7 @@ export async function runSelfQueryMyAssignments(
     async (payload) => {
       if (!payload.weekId && typeof deps.listMyUpcomingParts === 'function') {
         try {
-          const allMine = await deps.listMyUpcomingParts();
+          const allMine = await deps.listMyUpcomingParts(targetPublisherId);
           const filtered = targetPublisherId
             ? allMine.filter((item) => !item.publisher_id || String(item.publisher_id) === String(targetPublisherId))
             : allMine;
@@ -458,10 +458,75 @@ export interface SelfConfirmationDataSource {
     publisherId?: string | null;
     response: 'confirmed' | 'refused';
     reason?: string | null;
+    shell?: string | null;
   }): Promise<Record<string, unknown>>;
 }
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function resolveShellDisplayChannel(shell?: string | null): string {
+  if (shell === 'conversa') return 'Conversa';
+  if (shell === 'mobile') return 'Mobile';
+  if (shell === 'desktop_suite') return 'Desktop';
+  if (shell === 'classic_rvm') return 'Painel';
+  return 'Delegação Familiar';
+}
+
+async function dispatchFamilyDelegateMirrorReceipts(
+  result: Record<string, unknown>,
+  targetPublisherId: string,
+  accept: boolean,
+  reason: string | null,
+  shell?: string | null
+): Promise<void> {
+  if (result.is_family_delegate !== true) return;
+  const actorId = typeof result.actor_publisher_id === 'string' ? result.actor_publisher_id.trim() : '';
+  const actorName = String(result.actor_publisher_name || 'Familiar autorizado').trim();
+  const targetName = String(result.target_publisher_name || 'Publicador').trim();
+  const partTitle = String(result.part_title || 'Designação').trim();
+  const retained = result.retained_for_leadership === true;
+  const originLine = `📍 *Origem:* App-Nosso (${resolveShellDisplayChannel(shell)})`;
+
+  const lookupIds = Array.from(new Set([targetPublisherId, actorId].filter(Boolean)));
+  if (lookupIds.length === 0) return;
+
+  try {
+    const { data: pubRows } = await supabase
+      .from('publishers')
+      .select('id, data')
+      .in('id', lookupIds);
+    const phoneById = new Map<string, string>();
+    for (const row of (pubRows || []) as Array<{ id?: string; data?: Record<string, unknown> }>) {
+      const phone = typeof row.data?.phone === 'string' ? row.data.phone.trim() : '';
+      if (row.id && phone) phoneById.set(String(row.id), phone);
+    }
+
+    const actionText = accept
+      ? `confirmou a designação *${partTitle}*`
+      : retained
+        ? `registrou impossibilidade para a designação já confirmada *${partTitle}* (retida para revisão da liderança)`
+        : `informou impossibilidade para a designação *${partTitle}*`;
+    const reasonSuffix = !accept && reason ? `\nMotivo informado: _${reason}_` : '';
+
+    const targetPhone = phoneById.get(targetPublisherId);
+    if (targetPhone) {
+      const targetMsg = `👨‍👩‍👧 *Aviso de Delegação Familiar*\n\nOlá, ${targetName}! *${actorName}* ${actionText} em seu nome.${reasonSuffix}\n\n${originLine}`;
+      await supabase.functions.invoke('send-whatsapp', {
+        body: { action: 'send-text', phone: targetPhone, message: targetMsg },
+      });
+    }
+
+    const actorPhone = actorId ? phoneById.get(actorId) : undefined;
+    if (actorPhone && actorPhone !== targetPhone) {
+      const actorMsg = `✅ *Recibo de Ação Familiar*\n\nVocê ${actionText} em nome de *${targetName}*.${reasonSuffix}\n\n${originLine}`;
+      await supabase.functions.invoke('send-whatsapp', {
+        body: { action: 'send-text', phone: actorPhone, message: actorMsg },
+      });
+    }
+  } catch {
+    // Recibo espelho é best-effort e nunca reverte a transação gravada no banco
+  }
+}
 
 export const supabaseSelfConfirmationDataSource: SelfConfirmationDataSource = {
   async submitConfirmationResponse(params) {
@@ -496,11 +561,20 @@ export const supabaseSelfConfirmationDataSource: SelfConfirmationDataSource = {
         p_reason: params.reason ?? null,
       });
       if (error) throw new Error(error.message);
-      const resObj = (data && typeof data === 'object' ? data : {}) as { success?: boolean; error?: string };
+      const resObj = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
       if (resObj.success === false) {
-        throw new Error(resObj.error || 'Não foi possível registrar a resposta.');
+        throw new Error(String(resObj.error || 'Não foi possível registrar a resposta.'));
       }
-      return (data ?? {}) as Record<string, unknown>;
+      if (resObj.is_family_delegate === true) {
+        void dispatchFamilyDelegateMirrorReceipts(
+          resObj,
+          effectivePublisherId,
+          accept,
+          params.reason ?? null,
+          params.shell ?? null
+        );
+      }
+      return resObj;
     }
 
     const { data, error } = await supabase.rpc('submit_confirmation_portal_response', {
@@ -542,6 +616,7 @@ export async function runSelfConfirmOrRefuseAssignment(
         publisherId: targetPublisherId,
         response: payload.response,
         reason: payload.reason ?? null,
+        shell: options.shell ?? null,
       });
       return { ok: true, data: res };
     },

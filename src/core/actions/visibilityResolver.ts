@@ -25,6 +25,23 @@ import type {
 } from './types';
 
 /**
+ * Micro-funções pessoais que admitem execução por familiar delegado ativo
+ * (`public.family_delegations`, revalidado no banco via `is_active_family_delegate`).
+ * Inversão bilateral FSM (`self.requestFsmRoleInversion` / `self.respondFsmRoleInversion`)
+ * e gestão de delegações alheias ficam EXPLICITAMENTE fora desta lista (Decisão A2).
+ */
+export const DELEGABLE_SELF_ACTION_IDS: ReadonlySet<string> = new Set([
+    'self.queryMyAssignments',
+    'self.confirmOrRefuseAssignment',
+    'self.registerAbsence',
+    'absence.upsert',
+    'absence.delete',
+    'report.submitS4',
+    'support.confirmSlot',
+    'calendar.exportIcs',
+]);
+
+/**
  * Nível 1: valida se o ator pode entrar em uma UI específica (`classic_rvm`, `conversa`,
  * `mobile`, `desktop_suite`). Fail-closed.
  */
@@ -154,12 +171,19 @@ export function evaluateActionAccess(
         }
 
         if (spec.scopeRule === 'self_only' && target.targetPublisherId) {
-            if (!actor.actorPublisherId || target.targetPublisherId !== actor.actorPublisherId) {
+            const isSelfTarget = Boolean(
+                actor.actorPublisherId && target.targetPublisherId === actor.actorPublisherId
+            );
+            const isDelegatedTarget = Boolean(
+                DELEGABLE_SELF_ACTION_IDS.has(actionId) &&
+                actor.delegatedPublisherIds?.has(target.targetPublisherId)
+            );
+            if (!isSelfTarget && !isDelegatedTarget) {
                 return {
                     allowed: false,
                     actionId,
                     deniedAtLevel: 'scope',
-                    reason: 'Esta operação permite atuar apenas sobre os seus próprios dados.',
+                    reason: 'Esta operação permite atuar apenas sobre os seus próprios dados ou familiares delegados autorizados.',
                 };
             }
         }
