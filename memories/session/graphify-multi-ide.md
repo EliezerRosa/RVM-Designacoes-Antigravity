@@ -61,3 +61,11 @@ O registro anterior exibia `status null` e a tentativa seguinte concluiu a atual
 O monitor estava em `ready` com zero falhas. A tarefa principal do Windows estava em `Running` e a de alertas em `Ready`. A consulta local encontrou `synchronize()`, `refreshGraph()` e `collectDeploySnapshot()` no mapa de 6.533 nós. O `graphify:update` detectou sete arquivos alterados entre 1.055 examinados, nenhum de código rastreado. O mapa permaneceu válido sem reconstrução nem extração semântica.
 
 Antes do registro desta sessão, `graphify:deploy -- --refresh` confirmou as UIs 1–3, Pages e Gate CI em `e393f0e`, a UI 4 em `3c85ec8` com `@rvm/core` sincronizado e 15 funções ativas no Supabase com as migrações recentes em dia. O mapa e o índice de produção continuam locais e ignorados pelo Git.
+
+## Estimativa de economia em 22/12/2026
+
+Corte às 12h18min08s de Brasília na 118ª tentativa, incluindo a primeira consulta desta análise. Desde 18/12, o relatório local de `graphify:audit -- --json` contabilizou 104 sucessos, 13 falhas e uma consulta com mapa desatualizado. Pelos 4 bytes por token de `report()` em `scripts/graphify-audit.mjs`, as respostas de todas as tentativas somaram 506.645 bytes, cerca de 126.662 tokens. O saldo hipotético veio nulo. A auditoria não registrou leituras liberadas ou bloqueadas.
+
+O ponto de equilíbrio estimado é de 1.218 tokens de leitura dispensada por sucesso, descontando os trechos que continuam necessários. Se cada sucesso dispensar 1.000, 2.000 ou 3.000 tokens, a economia líquida do período será de −22.662, 81.338 ou 185.338 tokens, respectivamente. O cálculo considera apenas respostas do grafo e leituras substituídas. O efeito na cobrança depende do plano e do cache.
+
+Exemplo isolado de localização de `report()` na versão `55dce0c`. A consulta de 4.277 bytes e a função de 2.060 bytes somam 28,4% menos que os 8.851 bytes do arquivo inteiro. Uma busca direta já limitada à função custaria menos. O teste `graphify benchmark` estimou 1.615 tokens por consulta contra 435.533 para a leitura integral simulada do corpus. Essa referência teórica não mede o uso cotidiano.
