@@ -1,12 +1,14 @@
 # Copilot — Instruções do Projeto RVM Designações
 
-## AXIOMA IRREFUTÁVEL: Uso Obrigatório do Graphify (Todas as IDEs e Modelos)
+## AXIOMA IRREFUTÁVEL: Uso Obrigatório do Graphify (`Update` + `Deploy` + `Query` — Todas as IDEs e Modelos)
 
-1. **Verificar sempre o monitor de atualização**: antes de qualquer investigação técnica, execute na raiz `npm run graphify:status` e confirme o monitor ativo (`status: 'ready'`, `failures: 0`) e a tarefa/serviço Windows `RVM-Graphify-*` em execução.
-2. **Viabilizar e efetivar o update do Graphify (informando o quê e por quê)**: se o monitor estiver parado/falho ou o mapa estiver defasado frente a mudanças recentes, restaure (`npm run graphify:watch:install` se necessário) e efetive `npm run graphify:update` antes de prosseguir, **informando explicitamente ao usuário o que fez e por quê**.
+1. **Verificar sempre o monitor de atualização e produção**: antes de qualquer investigação técnica, execute na raiz `npm run graphify:status` e confirme o monitor ativo (`status: 'ready'`, `failures: 0`) e a tarefa/serviço Windows `RVM-Graphify-*` em execução.
+2. **Viabilizar e efetivar `Graphify Update` + `Graphify Deploy` (informando o quê e por quê)**:
+   - **Update**: se o monitor estiver parado/falho ou o mapa estiver defasado frente a mudanças recentes, restaure (`npm run graphify:watch:install` se necessário) e efetive `npm run graphify:update` (AST local, `$0`) antes de prosseguir e após modificar código, **informando explicitamente ao usuário o que fez e por quê**.
+   - **Deploy**: mantenha atualizado o índice auxiliar local de produção (`npm run graphify:deploy -- --refresh` → `graphify-out/deploy-status.json`, fora do Git, `$0` de IA), executando-o antes de diagnosticar produção e obrigatoriamente ao concluir qualquer entrega, push ou publicação (Vercel UI 1/2/3/4, Supabase, GitHub Pages/CI), reportando a paridade real (`HEAD` × produção).
 3. **Consultar o grafo antes do código**: após a leitura canônica, todos os agentes/subagentes executam, na raiz, `npm run graphify:query -- "<símbolo ou tema>"` antes de cada novo tema técnico (e a cada 8 leituras/buscas) e confirmam nos trechos ativos apontados.
 4. **Grafo insuficiente → justificar e pedir aval**: caso entenda que o grafo não atende contexto suficiente, **não** recorra por conta própria a leitura direta, busca ampla ou outra alternativa — apresente evidências, explique por que o grafo não bastou e **peça aval explícito ao usuário** aguardando aprovação antes de continuar.
-5. **Sincronização & custo zero**: o monitor sincroniza ao salvar código/SQL e o gate antes do commit. Nunca execute processamento semântico, pago ou externo automaticamente. Siga [a política do projeto](../AGENTS.md#axioma-irrefutável-uso-obrigatório-do-graphify-por-todas-as-ides-e-modelos-de-ia).
+5. **Sincronização & custo zero**: o monitor sincroniza ao salvar código/SQL e o gate antes do commit. Nunca execute processamento semântico, pago ou externo automaticamente. Siga [a política do projeto](../AGENTS.md#axioma-irrefutável-uso-obrigatório-do-graphify-update--deploy--query-por-todas-as-ides-e-modelos-de-ia).
 
 ## AXIOMA: Memória persistente é obrigatória
 

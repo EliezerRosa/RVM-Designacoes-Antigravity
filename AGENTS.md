@@ -18,14 +18,15 @@
 - SEMPRE que examinar o código-fonte e tirar conclusões (como previsões de agendamento ou status lógicos), VALIDE essas conclusões inspecionando os dados reais armazenados no banco de dados em produção usando o Supabase MCP Server (ferramentas como `execute_sql`, `list_tables`, etc).
 - SEMPRE que examinar código-fonte, sua auditoria deve ser INTEGRAL e MULTIDISCIPLINAR. Inclua e investigue TODOS os vetores relevantes, abrangendo backend (Node.js, Supabase Edge Functions), frontend (React, Vite), serviços externos integrados (Z-API), rotinas de automação (GitHub Actions, CRONs, arquivos `.yml`), e quaisquer scripts referenciados pelo app (independente da linguagem). Não se limite apenas aos arquivos `.ts` mais óbvios.
 
-## AXIOMA IRREFUTÁVEL: Uso Obrigatório do Graphify por Todas as IDEs e Modelos de IA
+## AXIOMA IRREFUTÁVEL: Uso Obrigatório do Graphify (`Update` + `Deploy` + `Query`) por Todas as IDEs e Modelos de IA
 
-O uso do grafo local do Graphify é **regra obrigatória e axioma irrefutável** para **todos os modelos de IA, agentes e subagentes em todas as IDEs** (Antigravity, VS Code/Copilot, Cursor, Claude Code, Codex, Roo Code, Gemini CLI).
+O uso do grafo local do Graphify é **regra obrigatória e axioma irrefutável** para **todos os modelos de IA, agentes e subagentes em todas as IDEs** (Antigravity, VS Code/GitHub Copilot Chat, Cursor, Claude Code, Codex, Roo Code, Gemini CLI).
 
-1. **Verificação Obrigatória do Monitor de Atualização (SEMPRE primeiro)**:
+1. **Verificação Obrigatória do Monitor de Atualização e Produção (SEMPRE primeiro)**:
    - Antes de buscar contexto técnico ou alterar código, execute na raiz do repositório `npm run graphify:status` e confirme que o monitor de atualização automática em segundo plano (`status: 'ready'`, `failures: 0`) e, no Windows, a tarefa agendada/serviço `RVM-Graphify-*` (`Running`/`Ready`) estão ativos.
-2. **Viabilizar e Efetivar o Update do Graphify (Informando O Quê e Por Quê)**:
-   - Caso o monitor esteja parado, degradado, ausente ou o mapa esteja defasado frente a mudanças recentes, **viabilize a restauração** (`npm run graphify:watch:install` se necessário) e **efetive o update do mapa** (`npm run graphify:update`) antes de prosseguir, **informando explicitamente ao usuário o que foi feito e o porquê**.
+2. **Viabilizar e Efetivar `Graphify Update` + `Graphify Deploy` (Informando O Quê e Por Quê)**:
+   - **Update**: caso o monitor esteja parado, degradado, ausente ou o mapa esteja defasado frente a mudanças recentes, **viabilize a restauração** (`npm run graphify:watch:install` se necessário) e **efetive o update do mapa** (`npm run graphify:update`, AST local, custo `$0`) antes de prosseguir e após modificar código, **informando explicitamente ao usuário o que foi feito e o porquê**.
+   - **Deploy**: mantenha atualizado o índice auxiliar local de produção (`npm run graphify:deploy -- --refresh` → `graphify-out/deploy-status.json`, separado do `graph.json` nativo, fora do Git, custo `$0` de IA), executando-o antes de diagnosticar produção e obrigatoriamente ao concluir qualquer entrega, push ou publicação (Vercel UI 1/2/3/4, Supabase, GitHub Pages/CI), reportando a paridade real (`HEAD` local × produção).
 3. **Consulta Obrigatória ao Grafo Antes do Código**:
    - Após ler o estado canônico, **todos os modelos, agentes e subagentes** DEVEM consultar o mapa antes de buscar contexto sobre código, arquitetura, dependências ou impacto, executando na raiz do repositório em comando separado:
      `npm run graphify:query -- "<símbolo ou tema>"`
