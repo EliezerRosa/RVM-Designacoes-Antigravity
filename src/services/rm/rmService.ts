@@ -120,11 +120,36 @@ export interface S1ConsolidationRow {
     pioneer_hours: number;
     auxiliary_hours: number;
     late_count: number;
+    consolidation_period?: string;
+    reallocated_late_count?: number;
     inactive_count?: number;
     irregular_count?: number;
     removed_count?: number;
     readmitted_count?: number;
     is_closed?: boolean;
+}
+
+export interface S4AnnualRow {
+    congregation_id: string | null;
+    service_year: number;
+    publisher_id: string;
+    publisher_name: string;
+    is_congregated: boolean;
+    current_group_id: string | null;
+    is_regular_pioneer: boolean;
+    is_special_pioneer: boolean;
+    months_reported: number;
+    months_preached: number;
+    total_hours: number;
+    avg_hours: number;
+    total_studies: number;
+    avg_studies: number;
+    auxiliary_pioneer_months: number;
+    regular_pioneer_months: number;
+    special_pioneer_months: number;
+    late_reports_count: number;
+    first_reference_period: string | null;
+    last_reference_period: string | null;
 }
 
 export interface ReportFilter {
@@ -234,6 +259,17 @@ export const rmService = {
             .eq('reference_month', month);
         if (error) throw error;
         return data ?? [];
+    },
+
+    /** Visão anual S-4 agrupada por Ano de Serviço e publicador (`rm.v_s4_annual`). */
+    async getAnnualS4Summary(serviceYear: number, congregationId?: string): Promise<S4AnnualRow[]> {
+        let q = rm().from('v_s4_annual').select('*')
+            .eq('service_year', serviceYear)
+            .order('publisher_name');
+        if (congregationId) q = q.eq('congregation_id', congregationId);
+        const { data, error } = await q;
+        if (error) throw error;
+        return (data ?? []) as S4AnnualRow[];
     },
 
     /** Série anual de serviço: todos os meses (Set/ano-1 a Ago/ano) (para gráficos de tendência). */

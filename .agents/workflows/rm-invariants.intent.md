@@ -81,11 +81,10 @@ service_year = reference_month >= 9 ? reference_year + 1 : reference_year
 | 2026 | 9 (set) | 2027 |
 
 **Status de implementação**:
-- ✅ Campo `service_year` existe em `rm.monthly_reports`
+- ✅ Campo `service_year` existe em `rm.monthly_reports` (derivado automaticamente no trigger `trg_monthly_reports_defaults` em 2026-12-21)
 - ✅ Populado no import via Glide (`AnoServiçoQdoRelatou`)
-- ❌ Nenhum CHECK constraint enforça a fórmula no DB
-- ❌ `v_s1_consolidation` agrupa por ano civil, não por `service_year` (correto para S-1 mensal)
-- PENDENTE: view `v_s4_annual` agrupando por `service_year` para relatório anual S-4
+- ✅ View `rm.v_s4_annual` criada (2026-12-21, migration `rm_s1_late_consolidation_and_s4_annual`) agrupando por `service_year` e publicador + método `rmService.getAnnualS4Summary`
+- ❌ Nenhum CHECK constraint enforça a fórmula no DB (baixo risco — trigger garante consistência)
 
 ---
 
@@ -125,27 +124,8 @@ primeiros 20 dias do mês M+1, EXCETO se o secretário fechar o mês M antes dis
 
 **Status de implementação**:
 - ✅ Campo `is_late_report` existe em `rm.monthly_reports`
-- ✅ `rm.settings` tabela existe com chave configurável
-- ❌ `rm.settings` vazia (não populada com `submission_window_end_day = '20'`)
-- ❌ Nenhum trigger calcula `is_late_report` automaticamente — vem do Glide
-- ❌ Para relatórios criados via formulário, `is_late_report` não é calculado
-
-**PENDENTE**: Trigger `BEFORE INSERT OR UPDATE ON rm.monthly_reports` que calcula:
-```sql
-NEW.is_late_report := (
-    NEW.submitted_at > (make_date(NEW.reference_year, NEW.reference_month, 1)
-                        + interval '1 month'
-                        + ((COALESCE(cfg.value,'20')::int - 1) || ' days')::interval)
-    OR EXISTS (
-        SELECT 1 FROM rm.month_control mc
-        WHERE mc.congregation_id = NEW.congregation_id
-          AND mc.reference_year = NEW.reference_year
-          AND mc.reference_month = NEW.reference_month
-          AND mc.is_open = false
-          AND mc.closed_at < NEW.submitted_at
-    )
-);
-```
+- ✅ `rm.settings` populada com `submission_window_end_day = '20'` (2026-12-21)
+- ✅ Trigger `trg_monthly_reports_defaults` (`rm.compute_monthly_report_defaults()`, `BEFORE INSERT OR UPDATE`) calcula automaticamente `is_late_report` e `service_year` para lançamentos manuais/UI preservando imports históricos do Glide (2026-12-21)
 
 ---
 
@@ -172,11 +152,7 @@ agosto pode ser configurado para somar em julho.
 
 **Status de implementação**:
 - ✅ Campo `late_consolidation_period` existe
-- ❌ `v_s1_consolidation` ignora este campo — agrupa por `(reference_year, reference_month)`
-- PENDENTE: `v_s1_consolidation` deveria usar:
-  ```sql
-  COALESCE(late_consolidation_period, reference_year::text || '-' || lpad(reference_month::text,2,'0'))
-  ```
+- ✅ `rm.v_s1_consolidation` atualizada (2026-12-21, migration `rm_s1_late_consolidation_and_s4_annual`) agrupando pelo período efetivo `COALESCE(late_consolidation_period, reference_year || '-' || lpad(reference_month, 2, '0'))` + coluna `reallocated_late_count` e camada pura testada em `src/services/rm/rmConsolidation.ts`
 
 ---
 
@@ -249,11 +225,11 @@ Enquanto `publisher_date = NULL`, o publicador cai no critério de atividade.
 
 | # | Item | Prioridade |
 |---|------|-----------|
-| P1 | Trigger `is_late_report` automático em INSERT/UPDATE | Alta |
-| P2 | Popular `rm.settings` com `submission_window_end_day = '20'` | Alta |
-| P3 | Corrigir `v_s1_consolidation` para usar `late_consolidation_period` | Média |
+| P1 | ✅ Trigger `is_late_report` automático em INSERT/UPDATE (`trg_monthly_reports_defaults`, 2026-12-21) | Concluída |
+| P2 | ✅ Popular `rm.settings` com `submission_window_end_day = '20'` (2026-12-21) | Concluída |
+| P3 | ✅ Corrigir `v_s1_consolidation` para usar `late_consolidation_period` (2026-12-21) | Concluída |
 | P4 | CHECK constraint `service_year` na fórmula sep-ago | Baixa |
-| P5 | View `v_s4_annual` agrupando por `service_year` | Média |
+| P5 | ✅ View `v_s4_annual` agrupando por `service_year` (2026-12-21) | Concluída |
 | P6 | RLS multi-role Fase 2 (secretary/group_leader) | Planejada |
 
 ---

@@ -19,10 +19,10 @@
   --accent-500: #ff6b35;
   --accent-600: #e55a2b;
 
-  /* Cores de status */
-  --success-500: #4caf50;
-  --warning-500: #ff9800;
-  --error-500: #f44336;
+  /* Cores de status (alinhadas aos tokens compartilhados UI 1 <-> UI 4 — Onda U5) */
+  --success-500: var(--rvm-success, #4caf50);
+  --warning-500: var(--rvm-warning, #ff9800);
+  --error-500: var(--rvm-danger, #f44336);
 
   /* Neutros */
   --gray-50: #fafafa;
@@ -64,15 +64,15 @@
   --spacing-lg: 1.5rem;
   --spacing-xl: 2rem;
 
-  /* Border radius */
-  --radius-sm: 4px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-xl: 16px;
+  /* Border radius (alinhados aos tokens compartilhados — Onda U5) */
+  --radius-sm: var(--rvm-radius-sm, 6px);
+  --radius-md: var(--rvm-radius-md, 10px);
+  --radius-lg: var(--rvm-radius-lg, 12px);
+  --radius-xl: var(--rvm-radius-xl, 16px);
 
   /* Transitions */
-  --transition-fast: 150ms ease;
-  --transition-normal: 250ms ease;
+  --transition-fast: var(--rvm-transition-fast, 150ms ease);
+  --transition-normal: var(--rvm-transition-base, 220ms ease);
   --transition-slow: 350ms ease;
 }
 
@@ -83,10 +83,10 @@
 }
 
 body {
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--rvm-font-sans);
   background: var(--bg-primary);
   color: var(--text-primary);
-  line-height: 1.6;
+  line-height: var(--rvm-leading-normal, 1.5);
 }
 
 /* ============================================
@@ -155,6 +155,14 @@ body {
   color: white;
   border-color: var(--primary-500);
   box-shadow: var(--shadow-glow);
+}
+
+.nav-btn:focus-visible,
+.btn-primary:focus-visible,
+.btn-secondary:focus-visible,
+.btn-danger:focus-visible {
+  outline: none;
+  box-shadow: var(--rvm-focus-ring);
 }
 
 .app-main {
