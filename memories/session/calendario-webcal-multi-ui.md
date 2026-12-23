@@ -1,0 +1,118 @@
+# Assinatura Viva de Agenda (`webcal://` / `.ics` — Modelo A) Multi-UI — Plano e Retomada
+
+PENDENTE: Implementar Modelo A — Assinatura Viva de Agenda (`webcal://` / `.ics`) desacoplada nas 4 UIs via Actions DAV de permissão geral (`self` + delegação familiar) | id=CAL-WEBCAL-MULTI-UI | prioridade=P1 | arquivos=src/core/schedules/icsGenerator.ts,src/core/schedules/schedulesService.ts,src/core/actions/actionRegistry.ts,src/core/actions/visibilityResolver.ts,src/core/actions/schedulesHandlers.ts,src/features/conversa/ports/schedulesPort.ts,src/features/mobile/ui/ActionRunnerSheet.tsx,src/features/mobile/ui/CalendarWidget.tsx,src/components/MyAssignmentsPortal.tsx,api/calendar-feed.ts,supabase/functions/calendar-ics-feed/index.ts | aceite=Ondas C0-C3 entregues com token opaco 256 bits revogável (RLS USING false), 2 Actions DAV (calendar.getSubscriptionLink e calendar.rotateSubscriptionLink), UIs 1/2/3/4 100% desacopladas, feed /api/calendar-feed validado ao vivo (200 ativo e 404/410 após rotação), 0 erros type-check, 100% testes/build/gate e Graphify Update + Deploy.
+
+**Registro de 23/12/2026 · base `45517c2` · PLANO SEGURO REGISTRADO (NENHUM CÓDIGO ALTERADO).**
+
+Este documento preserva o plano completo do **Modelo A (`webcal://` / `.ics`) desacoplado por UX nas 4 UIs**, as **3 decisões rápidas pendentes** antes da execução e o **prompt inicial integral** que originou a proposta. A abertura desta tarefa não autoriza alterações de código, migrations ou deploys sem confirmação explícita do operador.
+
+---
+
+## Como retomar em qualquer IDE ou IA
+
+1. Seguir o `AGENTS.md`, verificar `npm run graphify:status` e ler os dois estados canônicos (`_ESTADO-ATUAL.md` e `memories/repo/_ESTADO-ATUAL.md`).
+2. Localizar esta tarefa com `npm run graphify:tasks -- CAL-WEBCAL-MULTI-UI`.
+3. Antes de iniciar qualquer código, confirmar com o operador as **3 decisões abertas** listadas na Seção 6 deste registro e criar tag de checkpoint Git (`checkpoint-pre-calendario-webcal-YYYY-MM-DD`).
+4. Consultar o grafo (`npm run graphify:query`) sobre `calendar.exportIcs`, `DELEGABLE_SELF_ACTION_IDS`, `ActionRunnerSheet`, `CalendarWidget` e `MyAssignmentsPortal` para validar eventuais mudanças ocorridas desde `45517c2`.
+5. Ao concluir, atualizar o status da tarefa, os estados canônicos, o `@rvm/core` na UI 4 (`desktop-ui`) se aplicável, rodar `npm run graphify:update` e `npm run graphify:deploy -- --refresh`, e preservar a seção **Prompt inicial integral** ao final.
+
+---
+
+## 1. Resposta Direta — Permissão Geral Única para Todas as UIs
+
+O catálogo DAV em `src/core/actions/actionRegistry.ts` (`L790-L802`) já define `calendar.exportIcs` com:
+- `requiredCapability: 'self'` (permissão geral automática para qualquer publicador autenticado e vinculado a `publisher_id`, sem configuração individual no Admin);
+- `scopeRule: 'self_only'` (*fail-closed*: somente o próprio titular ou familiar delegante ativo);
+- presença em `DELEGABLE_SELF_ACTION_IDS` (`src/core/actions/visibilityResolver.ts:L33-L42`);
+- `uiExposure.shells: ['classic_rvm', 'conversa', 'mobile', 'desktop_suite']`.
+
+Logo, **uma única camada de permissão geral no DAV atende as 4 UIs** adicionando **2 micro-funções atômicas** com o mesmo contrato:
+
+| Action ID (DAV) | Kind | Risco | Confirmação | Permissão / Escopo | Delegação Familiar | Finalidade |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **`calendar.getSubscriptionLink`** | `query` | `low` | Não | `self` / `self_only` | Sim (`DELEGABLE_SELF_ACTION_IDS`) | Obtém (ou cria na 1ª chamada, de forma idempotente) `{ httpsUrl, webcalUrl, googleCalendarUrl, hasActiveToken, createdAt, lastUsedAt, publisherId, publisherName }`. |
+| **`calendar.rotateSubscriptionLink`** | `mutation` | `medium` | **Sim** | `self` / `self_only` | Sim (`DELEGABLE_SELF_ACTION_IDS`) | Revoga imediatamente o token anterior e emite um novo token opaco de 256 bits (ou apenas revoga quando `revokeOnly: true`). |
+
+**Diferencial de produto:** o app externo de terceiros não trabalha com assinatura viva `webcal://` para publicadores (concentra tudo dentro do app próprio e em exportações administrativas); o Modelo A coloca o RVM à frente, mantendo RVM + Apoio + Fim de Semana + TP + Ausências (+ Delegação Familiar) atualizados automaticamente no Google Agenda, Apple Calendar e Outlook a custo `$0`, sem OAuth de escopo sensível nem verificação da Google Cloud.
+
+---
+
+## 2. Arquitetura Geral Desacoplada e Segurança do Feed (`webcal://`)
+
+- **Tabela `public.calendar_subscription_tokens`:** `RLS USING (false)` (nenhum cliente `anon` ou `authenticated` lê diretamente). Acesso exclusivo via RPCs `SECURITY DEFINER` com `SET search_path = public, pg_temp`:
+  - `calendar_get_or_create_subscription_token(p_publisher_id)` — valida `auth.uid()` → `publisher_id` próprio ou `is_active_family_delegate(..., 'any')`; gera token opaco de 256 bits (`encode(gen_random_bytes(32), 'hex')`).
+  - `calendar_rotate_subscription_token(p_publisher_id, p_revoke_only)` — marca `revoked_at = now()` no token anterior e cria novo token (se `p_revoke_only = false`).
+  - `calendar_get_feed_by_token(p_token)` — executável exclusivamente por `service_role`; retorna feed do publicador ou vazio/erro se revogado/inexistente.
+- **Endpoint do Feed (`$0`):**
+  - Supabase Edge Function `supabase/functions/calendar-ics-feed/index.ts` (`verify_jwt: false`, já dispõe de `SUPABASE_SERVICE_ROLE_KEY` nativo) valida `?t=<token>`, chama `calendar_get_feed_by_token`, gera `.ics` RFC 5545 via `generateIcsCalendar()` preservando `UID:<id>@rvm-designacoes.local` estável e adicionando `REFRESH-INTERVAL;VALUE=DURATION:PT1H` + `X-PUBLISHED-TTL:PT1H` (RFC 7986).
+  - Proxy fino opcional na Vercel `api/calendar-feed.ts` redirecionando/repassando para a Edge Function, entregando URL limpa no domínio da aplicação sem precisar da `SERVICE_ROLE_KEY` na Vercel.
+- **Travas de privacidade e blindagem:**
+  - Zero PII na URL (apenas `?t=<token>`) e zero telefones/e-mails/notas pastorais no conteúdo `.ics`.
+  - Cabeçalhos obrigatórios: `Content-Type: text/calendar; charset=utf-8`, `Content-Disposition: inline; filename="rvm-agenda.ics"`, `Cache-Control: private, max-age=900`, `X-Robots-Tag: noindex, nofollow`, `Referrer-Policy: no-referrer`.
+  - Proibido logar o valor de `t=<token>` em console ou Sentry.
+  - Token revogado responde imediatamente `404/410`.
+
+---
+
+## 3. Desacoplamento Específico por UX (4 Interfaces Independentes)
+
+Nenhuma UI importa componente de outra UI — todas consomem exclusivamente `@rvm/core` (`calendar.getSubscriptionLink` e `calendar.rotateSubscriptionLink`):
+
+1. **UI 3 (Mobile / Android Launcher · `src/features/mobile/`):**
+   - `ActionRunnerSheet.tsx` (`L1696-L1708`, mini-app `Calendário / Agenda`): adiciona bloco **"Sincronizar Automaticamente no Celular"** com `📅 Assinar no Google Agenda` (`https://calendar.google.com/calendar/r?cid=webcal%3A%2F%2F...`), `🍎 Assinar no Calendário do Celular (iOS / Outlook)` (`webcal://...`), `📋 Copiar link de assinatura`, `⬇️ Baixar .ics avulso` (mantido) e `🔄 Renovar link privado` (com confirmação). Respeita automaticamente o contexto selecionado no `FamilyContextBar` (`👤 Agenda de <Familiar>`).
+   - `CalendarWidget.tsx`: botão discreto `⇄` / `📅` ao lado do botão `+` já existente para abrir o sheet de sincronização em 1 toque.
+2. **UI 2 (Conversa RVM · `src/features/conversa/`):**
+   - Intenções conversacionais (`L0` + `L1.5` gratuito): *"sincronizar minha agenda"*, *"assinar no Google Agenda"*, *"conectar agenda do meu filho"*, *"renovar link da minha agenda"*.
+   - `schedulesPort.ts` + card `MicroPanel` / modal leve com os botões de 1 toque + `🔄 Renovar link` via `action-preview` obrigatório (`sim`/`não`).
+3. **UI 4 (`desktop-ui` · Suite Desktop):**
+   - Sync de `vendor/rvm-core/` + novo `CalendarSyncDrawer.tsx` (`<= 250 L`, guarda `<= 500 L` e invariantes `V-6`/`V-7`/`V-8`) dentro do módulo `Home` (`ui4Module: 'home'`), integrado ao `FamilyContextSwitcher`.
+4. **UI 1 (RVM Clássico · `index.html`):**
+   - Botão discreto `📅 Sincronizar Agenda` exclusivamente em `src/components/MyAssignmentsPortal.tsx` abrindo modal leve próprio, mantendo **100% intactas as 8 abas** (invariante `V-3`).
+
+---
+
+## 4. Plano em 4 Ondas Reversíveis
+
+- **Onda C0 (Checkpoint, SQL & Feed):** tag Git pré-execução; migration aditiva `calendar_subscription_tokens` + 3 RPCs `SECURITY DEFINER` (com `-- Rollback:`); Edge Function `calendar-ics-feed` publicada; proxy fino `api/calendar-feed.ts`.
+- **Onda C1 (Núcleo `@rvm/core` DAV):** `buildCalendarSubscriptionUrls()`; suporte opcional `REFRESH-INTERVAL` em `icsGenerator.ts`; registro de `calendar.getSubscriptionLink` e `calendar.rotateSubscriptionLink` (`122 → 124` ações DAV, ambas `self`/`self_only` e em `DELEGABLE_SELF_ACTION_IDS`) + testes unitários.
+- **Onda C2 (UI 2 & UI 3):** integração desacoplada na UI 2 (`schedulesPort` + `MicroPanel`/modal + `L0`/`L1.5`) e na UI 3 (`ActionRunnerSheet` + `CalendarWidget` + `FamilyContextBar`) + testes dedicados.
+- **Onda C3 (UI 1 & UI 4 + Fechamento):** `MyAssignmentsPortal.tsx` (`V-3` intacta); sync `@rvm/core` e `CalendarSyncDrawer` no `Home` da UI 4 (`desktop-ui`); validação integral, memórias, push e `Graphify Update + Deploy`.
+
+---
+
+## 5. Critérios Objetivos de Aceite
+
+- `0` erros em `npm run type-check`, `50/50` em `npm run test:gate`, `100%` PASS em `npm test` e `vite build` Exit `0`.
+- `desktop-ui`: `@rvm/core` sincronizado (`verify:core` OK), `0` arquivos `> 500 L`, testes e build verdes.
+- Teste ao vivo em `/api/calendar-feed?t=<token>`: HTTP `200`, `Content-Type: text/calendar; charset=utf-8`, `BEGIN:VCALENDAR` válido, e HTTP `404/410` imediato após rotação do token.
+- Zero vazamento de marca externa, PII ou token nos arquivos versionados e logs (`[GATE-OK]`).
+- Paridade SHA-256 em `_ESTADO-ATUAL.md` ≡ `memories/repo/_ESTADO-ATUAL.md`, árvore limpa, `git push` e `Graphify Update + Deploy` confirmados.
+
+---
+
+## 6. Decisões Pendentes Antes de Executar
+
+1. **Escopo de entrega:** executar todas as ondas (**C0 → C3**, 4 UIs) de uma vez, ou iniciar por **C0 + C1 + C2 (UI 2 e UI 3)** e deixar UI 1/UI 4 para o bloco seguinte?
+2. **Atalho avulso no cartão S-89:** incluir também o link `➕ Salvar só esta parte no Google` (`calendar.google.com/calendar/render?action=TEMPLATE`) no cartão S-89, ou manter o foco apenas na assinatura viva completa (`webcal://`)?
+3. **Janela do feed assinado:** confirmar **últimos 7 dias + próximos 120 dias**?
+
+---
+
+## Prompt inicial integral
+
+As transcrições abaixo preservam exatamente a cadeia de prompts do operador (23/12/2026) que gerou a análise e este plano.
+
+~~~text
+[Prompt 1 — 23/12/2026 13:50]
+Obrigado! Excelente exposição!
+Considere sobre "Minha Agenda (calendar-export-ics): arquivo real .ics (text/calendar;charset=utf-8) pronto para importar direto no Google Agenda / Apple Calendar / Outlook.":
+1. Import imediato automático
+2. Modal/? de permissão e login(?), não sei como, tem como?
+
+[Prompt 2 — 23/12/2026 14:06]
+Crie plano seguro para implementação: Modelo A - desacoplado para cada UX:
+1. Não sei ao certo, como seria a solução para a UI 3 - talvez, uma Action de permissão geral valeria para todas as UI's?
+
+[Prompt 3 — 23/12/2026 14:51]
+Salve como pendência visível para todas as IA's + todas as IDE´s, inclusive com o prompt incial que gerou esta sua resposta/plano
+~~~
