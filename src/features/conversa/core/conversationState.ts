@@ -44,6 +44,14 @@ export interface InfoListItem {
   badgeTone?: 'primary' | 'success' | 'warning' | 'danger';
 }
 
+export interface DownloadLinkSpec {
+  fileName: string;
+  mimeType: string;
+  content?: string;
+  dataUrl?: string;
+  label?: string;
+}
+
 export interface ConversaCardData {
   title?: string;
   subtitle?: string;
@@ -52,6 +60,7 @@ export interface ConversaCardData {
   actionLabel?: string;
   actionType?: string;
   status?: 'success' | 'error';
+  downloadLink?: DownloadLinkSpec;
   type?:
     | 'assignments-list'
     | 'week-parts-list'

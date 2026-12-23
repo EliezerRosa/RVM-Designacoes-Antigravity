@@ -8,6 +8,8 @@ interface ComposerProps {
   voiceActive?: boolean;
   onPreferTextMode?: () => void;
   onVoiceModeChange?: (voiceEnabled: boolean) => void;
+  onUserTypingActivity?: () => void;
+  onListeningStateChange?: (isListening: boolean) => void;
 }
 
 export const Composer: React.FC<ComposerProps> = ({
@@ -16,18 +18,27 @@ export const Composer: React.FC<ComposerProps> = ({
   voiceActive = true,
   onPreferTextMode,
   onVoiceModeChange,
+  onUserTypingActivity,
+  onListeningStateChange,
 }) => {
+  const isVoiceSupported = voicePort.isRecognitionSupported();
   const [text, setText] = useState('');
   const [isVoiceMode, setIsVoiceMode] = useState(voiceActive);
   const [prevVoiceActive, setPrevVoiceActive] = useState(voiceActive);
   const [isListening, setIsListening] = useState(false);
+  const [voiceUnsupportedHint, setVoiceUnsupportedHint] = useState(false);
   const stopListeningRef = useRef<(() => void) | null>(null);
+
+  const updateListening = (next: boolean) => {
+    setIsListening(next);
+    onListeningStateChange?.(next);
+  };
 
   if (voiceActive !== prevVoiceActive) {
     setPrevVoiceActive(voiceActive);
     setIsVoiceMode(voiceActive);
     if (!voiceActive && isListening) {
-      setIsListening(false);
+      updateListening(false);
     }
   }
 
@@ -45,7 +56,7 @@ export const Composer: React.FC<ComposerProps> = ({
         stopListeningRef.current();
         stopListeningRef.current = null;
       }
-      setIsListening(false);
+      updateListening(false);
       setIsVoiceMode(false);
       onVoiceModeChange?.(false);
       return;
@@ -56,7 +67,14 @@ export const Composer: React.FC<ComposerProps> = ({
     onVoiceModeChange?.(nextMode);
 
     if (nextMode) {
+      if (!isVoiceSupported) {
+        setVoiceUnsupportedHint(true);
+        return;
+      }
+      setVoiceUnsupportedHint(false);
       startVoiceListening();
+    } else {
+      setVoiceUnsupportedHint(false);
     }
   };
 
@@ -67,7 +85,7 @@ export const Composer: React.FC<ComposerProps> = ({
       stopListeningRef.current = null;
     }
     if (isListening) {
-      setIsListening(false);
+      updateListening(false);
     }
     if (isVoiceMode) {
       setIsVoiceMode(false);
@@ -76,19 +94,19 @@ export const Composer: React.FC<ComposerProps> = ({
   };
 
   const startVoiceListening = () => {
-    setIsListening(true);
+    updateListening(true);
     const stopFn = voicePort.startListening(
       (transcript, isFinal) => {
         setText(transcript);
         if (isFinal && transcript.trim()) {
-          setIsListening(false);
+          updateListening(false);
           onSendMessage(transcript.trim());
           setText('');
         }
       },
       (error) => {
         console.warn('[Composer] Erro de voz:', error);
-        setIsListening(false);
+        updateListening(false);
       }
     );
     stopListeningRef.current = stopFn;
@@ -101,7 +119,7 @@ export const Composer: React.FC<ComposerProps> = ({
     if (isListening && stopListeningRef.current) {
       stopListeningRef.current();
       stopListeningRef.current = null;
-      setIsListening(false);
+      updateListening(false);
     }
 
     onSendMessage(text.trim());
@@ -119,6 +137,7 @@ export const Composer: React.FC<ComposerProps> = ({
       <VoiceToggle
         isVoiceMode={isVoiceMode}
         isListening={isListening}
+        isSupported={isVoiceSupported}
         onToggleMode={handleToggleMode}
       />
 
@@ -127,15 +146,24 @@ export const Composer: React.FC<ComposerProps> = ({
           type="text"
           className="cv-input"
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value);
+            if (voiceUnsupportedHint) setVoiceUnsupportedHint(false);
+            onUserTypingActivity?.();
+          }}
+          onKeyDown={() => onUserTypingActivity?.()}
           onClick={handleTextInputTouch}
           onFocus={handleTextInputTouch}
           placeholder={
-            isListening
+            voiceUnsupportedHint
+              ? 'Ditado por microfone indisponível neste navegador — escreva sua pergunta...'
+              : isListening
               ? 'Ouvindo... Escreva ou fale sua pergunta'
               : isVoiceMode
-              ? 'Escreva ou fale sua pergunta (voz ativa)...'
-              : 'Escreva ou fale sua pergunta...'
+              ? isVoiceSupported
+                ? 'Escreva ou fale sua pergunta (voz ativa)...'
+                : 'Escreva ou fale sua pergunta (microfone indisponível neste navegador)...'
+              : 'Escreva sua pergunta...'
           }
           disabled={isProcessing}
         />

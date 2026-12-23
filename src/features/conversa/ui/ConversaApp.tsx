@@ -12,6 +12,7 @@ import { briefingPort, type UserBriefingData } from '../ports/briefingPort';
 import { actionPort } from '../ports/actionPort';
 import { voicePort } from '../ports/voicePort';
 import {
+  runSelfConfirmOrRefuseAssignment,
   runSelfGetFamilyContext,
   runSelfRequestFsmRoleInversion,
   runSelfRespondFsmRoleInversion,
@@ -74,20 +75,11 @@ export const ConversaApp: React.FC = () => {
       const byPhone = allPublishers.find((p) => cleanPhone(p.phone) === profPhone8);
       if (byPhone) return byPhone.id;
     }
-    // Conta de Admin de Sistema (ex.: zico.josias@gmail.com -> titular Admin Eliezer Rosa, id '3')
-    if (isAdmin || profile?.role === 'admin') {
-      const adminPub =
-        allPublishers.find((p) => p.id === '3') ||
-        allPublishers.find((p) => norm(p.name).includes('eliezer rosa'));
-      return adminPub ? adminPub.id : '3';
-    }
     return null;
   }, [
     profile?.publisher_id,
     profile?.full_name,
     profile?.phone,
-    profile?.role,
-    isAdmin,
     user?.email,
     allPublishers,
   ]);
@@ -96,10 +88,19 @@ export const ConversaApp: React.FC = () => {
     if (selfPublisherId) {
       const matchedPub = allPublishers.find((p) => p.id === selfPublisherId);
       if (matchedPub?.name) return matchedPub.name.trim();
-      if (selfPublisherId === '3') return 'Eliezer Rosa';
     }
     return profile?.full_name?.trim() || user?.email?.split('@')[0] || 'Irmão';
   }, [selfPublisherId, allPublishers, profile?.full_name, user?.email]);
+
+  const delegatedConfirmPublisherIds = useMemo(
+    () =>
+      new Set(
+        familyDelegators
+          .filter((d) => d.isActive && d.canConfirmAssignments)
+          .map((d) => d.delegatorPublisherId)
+      ),
+    [familyDelegators]
+  );
 
   // 1. Carga inicial de publicadores e semanas respeitando escopo do usuário
   useEffect(() => {
@@ -329,72 +330,123 @@ export const ConversaApp: React.FC = () => {
     []
   );
 
-  const handleConfirmAssignment = async (partId: string) => {
+  const buildConversaActor = (): ActionActorContext => ({
+    isAdmin: gate.isFullAdmin(),
+    actorPublisherId: selfPublisherId,
+    capabilities: new Set<CanonicalCapabilityKey>(gate.getCapabilities()),
+    legacyAllowedAgentActions: new Set<string>(gate.getAllowedAgentActions()),
+    delegatedPublisherIds: delegatedConfirmPublisherIds,
+  });
+
+  const handleConfirmAssignment = async (partId: string, targetPublisherId?: string) => {
     if (!selfPublisherId) {
       throw new Error('Seu login ainda não está vinculado a um registro de publicador.');
     }
-    const result = await actionPort.confirmAssignment(partId, selfPublisherId);
-    if (!result.success) {
-      throw new Error(result.message);
+    const isDelegatedAction = Boolean(targetPublisherId && targetPublisherId !== selfPublisherId);
+    let successMsg = 'Designação confirmada com sucesso!';
+
+    if (isDelegatedAction && targetPublisherId) {
+      const davRes = await runSelfConfirmOrRefuseAssignment(
+        { partId, publisherId: targetPublisherId, response: 'confirmed' },
+        buildConversaActor(),
+        {
+          shell: 'conversa',
+          confirmed: true,
+          target: { targetPublisherId },
+        }
+      );
+      if (!davRes.ok || !davRes.data) {
+        throw new Error(davRes.error || 'Não foi possível confirmar a designação do familiar.');
+      }
+      if (typeof davRes.data.message === 'string' && davRes.data.message) {
+        successMsg = davRes.data.message;
+      }
+    } else {
+      const result = await actionPort.confirmAssignment(partId, selfPublisherId);
+      if (!result.success) {
+        throw new Error(result.message);
+      }
+      successMsg = result.message;
     }
+
     syncS89StatusInMessages(partId, 'confirmed');
     if (voiceOutputEnabledRef.current) {
-      voicePort.speak(result.message);
+      voicePort.speak(successMsg);
     }
     setMessages((prev) => [
       ...prev,
       {
         id: `confirm_${Date.now()}`,
         sender: 'assistant',
-        text: result.message,
+        text: successMsg,
         timestamp: Date.now(),
         cardType: 'micro-panel',
         cardData: {
           status: 'success',
           title: 'Confirmação de Designação',
-          description: result.message,
+          description: successMsg,
         },
       },
     ]);
     await triggerBriefing(true);
   };
 
-  const handleRefuseAssignment = async (partId: string, reason: string = 'Não poderei realizar a designação.') => {
+  const handleRefuseAssignment = async (
+    partId: string,
+    reason: string = 'Não poderei realizar a designação.',
+    targetPublisherId?: string
+  ) => {
     if (!selfPublisherId) {
       throw new Error('Seu login ainda não está vinculado a um registro de publicador.');
     }
-    const result = await actionPort.refuseAssignment(partId, selfPublisherId, reason);
-    if (!result.success) {
-      throw new Error(result.message);
+    const isDelegatedAction = Boolean(targetPublisherId && targetPublisherId !== selfPublisherId);
+    let successMsg = 'Recusa registrada com sucesso.';
+
+    if (isDelegatedAction && targetPublisherId) {
+      const davRes = await runSelfConfirmOrRefuseAssignment(
+        { partId, publisherId: targetPublisherId, response: 'refused', reason },
+        buildConversaActor(),
+        {
+          shell: 'conversa',
+          confirmed: true,
+          target: { targetPublisherId },
+        }
+      );
+      if (!davRes.ok || !davRes.data) {
+        throw new Error(davRes.error || 'Não foi possível registrar a recusa do familiar.');
+      }
+      if (typeof davRes.data.message === 'string' && davRes.data.message) {
+        successMsg = davRes.data.message;
+      }
+    } else {
+      const result = await actionPort.refuseAssignment(partId, selfPublisherId, reason);
+      if (!result.success) {
+        throw new Error(result.message);
+      }
+      successMsg = result.message;
     }
+
     syncS89StatusInMessages(partId, 'refused');
     if (voiceOutputEnabledRef.current) {
-      voicePort.speak(result.message);
+      voicePort.speak(successMsg);
     }
     setMessages((prev) => [
       ...prev,
       {
         id: `refuse_${Date.now()}`,
         sender: 'assistant',
-        text: result.message,
+        text: successMsg,
         timestamp: Date.now(),
         cardType: 'micro-panel',
         cardData: {
           status: 'success',
           title: 'Recusa Registrada',
-          description: result.message,
+          description: successMsg,
         },
       },
     ]);
     await triggerBriefing(true);
   };
-
-  const buildConversaActor = (): ActionActorContext => ({
-    isAdmin: gate.isFullAdmin(),
-    actorPublisherId: selfPublisherId,
-    capabilities: new Set<CanonicalCapabilityKey>(gate.getCapabilities()),
-    legacyAllowedAgentActions: new Set<string>(gate.getAllowedAgentActions()),
-  });
 
   const handleRequestRoleInversion = async (partId: string, partnerName?: string) => {
     if (!selfPublisherId) {
@@ -648,6 +700,7 @@ export const ConversaApp: React.FC = () => {
       voiceActive={contextState.voiceActive}
       userLabel={userDisplayName}
       selfPublisherId={selfPublisherId}
+      delegatedConfirmPublisherIds={delegatedConfirmPublisherIds}
       isAdmin={isTechnicalAdmin}
       quickSuggestions={quickSuggestions}
       uiSwitcherNode={

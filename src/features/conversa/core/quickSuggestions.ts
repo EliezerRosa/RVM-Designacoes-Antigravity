@@ -5,6 +5,8 @@
  * perfil/capacidades do usuário, usando frases calibradas para o L0 ($0).
  */
 
+export const QUICK_SUGGESTIONS_IDLE_MS = 6000;
+
 export interface QuickSuggestionChip {
   readonly id: string;
   readonly icon: string;
@@ -18,7 +20,7 @@ export interface QuickSuggestionContext {
 }
 
 export interface AssistantTechMeta {
-  readonly layer?: 'l0-grammar' | 'l1-cache' | 'l2-classifier' | 'fallback';
+  readonly layer?: 'l0-grammar' | 'l1-cache' | 'l1.5-semantic' | 'l2-classifier' | 'fallback';
   readonly intentId?: string | null;
   readonly confidence?: number;
   readonly actionType?: string;
@@ -95,6 +97,8 @@ export function buildContextualQuickSuggestions(
   }
 
   const hasMidweekLeadership = hasAnyCapability(caps, [
+    'schedules.midweek.manage',
+    'congregation.admin',
     'midweek.manage',
     'midweek.assign',
     'assignments.manage',
@@ -102,6 +106,11 @@ export function buildContextualQuickSuggestions(
     'assignments.publish',
   ]);
   const hasSecretariatLeadership = hasAnyCapability(caps, [
+    'reports.field_service.enter',
+    'reports.group.view',
+    'reports.group.enter',
+    'attendance.enter',
+    'congregation.admin',
     'reports.manage',
     'secretariat.manage',
     'secretariat.reports',
@@ -132,6 +141,8 @@ export function formatAssistantTechMetaLabel(meta?: AssistantTechMeta | null): s
         ? 'L0'
         : meta.layer === 'l1-cache'
         ? 'L1-cache'
+        : meta.layer === 'l1.5-semantic'
+        ? 'L1.5-semântico'
         : meta.layer === 'l2-classifier'
         ? 'L2'
         : 'fallback';

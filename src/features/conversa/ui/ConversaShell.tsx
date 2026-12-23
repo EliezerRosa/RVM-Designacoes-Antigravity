@@ -1,8 +1,9 @@
-import React, { useRef, useEffect, useState } from 'react';
+import React, { useRef, useEffect, useState, useCallback } from 'react';
 import type { ChatMessageItem } from '../core/conversationState';
 import type { UserBriefingData } from '../ports/briefingPort';
 import type { DisambiguationCandidate } from '../core/entityResolver';
 import {
+  QUICK_SUGGESTIONS_IDLE_MS,
   formatAssistantTechMetaLabel,
   type QuickSuggestionChip,
 } from '../core/quickSuggestions';
@@ -21,8 +22,10 @@ interface ConversaShellProps {
   voiceActive?: boolean;
   userLabel?: string;
   selfPublisherId?: string | null;
+  delegatedConfirmPublisherIds?: ReadonlySet<string>;
   isAdmin?: boolean;
   quickSuggestions?: readonly QuickSuggestionChip[];
+  idleSuggestionsMs?: number;
   uiSwitcherNode?: React.ReactNode;
   onCloseBriefing: () => void;
   onOpenBriefing: () => void;
@@ -32,8 +35,8 @@ interface ConversaShellProps {
   onSelectCandidate: (candidate: DisambiguationCandidate, index: number) => void;
   onActionConfirm?: () => void;
   onActionCancel?: () => void;
-  onConfirmAssignment?: (partId: string) => void | Promise<void>;
-  onRefuseAssignment?: (partId: string, reason: string) => void | Promise<void>;
+  onConfirmAssignment?: (partId: string, targetPublisherId?: string) => void | Promise<void>;
+  onRefuseAssignment?: (partId: string, reason: string, targetPublisherId?: string) => void | Promise<void>;
   onRequestRoleInversion?: (partId: string, partnerName?: string) => void | Promise<void>;
   onRespondRoleInversion?: (
     requestId: string,
@@ -52,8 +55,10 @@ export const ConversaShell: React.FC<ConversaShellProps> = ({
   voiceActive = true,
   userLabel,
   selfPublisherId,
+  delegatedConfirmPublisherIds,
   isAdmin = false,
   quickSuggestions = [],
+  idleSuggestionsMs = QUICK_SUGGESTIONS_IDLE_MS,
   uiSwitcherNode,
   onCloseBriefing,
   onOpenBriefing,
@@ -71,7 +76,73 @@ export const ConversaShell: React.FC<ConversaShellProps> = ({
   onSignOut,
 }) => {
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [showTechMeta, setShowTechMeta] = useState(false);
+  const [isComposerListening, setIsComposerListening] = useState(false);
+  const [isIdleSuggestionsVisible, setIsIdleSuggestionsVisible] = useState(true);
+
+  const hasUserMessages = messages.some((m) => m.sender === 'user');
+
+  const clearIdleTimer = useCallback(() => {
+    if (idleTimerRef.current !== null) {
+      clearTimeout(idleTimerRef.current);
+      idleTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleIdleSuggestions = useCallback(() => {
+    clearIdleTimer();
+    idleTimerRef.current = setTimeout(() => {
+      setIsIdleSuggestionsVisible(true);
+      idleTimerRef.current = null;
+    }, Math.max(0, idleSuggestionsMs));
+  }, [clearIdleTimer, idleSuggestionsMs]);
+
+  useEffect(() => {
+    if (isProcessing || isComposerListening) {
+      clearIdleTimer();
+      setIsIdleSuggestionsVisible(false);
+      return;
+    }
+    if (!hasUserMessages) {
+      clearIdleTimer();
+      setIsIdleSuggestionsVisible(true);
+      return;
+    }
+    scheduleIdleSuggestions();
+    return clearIdleTimer;
+  }, [isProcessing, isComposerListening, hasUserMessages, messages.length, clearIdleTimer, scheduleIdleSuggestions]);
+
+  useEffect(() => clearIdleTimer, [clearIdleTimer]);
+
+  const handleComposerTypingActivity = useCallback(() => {
+    setIsIdleSuggestionsVisible(false);
+    if (!isProcessing && !isComposerListening) {
+      scheduleIdleSuggestions();
+    }
+  }, [isProcessing, isComposerListening, scheduleIdleSuggestions]);
+
+  const handleComposerListeningChange = useCallback(
+    (listening: boolean) => {
+      setIsComposerListening(listening);
+      if (listening) {
+        clearIdleTimer();
+        setIsIdleSuggestionsVisible(false);
+      } else if (!isProcessing) {
+        scheduleIdleSuggestions();
+      }
+    },
+    [clearIdleTimer, isProcessing, scheduleIdleSuggestions]
+  );
+
+  const handleQuickChipClick = useCallback(
+    (prompt: string) => {
+      clearIdleTimer();
+      setIsIdleSuggestionsVisible(false);
+      onSendMessage(prompt);
+    },
+    [clearIdleTimer, onSendMessage]
+  );
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView?.({ behavior: 'smooth' });
@@ -157,15 +228,15 @@ export const ConversaShell: React.FC<ConversaShellProps> = ({
               Você pode perguntar sobre suas próximas designações, pedir para ver o S-140
               da semana, o cartão S-89 ou tirar dúvidas sobre o rodízio teocrático.
             </p>
-            {quickSuggestions.length > 0 && (
-              <div className="cv-quick-chips" role="group" aria-label="Atalhos rápidos">
+            {quickSuggestions.length > 0 && isIdleSuggestionsVisible && !isProcessing && !isComposerListening && (
+              <div className="cv-quick-chips" role="group" aria-label="Atalhos rápidos" data-testid="quick-suggestions-empty">
                 {quickSuggestions.slice(0, 4).map((chip) => (
                   <button
                     key={chip.id}
                     type="button"
                     className="cv-quick-chip"
                     disabled={isProcessing}
-                    onClick={() => onSendMessage(chip.prompt)}
+                    onClick={() => handleQuickChipClick(chip.prompt)}
                   >
                     <span className="cv-quick-chip-icon" aria-hidden="true">
                       {chip.icon}
@@ -222,6 +293,7 @@ export const ConversaShell: React.FC<ConversaShellProps> = ({
                     initialFocusId={msg.cardData.initialFocusId}
                     selfPublisherId={selfPublisherId}
                     selfPublisherName={userLabel}
+                    delegatedConfirmPublisherIds={delegatedConfirmPublisherIds}
                     onConfirmAssignment={onConfirmAssignment}
                     onRefuseAssignment={onRefuseAssignment}
                     onRequestRoleInversion={onRequestRoleInversion}
@@ -278,6 +350,34 @@ export const ConversaShell: React.FC<ConversaShellProps> = ({
         />
       )}
 
+      {/* Sugestões Rápidas por Inatividade (exibidas após pausa sem digitar/falar; nunca limpa texto digitado) */}
+      {messages.length > 0 &&
+        quickSuggestions.length > 0 &&
+        isIdleSuggestionsVisible &&
+        !isProcessing &&
+        !isComposerListening && (
+          <div
+            className="cv-idle-suggestions-tray"
+            role="group"
+            aria-label="Atalhos rápidos por inatividade"
+            data-testid="quick-suggestions-idle-tray"
+          >
+            <span className="cv-idle-suggestions-label">Sugestões:</span>
+            {quickSuggestions.slice(0, 4).map((chip) => (
+              <button
+                key={chip.id}
+                type="button"
+                className="cv-idle-chip"
+                disabled={isProcessing}
+                onClick={() => handleQuickChipClick(chip.prompt)}
+              >
+                <span aria-hidden="true">{chip.icon}</span>
+                <span>{chip.label}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
       {/* Compositor Fixo */}
       <Composer
         onSendMessage={onSendMessage}
@@ -285,6 +385,8 @@ export const ConversaShell: React.FC<ConversaShellProps> = ({
         voiceActive={voiceActive}
         onPreferTextMode={onPreferTextMode}
         onVoiceModeChange={onVoiceModeChange}
+        onUserTypingActivity={handleComposerTypingActivity}
+        onListeningStateChange={handleComposerListeningChange}
       />
     </div>
   );

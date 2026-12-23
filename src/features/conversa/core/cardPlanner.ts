@@ -45,6 +45,7 @@ import {
   runPwListLocations,
   runPwListShifts,
   runReportGetS10Analysis,
+  runSelfConfirmOrRefuseAssignment,
   runSelfGetFamilyContext,
   runSelfQueryMyAssignments,
   runSelfRequestFsmRoleInversion,
@@ -56,6 +57,7 @@ import {
   type MeetingAttendanceType,
 } from '../../../core/secretariat';
 import { buildFamilyActingBadge, resolveDelegatedFamilyTarget } from './familyDelegationHelper';
+import { buildReportTextDownloadSpec } from './downloadHelper';
 import type { SupportScheduleTypeCode } from '../../../core/schedules';
 import type { UiShellKey } from '../../../core/directory/capabilityResolver';
 
@@ -503,15 +505,92 @@ export async function planTurn(
           );
         }
       } else if (action.intentId === 'confirm-my-assignment') {
-        const fn = actions.confirmAssignment || actionPort.confirmAssignment;
-        execResult = await fn(String(action.params.partId || ''), String(action.params.publisherId || ''));
+        const targetPubId = String(action.params.publisherId || '');
+        const partId = String(action.params.partId || '');
+        if (targetPubId && userContext.publisherId && targetPubId !== userContext.publisherId) {
+          const baseActor = buildActorContextFromGate(gate, userContext.publisherId);
+          const delegatedIds = new Set(
+            (userContext.familyDelegators || [])
+              .filter((d) => d.isActive && d.canConfirmAssignments)
+              .map((d) => d.delegatorPublisherId)
+          );
+          const davRes = await runSelfConfirmOrRefuseAssignment(
+            { partId, publisherId: targetPubId, response: 'confirmed' },
+            { ...baseActor, delegatedPublisherIds: delegatedIds },
+            { shell: 'conversa', confirmed: true, target: { targetPublisherId: targetPubId } }
+          );
+          const davMsg =
+            davRes.ok && davRes.data && typeof davRes.data.message === 'string' && davRes.data.message
+              ? davRes.data.message
+              : davRes.ok
+              ? 'Designação do familiar confirmada com sucesso!'
+              : davRes.error || 'Não foi possível confirmar a designação do familiar.';
+          execResult = {
+            success: davRes.ok,
+            actionType: 'CONFIRM_ASSIGNMENT',
+            message: davMsg,
+          };
+        } else {
+          const fn = actions.confirmAssignment || actionPort.confirmAssignment;
+          execResult = await fn(partId, targetPubId);
+        }
       } else if (action.intentId === 'refuse-my-assignment') {
-        const fn = actions.refuseAssignment || actionPort.refuseAssignment;
-        execResult = await fn(
-          String(action.params.partId || ''),
-          String(action.params.publisherId || ''),
-          action.params.reason ? String(action.params.reason) : undefined
+        const targetPubId = String(action.params.publisherId || '');
+        const partId = String(action.params.partId || '');
+        const reason = action.params.reason ? String(action.params.reason) : undefined;
+        if (targetPubId && userContext.publisherId && targetPubId !== userContext.publisherId) {
+          const baseActor = buildActorContextFromGate(gate, userContext.publisherId);
+          const delegatedIds = new Set(
+            (userContext.familyDelegators || [])
+              .filter((d) => d.isActive && d.canConfirmAssignments)
+              .map((d) => d.delegatorPublisherId)
+          );
+          const davRes = await runSelfConfirmOrRefuseAssignment(
+            { partId, publisherId: targetPubId, response: 'refused', reason },
+            { ...baseActor, delegatedPublisherIds: delegatedIds },
+            { shell: 'conversa', confirmed: true, target: { targetPublisherId: targetPubId } }
+          );
+          const davMsg =
+            davRes.ok && davRes.data && typeof davRes.data.message === 'string' && davRes.data.message
+              ? davRes.data.message
+              : davRes.ok
+              ? 'Recusa do familiar registrada com sucesso.'
+              : davRes.error || 'Não foi possível registrar a recusa do familiar.';
+          execResult = {
+            success: davRes.ok,
+            actionType: 'REFUSE_ASSIGNMENT',
+            message: davMsg,
+          };
+        } else {
+          const fn = actions.refuseAssignment || actionPort.refuseAssignment;
+          execResult = await fn(partId, targetPubId, reason);
+        }
+      } else if (action.intentId === 'confirm-support-slot') {
+        const confirmFn = ports.schedules?.confirmSupportSlot || schedulesPort.confirmSupportSlot;
+        const targetPubId = String(action.params.assigneePublisherId || userContext.publisherId || '');
+        const baseActor = buildActorContextFromGate(gate, userContext.publisherId);
+        const delegatedIds = new Set(
+          (userContext.familyDelegators || [])
+            .filter((d) => d.isActive && d.canConfirmAssignments)
+            .map((d) => d.delegatorPublisherId)
         );
+        const res = confirmFn
+          ? await confirmFn(
+              {
+                slotId: String(action.params.slotId || ''),
+                accept: true,
+                assigneePublisherId: targetPubId || null,
+              },
+              { ...baseActor, delegatedPublisherIds: delegatedIds }
+            )
+          : { ok: false, error: 'Confirmação de escala de apoio indisponível.' };
+        execResult = {
+          success: res.ok,
+          actionType: 'CONFIRM_ASSIGNMENT',
+          message: res.ok
+            ? res.message || 'Escala de apoio confirmada com sucesso!'
+            : res.error || 'Não foi possível confirmar a escala de apoio.',
+        };
       } else if (action.intentId === 'request-fsm-role-inversion') {
         const actor = buildActorContextFromGate(gate, userContext.publisherId);
         const fn = ports.waveF3?.requestFsmRoleInversion || runSelfRequestFsmRoleInversion;
@@ -2504,9 +2583,20 @@ export async function planTurn(
         intentId: nlu.intentId,
         cardType: 'micro-panel',
         cardData: {
+          type: 'info-list',
           title: 'Escalas de Apoio (M6 · Portão DAV)',
           subtitle: scheduleTypeCode ? `Filtro: ${scheduleTypeCode}` : 'Todos os tipos de apoio',
           items,
+          ...(items.length > 0
+            ? {
+                downloadLink: buildReportTextDownloadSpec({
+                  fileName: `escalas-apoio-${today}.txt`,
+                  title: 'Escalas de Apoio — Próximos 45 dias',
+                  lines: items.map((it) => `${it.title} — ${it.subtitle} [${it.badge}]`),
+                  label: 'Baixar / Abrir escala (.txt)',
+                }),
+              }
+            : {}),
         },
       },
       updatedContext,
@@ -2557,9 +2647,20 @@ export async function planTurn(
         intentId: nlu.intentId,
         cardType: 'micro-panel',
         cardData: {
+          type: 'info-list',
           title: 'Programação — Reunião de Fim de Semana',
           subtitle: 'Próximos 60 dias (Portão DAV)',
           items,
+          ...(items.length > 0
+            ? {
+                downloadLink: buildReportTextDownloadSpec({
+                  fileName: `programacao-fim-de-semana-${today}.txt`,
+                  title: 'Programação — Reunião de Fim de Semana',
+                  lines: items.map((it) => `${it.title}\n  ${it.subtitle} [${it.badge}]`),
+                  label: 'Baixar / Abrir programação (.txt)',
+                }),
+              }
+            : {}),
         },
       },
       updatedContext,
@@ -2599,7 +2700,8 @@ export async function planTurn(
       };
     }
 
-    const summaryText = `Agenda unificada pronta (${res.count} evento(s) no arquivo ${res.filename || 'rvm-agenda.ics'}) — compatível com Google Calendar, Apple Calendar e Outlook.`;
+    const fileName = res.filename || 'rvm-agenda.ics';
+    const summaryText = `Agenda unificada pronta (${res.count} evento(s) no arquivo ${fileName}) — clique abaixo para salvar ou abrir diretamente no seu calendário.`;
     return {
       message: {
         id: messageId,
@@ -2612,6 +2714,16 @@ export async function planTurn(
           status: 'success',
           title: 'Calendário Unificado (.ics)',
           description: summaryText,
+          ...(res.icsContent
+            ? {
+                downloadLink: {
+                  fileName,
+                  mimeType: 'text/calendar;charset=utf-8',
+                  content: res.icsContent,
+                  label: `Baixar / Abrir ${fileName}`,
+                },
+              }
+            : {}),
         },
       },
       updatedContext,
@@ -3609,6 +3721,114 @@ export async function planTurn(
       },
       updatedContext,
       spokenText: text,
+    };
+  }
+
+  if (nlu.intentId === 'confirm-support-slot') {
+    const listFn = ports.schedules?.listSupportSlots || schedulesPort.listSupportSlots;
+    const rawDelegatedTarget = resolveDelegatedFamilyTarget(
+      nlu.rawText,
+      nlu.slots.personName,
+      userContext.familyDelegators
+    );
+    if (rawDelegatedTarget && !rawDelegatedTarget.canConfirmAssignments) {
+      const text = `Você não tem permissão delegada para confirmar escalas em nome de ${rawDelegatedTarget.delegatorName}.`;
+      return {
+        message: { id: messageId, sender: 'assistant', text, timestamp: now, intentId: nlu.intentId },
+        updatedContext,
+        spokenText: text,
+      };
+    }
+    const delegatedTarget = rawDelegatedTarget;
+    const targetPubId = delegatedTarget?.delegatorPublisherId || userContext.publisherId;
+    const targetPubName = delegatedTarget?.delegatorName || userContext.publisherName || 'você';
+
+    if (!targetPubId) {
+      const text = 'Vincule seu perfil de publicador para confirmar escalas de apoio.';
+      return {
+        message: { id: messageId, sender: 'assistant', text, timestamp: now, intentId: nlu.intentId },
+        updatedContext,
+        spokenText: text,
+      };
+    }
+
+    const norm = normText(nlu.rawText);
+    let scheduleTypeCode: SupportScheduleTypeCode | undefined;
+    if (/\b(som|audio|video|transmissao|palco|zoom)\b/.test(norm)) scheduleTypeCode = 'av_sound';
+    else if (/\b(indicador|microfone)\b/.test(norm)) scheduleTypeCode = 'attendants';
+    else if (/\blimpeza\b/.test(norm)) scheduleTypeCode = 'cleaning';
+    else if (/\bmanutencao\b/.test(norm)) scheduleTypeCode = 'maintenance';
+
+    const actor = buildActorContextFromGate(gate, userContext.publisherId);
+    const today = new Date().toISOString().slice(0, 10);
+    const endDate = new Date(Date.now() + 45 * 86400000).toISOString().slice(0, 10);
+    const listRes = await listFn({ startDate: today, endDate, scheduleTypeCode }, actor);
+
+    if (!listRes.ok) {
+      const text = listRes.error || 'Não foi possível consultar suas escalas de apoio pendentes.';
+      return {
+        message: {
+          id: messageId,
+          sender: 'assistant',
+          text,
+          timestamp: now,
+          intentId: nlu.intentId,
+          cardType: 'micro-panel',
+          cardData: { status: 'error', title: 'Confirmar Escala de Apoio', description: text },
+        },
+        updatedContext,
+        spokenText: text,
+      };
+    }
+
+    const myPendingSlots = listRes.rows
+      .filter((r) => r.assigneePublisherId === targetPubId && r.status !== 'confirmed')
+      .sort((a, b) => a.slotDate.localeCompare(b.slotDate));
+
+    if (myPendingSlots.length === 0) {
+      const text = delegatedTarget
+        ? `Não encontrei escala de apoio pendente de confirmação para ${targetPubName} nos próximos 45 dias.`
+        : 'Não encontrei nenhuma escala de apoio pendente de confirmação para você nos próximos 45 dias.';
+      return {
+        message: { id: messageId, sender: 'assistant', text, timestamp: now, intentId: nlu.intentId },
+        updatedContext,
+        spokenText: text,
+      };
+    }
+
+    const slot = myPendingSlots[0];
+    const badge = delegatedTarget ? buildFamilyActingBadge(delegatedTarget.delegatorName) : undefined;
+    const desc = `Confirmar a escala de ${slot.templateLabel} em ${formatDateBr(slot.slotDate)} para ${targetPubName}?`;
+    updatedContext.pendingAction = {
+      intentId: 'confirm-support-slot',
+      title: 'Confirmar Escala de Apoio',
+      description: desc,
+      params: {
+        slotId: slot.id,
+        assigneePublisherId: targetPubId,
+      },
+      requiresConfirmation: true,
+    };
+
+    return {
+      message: {
+        id: messageId,
+        sender: 'assistant',
+        text: desc,
+        timestamp: now,
+        intentId: nlu.intentId,
+        cardType: 'action-preview',
+        cardData: {
+          title: 'Confirmar Escala de Apoio',
+          subtitle: badge,
+          description: desc,
+          requiresConfirmation: true,
+          actionLabel: 'Confirmar escala',
+          actionType: 'support.confirmSlot',
+        },
+      },
+      updatedContext,
+      spokenText: desc,
     };
   }
 

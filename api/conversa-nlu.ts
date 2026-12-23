@@ -7,6 +7,7 @@
  */
 
 import { reportApiException } from './_sentryEdge';
+import { CONVERSA_INTENTS_DATA as CONVERSA_INTENTS } from '../src/features/conversa/core/intentCatalogData';
 
 export const config = {
   runtime: 'edge',
@@ -18,39 +19,32 @@ const corsHeaders = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
-const ALLOWED_INTENTS = [
-  'query-my-assignments',
-  'query-week-assignments',
-  'query-vacant-parts',
-  'query-last-participation',
-  'query-eligibility',
-  'query-pending-weeks',
-  'query-publisher-profile',
-  'query-publisher-list',
-  'query-analytics',
-  'view-s140',
-  'view-s89',
-  'view-s4',
-  'view-s1-consolidation',
-  'explain-ranking',
-  'explain-engine-rules',
-  'confirm-my-assignment',
-  'refuse-my-assignment',
-  'register-absence',
-  'approve-week-proposal',
-  'reassign-part-assignee',
-  'generate-week',
-  'clear-week',
-  'reject-part-proposal',
-  'complete-part',
-  'manage-local-needs',
-  'undo-last-action',
-  'proactive-briefing',
-  'clarify-ambiguity',
-  'query-sync-status',
-  'control-voice-mode',
+const ALLOWED_INTENT_SET = new Set<string>([
+  ...CONVERSA_INTENTS.map((i) => i.intentId),
   'fallback.unknown',
+]);
+
+const DEFAULT_MODEL_CHAIN = [
+  'gemini-3.5-flash-lite',
+  'gemini-3.8-flash',
+  'gemini-2.5-flash',
 ] as const;
+
+function buildCatalogPromptBlock(requestedAllowed?: readonly string[]): string {
+  const allowedFilter =
+    Array.isArray(requestedAllowed) && requestedAllowed.length > 0
+      ? new Set(requestedAllowed)
+      : null;
+
+  const lines = CONVERSA_INTENTS.filter(
+    (item) => !allowedFilter || allowedFilter.has(item.intentId)
+  ).map((item) => {
+    const samples = item.examplePhrases.slice(0, 2).map((p) => `"${p}"`).join(', ');
+    return `- ${item.intentId}: ${item.title} (ex: ${samples})`;
+  });
+  lines.push('- fallback.unknown: qualquer outra solicitação fora do escopo');
+  return lines.join('\n');
+}
 
 export default async function handler(req: Request) {
   if (req.method === 'OPTIONS') {
@@ -102,48 +96,28 @@ export default async function handler(req: Request) {
       );
     }
 
+    const requestedAllowed =
+      'allowedIntents' in body && Array.isArray(body.allowedIntents)
+        ? body.allowedIntents.filter((item): item is string => typeof item === 'string')
+        : undefined;
+    const catalogLines = buildCatalogPromptBlock(requestedAllowed);
+
     const systemPrompt = `Você é o classificador semântico NLU de uma aplicação teocrática (RVM Designações).
 Sua função ÚNICA é classificar o texto do usuário no catálogo fechado de intenções e extrair parâmetros.
 NUNCA invente intenções fora da lista permitida.
 
 Intenções permitidas:
-- query-my-assignments (ex: "o que eu tenho para fazer", "minhas designações", "quantas designações eu tenho")
-- query-week-assignments (ex: "quem faz a leitura dia 20", "quem está escalado", "o que tem na reunião")
-- query-vacant-parts (ex: "quais partes estão vagas?", "tem vaga?", "o que falta preencher")
-- query-last-participation (ex: "quando o João participou por último?")
-- query-eligibility (ex: "o Pedro pode fazer joias?", "a irmã Ana pode ser ajudante?")
-- query-pending-weeks (ex: "quais semanas ainda não foram publicadas?", "semanas em rascunho")
-- query-publisher-profile (ex: "qual o perfil do irmão Carlos?", "meus privilégios", "dados da irmã Maria")
-- query-publisher-list (ex: "listar anciãos", "quantos servos ministeriais?", "quais irmãs disponíveis?")
-- query-analytics (ex: "estatísticas de participação", "fila de necessidades locais", "eventos especiais")
-- view-s140 (ex: "mostrar s-140", "ver programa s140")
-- view-s89 (ex: "mostrar s-89", "ver folhinha", "meu s89")
-- view-s4 (ex: "mostrar s-4", "cartão de relatório")
-- view-s1-consolidation (ex: "mostrar s-1", "fechamento do mês")
-- explain-ranking (ex: "por que o Paulo foi escolhido?", "como foi calculada a nota?", "melhores candidatos para leitura")
-- explain-engine-rules (ex: "por que não posso designar?", "qual a regra de oração?", "regras do s-38", "objetivo do RVM", "botões do z-api", "quais são suas funcionalidades?", "o que é permitido eu fazer?", "quais são as abas do RVM?")
-- confirm-my-assignment (ex: "confirmar minha designação", "confirmo minha parte", "aceitar s-89")
-- refuse-my-assignment (ex: "recusar minha designação", "não poderei fazer minha parte")
-- register-absence (ex: "vou viajar de 18 a 25", "estarei fora dia 20")
-- approve-week-proposal (ex: "aprovar semana 47", "aprovar rascunho")
-- reassign-part-assignee (ex: "troque o Pedro pelo Tiago na oração", "mudar leitor", "designar Lucas para leitura")
-- generate-week (ex: "gerar designações da semana", "sortear semana")
-- clear-week (ex: "limpar designações da semana", "zerar semana")
-- reject-part-proposal (ex: "rejeitar proposta da leitura", "remover designação do presidente")
-- complete-part (ex: "concluir semana", "marcar semana como concluída")
-- manage-local-needs (ex: "adicionar tema à fila de necessidades locais", "incluir necessidade local")
-- undo-last-action (ex: "desfazer", "desfaz última alteração")
-- proactive-briefing (ex: "quais minhas pendências?", "o que tenho que fazer?", "briefing")
-- clarify-ambiguity (ex: "opção 1", "o primeiro", "sim", "não")
-- query-sync-status (ex: "como está a sincronização?", "status da sincronização")
-- control-voice-mode (ex: "pausar voz", "parar de ouvir", "parar de falar", "modo texto", "ativar voz", "voltar a ouvir", "voltar a falar")
-- fallback.unknown (qualquer outra coisa fora do escopo)
+${catalogLines}
 
 Responda SOMENTE um objeto JSON com formato:
 {
   "intentId": "nome_da_intencao",
   "slots": {
     "targetDate": "string ou null",
+    "weekId": "YYYY-MM-DD ou null",
+    "month": "string ou null",
+    "startDate": "string ou null",
+    "endDate": "string ou null",
     "publisherName": "string ou null",
     "partTitle": "string ou null",
     "formType": "string ou null",
@@ -152,38 +126,64 @@ Responda SOMENTE um objeto JSON com formato:
     "newAssignee": "string ou null",
     "currentAssignee": "string ou null",
     "reason": "string ou null",
+    "fieldGroupName": "string ou null",
+    "uiShell": "classic_rvm | conversa | mobile | desktop_suite | null",
+    "grant": "boolean ou null",
+    "territoryNumber": "string ou null",
     "tense": "past | present | future | null",
     "voiceCommand": "pause-all | resume-all | pause-speaking | pause-listening | resume-speaking | resume-listening | null"
   },
   "confidence": 0.0 a 1.0
 }`;
 
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${geminiKey}`;
+    const configuredModel = (process.env.GEMINI_NLU_MODEL || '').trim();
+    const modelChain = configuredModel
+      ? [configuredModel, ...DEFAULT_MODEL_CHAIN.filter((m) => m !== configuredModel)]
+      : [...DEFAULT_MODEL_CHAIN];
 
-    const geminiRes = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [
-          {
-            role: 'user',
-            parts: [{ text: `${systemPrompt}\n\nTexto do usuário: "${utterance}"` }],
-          },
-        ],
-        generationConfig: {
-          responseMimeType: 'application/json',
-          temperature: 0.1,
-        },
-      }),
-    });
+    let geminiRes: Response | null = null;
+    let lastStatus = 0;
 
-    if (!geminiRes.ok) {
+    for (const modelId of modelChain) {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent?key=${geminiKey}`;
+      const isGemini3 = modelId.startsWith('gemini-3');
+      const generationConfig: Record<string, unknown> = {
+        responseMimeType: 'application/json',
+        ...(isGemini3 ? {} : { temperature: 0.1 }),
+      };
+
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [
+            {
+              role: 'user',
+              parts: [{ text: `${systemPrompt}\n\nTexto do usuário: "${utterance}"` }],
+            },
+          ],
+          generationConfig,
+        }),
+      });
+
+      if (res.ok) {
+        geminiRes = res;
+        break;
+      }
+      lastStatus = res.status;
+      // Somente tenta próximo modelo da cadeia quando o modelo não está disponível / 404 / 429 / 5xx
+      if (res.status !== 404 && res.status !== 429 && res.status < 500) {
+        break;
+      }
+    }
+
+    if (!geminiRes || !geminiRes.ok) {
       return new Response(
         JSON.stringify({
           intentId: 'fallback.unknown',
           slots: {},
           confidence: 0,
-          reason: `Gemini HTTP ${geminiRes.status}`,
+          reason: `Gemini HTTP ${lastStatus || 503}`,
         }),
         { status: 200, headers: { 'Content-Type': 'application/json', ...corsHeaders } },
       );
@@ -196,7 +196,7 @@ Responda SOMENTE um objeto JSON com formato:
     const rawText = typeof result === 'string' ? result : null;
     const parsed = rawText ? JSON.parse(rawText) : null;
 
-    if (parsed && ALLOWED_INTENTS.includes(parsed.intentId)) {
+    if (parsed && typeof parsed.intentId === 'string' && ALLOWED_INTENT_SET.has(parsed.intentId)) {
       return new Response(
         JSON.stringify({
           intentId: parsed.intentId,

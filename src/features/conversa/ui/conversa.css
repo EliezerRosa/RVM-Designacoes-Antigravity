@@ -1170,5 +1170,95 @@ body,
   }
 }
 
+/* Sugestões Rápidas por Inatividade (sem apagar o texto digitado) */
+.cv-idle-suggestions-tray {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--cv-border);
+  background: var(--cv-surface-subtle);
+  overflow-x: auto;
+  flex-shrink: 0;
+}
+
+.cv-idle-suggestions-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--cv-text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.cv-idle-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--cv-border);
+  background: var(--cv-surface);
+  color: var(--cv-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.cv-idle-chip:hover:not(:disabled) {
+  border-color: var(--cv-primary);
+  background: var(--cv-primary-light);
+  color: var(--cv-primary);
+}
+
+.cv-idle-chip:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* Links Nativos de Download / Salvar ou Abrir Logo */
+.cv-download-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.cv-download-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--cv-primary);
+  background: var(--cv-primary-light);
+  color: var(--cv-primary);
+  font-size: 13.5px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.cv-download-btn:hover {
+  background: var(--cv-primary);
+  color: #ffffff;
+}
+
+.cv-carousel-delegated-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  margin-bottom: 8px;
+  border-radius: 999px;
+  background: #e0f2fe;
+  color: #0369a1;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
 
 

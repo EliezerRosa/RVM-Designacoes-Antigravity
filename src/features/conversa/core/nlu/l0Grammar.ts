@@ -24,6 +24,10 @@ export interface ParsedSlots {
   filter?: string;
   newAssignee?: string;
   currentAssignee?: string;
+  fieldGroupName?: string;
+  uiShell?: string;
+  grant?: boolean;
+  territoryNumber?: string;
   tense?: 'past' | 'present' | 'future';
   voiceCommand?:
     | 'pause-all'
@@ -562,6 +566,19 @@ export function parseL0Grammar(rawText: string): L0ParseResult {
   }
 
   // 1f. Escalas de Apoio M6, Fim de Semana & Exportação .ics (Onda 2 — Portão DAV)
+  if (
+    /\b(confirmar|confirmo|aceitar|aceito)\b.*\b(escala|turno|posto|designacao)?\s*(?:de\s+)?(apoio|indicador(?:es)?|microfone(?:s)?|audio|video|som|limpeza|manutencao|transmissao|palco|zoom)\b/.test(
+      norm
+    )
+  ) {
+    return {
+      intentId: 'confirm-support-slot',
+      slots,
+      confidence: 0.96,
+      resolvedBy: 'l0-grammar',
+      rawText,
+    };
+  }
   if (
     /\b(exportar|baixar|gerar)\s+(?:o\s+|a\s+)?(?:meu\s+|minha\s+)?(?:calendario|agenda|arquivo)(?:\s+(?:em|como|no\s+formato|formato|para))?\s+(?:\.?ics|ical|google\s+calendar|apple\s+calendar|outlook)\b|\b(exportar|baixar|gerar|meu)\s+\.?ics\b|(?:^|\s)\.?ics\b.*\b(calendario|agenda)\b/.test(
       norm

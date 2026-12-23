@@ -4,6 +4,7 @@
 
 import {
   runCalendarExportIcs,
+  runSupportConfirmSlot,
   runSupportListSlots,
   runWeekendListPrograms,
   type ActionActorContext,
@@ -27,6 +28,10 @@ export interface SchedulesPortInterface {
     publisherId: string,
     actor: ActionActorContext
   ): Promise<{ ok: boolean; count: number; filename?: string; icsContent?: string; error?: string }>;
+  confirmSupportSlot?(
+    params: { slotId: string; accept: boolean; notes?: string; assigneePublisherId?: string | null },
+    actor: ActionActorContext
+  ): Promise<{ ok: boolean; message?: string; error?: string }>;
 }
 
 export const schedulesPort: SchedulesPortInterface = {
@@ -55,6 +60,23 @@ export const schedulesPort: SchedulesPortInterface = {
       count: res.data.feed.items.length,
       filename: res.data.filename,
       icsContent: res.data.icsContent,
+    };
+  },
+
+  async confirmSupportSlot(params, actor) {
+    const res = await runSupportConfirmSlot(params, actor, {
+      shell: 'conversa',
+      confirmed: true,
+      target: { targetPublisherId: params.assigneePublisherId ?? actor.actorPublisherId },
+    });
+    if (!res.ok) {
+      return { ok: false, error: res.error || 'Não foi possível confirmar a escala de apoio.' };
+    }
+    return {
+      ok: true,
+      message: params.accept
+        ? 'Escala de apoio confirmada com sucesso!'
+        : 'Indisponibilidade na escala de apoio registrada com sucesso.',
     };
   },
 };

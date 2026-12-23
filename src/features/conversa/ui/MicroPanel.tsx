@@ -1,13 +1,58 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import type { UpcomingAssignmentView } from '../ports/queryPort';
-import type { ConversaCardData, InfoListItem, InfoValueItem } from '../core/conversationState';
+import type {
+  ConversaCardData,
+  DownloadLinkSpec,
+  InfoListItem,
+  InfoValueItem,
+} from '../core/conversationState';
 import { formatDateBr } from '../core/dateFormat';
+import { resolveDownloadHref } from '../core/downloadHelper';
 import type { WorkbookPart } from '../../../types';
 import {
   humanizePartTypeForLayperson,
   humanizeRoleForLayperson,
   humanizeStatusForLayperson,
 } from '../knowledge/rvmVocabularyDictionary';
+
+const DownloadActionBar: React.FC<{ spec?: DownloadLinkSpec }> = ({ spec }) => {
+  const [resolvedHref, setResolvedHref] = useState<string | null>(null);
+
+  useEffect(() => {
+    const resolved = resolveDownloadHref(spec);
+    setResolvedHref(resolved.href);
+    return () => {
+      resolved.revoke?.();
+    };
+  }, [spec]);
+
+  if (!spec) return null;
+  const href = spec.dataUrl || resolvedHref;
+  if (!href) return null;
+
+  return (
+    <div className="cv-download-bar" data-testid="conversa-download-bar">
+      <a
+        href={href}
+        download={spec.fileName}
+        className="cv-download-btn"
+        data-testid="conversa-download-link"
+      >
+        ⬇️ {spec.label || `Baixar ${spec.fileName}`}
+      </a>
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="cv-choice-btn"
+        style={{ padding: '7px 12px', borderRadius: '8px', fontSize: '13px', textDecoration: 'none' }}
+        data-testid="conversa-open-link"
+      >
+        ↗ Abrir agora
+      </a>
+    </div>
+  );
+};
 
 interface MicroPanelProps {
   cardData?: ConversaCardData;
@@ -208,6 +253,7 @@ export const MicroPanel: React.FC<MicroPanelProps> = ({
             );
           })}
         </div>
+        <DownloadActionBar spec={cardData.downloadLink} />
       </div>
     );
   }
@@ -226,6 +272,7 @@ export const MicroPanel: React.FC<MicroPanelProps> = ({
           {isSuccess ? '✅' : '❌'} {cardData.title || (isSuccess ? 'Concluído' : 'Erro')}
         </div>
         <p style={{ margin: '6px 0 0 0', fontSize: '15px' }}>{cardData.description}</p>
+        <DownloadActionBar spec={cardData.downloadLink} />
       </div>
     );
   }
@@ -236,6 +283,7 @@ export const MicroPanel: React.FC<MicroPanelProps> = ({
       <p style={{ margin: '6px 0 0 0', fontSize: '15px' }}>
         {cardData.description || JSON.stringify(cardData)}
       </p>
+      <DownloadActionBar spec={cardData.downloadLink} />
     </div>
   );
 };

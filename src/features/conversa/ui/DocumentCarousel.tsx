@@ -2,19 +2,22 @@ import React, {
   useState,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useCallback,
 } from 'react';
 import type { DocumentCarouselItem } from '../ports/documentPort';
 import { formatDateBr } from '../core/dateFormat';
+import { buildDocumentDownloadSpec, resolveDownloadHref } from '../core/downloadHelper';
 
 interface DocumentCarouselProps {
   items: DocumentCarouselItem[];
   initialFocusId?: string;
   selfPublisherId?: string | null;
   selfPublisherName?: string | null;
-  onConfirmAssignment?: (partId: string) => void | Promise<void>;
-  onRefuseAssignment?: (partId: string, reason: string) => void | Promise<void>;
+  delegatedConfirmPublisherIds?: ReadonlySet<string>;
+  onConfirmAssignment?: (partId: string, targetPublisherId?: string) => void | Promise<void>;
+  onRefuseAssignment?: (partId: string, reason: string, targetPublisherId?: string) => void | Promise<void>;
   onRequestRoleInversion?: (partId: string, partnerName?: string) => void | Promise<void>;
   onRespondRoleInversion?: (
     requestId: string,
@@ -68,6 +71,7 @@ export const DocumentCarousel: React.FC<DocumentCarouselProps> = ({
   initialFocusId,
   selfPublisherId,
   selfPublisherName,
+  delegatedConfirmPublisherIds,
   onConfirmAssignment,
   onRefuseAssignment,
   onRequestRoleInversion,
@@ -96,6 +100,7 @@ export const DocumentCarousel: React.FC<DocumentCarouselProps> = ({
     scaledW: 0,
     scaledH: 0,
   });
+  const [downloadBlobUrl, setDownloadBlobUrl] = useState<string | null>(null);
 
   const trackRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
@@ -113,6 +118,20 @@ export const DocumentCarousel: React.FC<DocumentCarouselProps> = ({
   const current = items[safeIndex];
   const hasMultiple = items.length > 1;
   const imgNatural = imgMeta && current && imgMeta.id === current.id ? imgMeta : null;
+  const downloadSpec = useMemo(
+    () => (current ? buildDocumentDownloadSpec(current) : null),
+    [current]
+  );
+
+  useEffect(() => {
+    const resolved = resolveDownloadHref(downloadSpec);
+    setDownloadBlobUrl(resolved.href);
+    return () => {
+      resolved.revoke?.();
+    };
+  }, [downloadSpec]);
+
+  const downloadHref = downloadSpec ? downloadSpec.dataUrl || downloadBlobUrl : null;
 
   const handleDismiss = useCallback(() => {
     setIsFullscreen(false);
@@ -302,6 +321,14 @@ export const DocumentCarousel: React.FC<DocumentCarouselProps> = ({
           current.publisherName &&
           normalizeName(current.publisherName) === normalizeName(selfPublisherName))
     );
+  const isDelegatedS89 =
+    current.docType === 's89' &&
+    !isOwnS89 &&
+    Boolean(
+      current.publisherId &&
+        delegatedConfirmPublisherIds &&
+        delegatedConfirmPublisherIds.has(current.publisherId)
+    );
   const localResp = effectivePartId ? partResponses[effectivePartId] : undefined;
   const effectiveResp =
     localResp ||
@@ -310,13 +337,14 @@ export const DocumentCarousel: React.FC<DocumentCarouselProps> = ({
   const isAlreadyConfirmed = effectiveResp === 'confirmed';
   const isAlreadyRefused = effectiveResp === 'refused';
   const localInvPartner = effectivePartId ? localInversionRequested[effectivePartId] : undefined;
-  const effectivePendingInv = current.pendingInversion;
+  const effectivePendingInv = isOwnS89 ? current.pendingInversion : undefined;
   const localDecisionForInv = effectivePendingInv ? localInversionDecisions[effectivePendingInv.id] : undefined;
   const isPartnerPendingResponse = Boolean(
-    effectivePendingInv && effectivePendingInv.isCallerPartner && !localDecisionForInv
+    isOwnS89 && effectivePendingInv && effectivePendingInv.isCallerPartner && !localDecisionForInv
   );
   const isTitularWaitingPartner = Boolean(
-    localInvPartner || (effectivePendingInv && !effectivePendingInv.isCallerPartner && !localDecisionForInv)
+    isOwnS89 &&
+      (localInvPartner || (effectivePendingInv && !effectivePendingInv.isCallerPartner && !localDecisionForInv))
   );
   const waitingPartnerName = localInvPartner || effectivePendingInv?.partnerName || current.inversionPartnerName || 'seu parceiro';
   const canOfferInversionBtn = Boolean(
@@ -328,7 +356,7 @@ export const DocumentCarousel: React.FC<DocumentCarouselProps> = ({
       onRequestRoleInversion
   );
   const showS89Actions = Boolean(
-    isOwnS89 &&
+    (isOwnS89 || isDelegatedS89) &&
       effectivePartId &&
       (onConfirmAssignment || onRefuseAssignment || canOfferInversionBtn || isPartnerPendingResponse || isTitularWaitingPartner || localDecisionForInv)
   );
@@ -338,7 +366,7 @@ export const DocumentCarousel: React.FC<DocumentCarouselProps> = ({
     setBusyAction('confirm');
     setActionError(null);
     try {
-      await onConfirmAssignment(effectivePartId);
+      await onConfirmAssignment(effectivePartId, isDelegatedS89 ? current.publisherId : undefined);
       setPartResponses((prev) => ({ ...prev, [effectivePartId]: 'confirmed' }));
     } catch (e: unknown) {
       setActionError(e instanceof Error ? e.message : 'Falha ao confirmar a designação.');
@@ -354,7 +382,10 @@ export const DocumentCarousel: React.FC<DocumentCarouselProps> = ({
     try {
       await onRefuseAssignment(
         effectivePartId,
-        'Não poderei realizar a designação (informado via S-89).'
+        isDelegatedS89
+          ? 'Não poderá realizar a designação (informado por familiar delegado via S-89).'
+          : 'Não poderei realizar a designação (informado via S-89).',
+        isDelegatedS89 ? current.publisherId : undefined
       );
       setPartResponses((prev) => ({ ...prev, [effectivePartId]: 'refused' }));
     } catch (e: unknown) {
@@ -486,6 +517,19 @@ export const DocumentCarousel: React.FC<DocumentCarouselProps> = ({
             )}
           </div>
           <div className="cv-carousel-header-actions">
+            {downloadHref && downloadSpec && (
+              <a
+                href={downloadHref}
+                download={downloadSpec.fileName}
+                className="cv-icon-btn"
+                data-testid="carousel-download-link"
+                title={downloadSpec.label || 'Baixar / Abrir documento'}
+                aria-label={downloadSpec.label || 'Baixar ou abrir documento'}
+                style={{ textDecoration: 'none' }}
+              >
+                ⬇️
+              </a>
+            )}
             <button
               type="button"
               className="cv-icon-btn"
@@ -574,9 +618,14 @@ export const DocumentCarousel: React.FC<DocumentCarouselProps> = ({
           )}
         </div>
 
-        {/* Botões Z-API do S-89 (Paridade Total Zap: Titular + Parceiro Afetado) */}
+        {/* Botões Z-API do S-89 (Paridade Total Zap: Titular + Parceiro Afetado + Delegado Familiar sem Inversão FSM) */}
         {showS89Actions && (
           <div className="cv-carousel-s89-actions">
+            {isDelegatedS89 && (
+              <div className="cv-carousel-delegated-badge" data-testid="s89-delegated-badge">
+                👤 Em nome de {current.publisherName || 'familiar'} (Delegação Familiar)
+              </div>
+            )}
             {actionError && <div className="cv-carousel-s89-error">{actionError}</div>}
 
             {/* Bloco exclusivo do Parceiro Afetado quando há pedido pendente de inversão */}
