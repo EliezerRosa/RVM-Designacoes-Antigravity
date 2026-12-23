@@ -1,5 +1,7 @@
 # AXIOMA IRREFUTÁVEL — Uso Obrigatório do Graphify (`Update` + `Deploy` + `Query`)
 
+> [JEV-FINOPS-RVM](../../memories/session/jev-finops-rvm.md) · Reavaliar TypeSafe AI (Jev) apenas com evidências de custo e qualidade. Parecer e prompt original no registro. A adoção não é recomendada no cenário atual. Consultar com `npm run graphify:tasks -- JEV-FINOPS-RVM`.
+
 1. **Sempre verificar o monitor de atualização e produção**: antes de buscar contexto técnico, execute na raiz `npm run graphify:status` e confirme o monitor ativo (`status: 'ready'`) e a tarefa/serviço Windows `RVM-Graphify-*` em execução.
 2. **Viabilizar e efetivar `Graphify Update` + `Graphify Deploy` (informando o quê e por quê)**: se o monitor estiver parado/falho ou o mapa estiver defasado, restaure (`npm run graphify:watch:install` se necessário) e efetive `npm run graphify:update` (AST local, `$0`); antes de diagnosticar produção e ao concluir entregas/pushes, efetive `npm run graphify:deploy -- --refresh` (`graphify-out/deploy-status.json`, fora do Git, `$0` de IA), **informando explicitamente ao usuário o que fez, o porquê e a paridade real (`HEAD` × produção)**.
 3. **Consultar o grafo antes do código**: após a leitura canônica, todos os agentes/subagentes executam na raiz `npm run graphify:query -- "<símbolo ou tema>"` antes de cada novo tema técnico (e a cada 8 leituras/buscas) e confirmam no código ativo.

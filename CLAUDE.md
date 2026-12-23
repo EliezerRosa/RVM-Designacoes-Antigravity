@@ -1,5 +1,7 @@
 @AGENTS.md
 
+> [JEV-FINOPS-RVM](memories/session/jev-finops-rvm.md) · Reavaliar TypeSafe AI (Jev) apenas com evidências de custo e qualidade. Parecer e prompt original no registro. A adoção não é recomendada no cenário atual. Consultar com `npm run graphify:tasks -- JEV-FINOPS-RVM`.
+
 ## AXIOMA IRREFUTÁVEL — Uso Obrigatório do Graphify (`Update` + `Deploy` + `Query` — Todas as IDEs e Modelos)
 
 1. **Verificar o monitor e produção primeiro**: antes de qualquer busca técnica, execute na raiz `npm run graphify:status` e confirme o monitor ativo (`status: 'ready'`) e a tarefa/serviço Windows `RVM-Graphify-*` ativa.

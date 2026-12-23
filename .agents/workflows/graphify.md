@@ -3,6 +3,8 @@ name: graphify
 description: AXIOMA IRREFUTÁVEL — Verificar monitor Graphify, viabilizar/efetivar Update+Deploy informando o quê/por quê, consultar o mapa local e pedir aval antes de qualquer alternativa
 ---
 
+> [JEV-FINOPS-RVM](../../memories/session/jev-finops-rvm.md) · Reavaliar TypeSafe AI (Jev) apenas com evidências de custo e qualidade. Parecer e prompt original no registro. A adoção não é recomendada no cenário atual. Consultar com `npm run graphify:tasks -- JEV-FINOPS-RVM`.
+
 # AXIOMA IRREFUTÁVEL — Consulta Obrigatória ao Graphify (`Update` + `Deploy` + `Query`)
 
 1. **Verificar monitor e produção primeiro**: execute na raiz `npm run graphify:status` e confirme o monitor ativo (`status: 'ready'`, `failures: 0`) e a tarefa/serviço Windows `RVM-Graphify-*` em execução.

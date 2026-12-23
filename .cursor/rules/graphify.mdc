@@ -3,6 +3,8 @@ description: AXIOMA IRREFUTÁVEL — Uso obrigatório do Graphify (Update + Depl
 alwaysApply: true
 ---
 
+> [JEV-FINOPS-RVM](../../memories/session/jev-finops-rvm.md) · Reavaliar TypeSafe AI (Jev) apenas com evidências de custo e qualidade. Parecer e prompt original no registro. A adoção não é recomendada no cenário atual. Consultar com `npm run graphify:tasks -- JEV-FINOPS-RVM`.
+
 # AXIOMA IRREFUTÁVEL: Uso Obrigatório do Graphify (`Update` + `Deploy` + `Query`)
 
 1. **Sempre verificar o monitor de atualização e produção**: antes de buscar contexto técnico, execute na raiz `npm run graphify:status` e confirme que o monitor em segundo plano (`status: 'ready'`) e a tarefa/serviço Windows `RVM-Graphify-*` estão ativos.
