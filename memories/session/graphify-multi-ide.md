@@ -69,3 +69,9 @@ Corte às 12h18min08s de Brasília na 118ª tentativa, incluindo a primeira cons
 O ponto de equilíbrio estimado é de 1.218 tokens de leitura dispensada por sucesso, descontando os trechos que continuam necessários. Se cada sucesso dispensar 1.000, 2.000 ou 3.000 tokens, a economia líquida do período será de −22.662, 81.338 ou 185.338 tokens, respectivamente. O cálculo considera apenas respostas do grafo e leituras substituídas. O efeito na cobrança depende do plano e do cache.
 
 Exemplo isolado de localização de `report()` na versão `55dce0c`. A consulta de 4.277 bytes e a função de 2.060 bytes somam 28,4% menos que os 8.851 bytes do arquivo inteiro. Uma busca direta já limitada à função custaria menos. O teste `graphify benchmark` estimou 1.615 tokens por consulta contra 435.533 para a leitura integral simulada do corpus. Essa referência teórica não mede o uso cotidiano.
+
+### Atualização na 169ª tentativa de 22/12/2026
+
+No acumulado desde 18/12, `npm run graphify:audit -- --json` registrou 151 sucessos, 13 falhas e 5 consultas com mapa desatualizado. As respostas somaram 801.929 bytes, cerca de 200.483 tokens pela estimativa de 4 bytes por token. Dividindo o total de todas as tentativas pelos 151 sucessos, chegamos ao ponto de equilíbrio de 1.328 tokens de leitura evitados por sucesso.
+
+Se a busca direta exigisse 3.000 tokens por consulta e a confirmação do código após usar o grafo ainda exigisse 1.000, a economia de contexto seria de 22,4% pela fórmula `(3.000 − 1.000 − 200.483 / 151) / 3.000`. Com uma busca direta de 2.000 tokens e a mesma confirmação, o consumo aumentaria 16,4%. São cenários de leitura. Sem registros de leituras liberadas ou bloqueadas, o saldo hipotético permanece nulo. Para medir o impacto em créditos, seria preciso comparar tarefas equivalentes com e sem o grafo, incluindo o restante do contexto, as respostas do modelo e o cache.
