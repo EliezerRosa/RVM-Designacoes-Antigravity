@@ -1,5 +1,7 @@
 # Status Atual do Projeto — RVM Designações
 
+> **23/12/2026 — Pendência multi-IDE**. **ROTACAO-APOSTILA-FUTURAS** em `memories/session/rotacao-apostila-futuras.md` · Apostila, motor e dropdown. Plano pendente de aval. Preservar a mensageria da troca principal e da publicação posterior. Silenciar apenas os ajustes futuros derivados ainda não publicados.
+
 > **23/12/2026 — Pendência multi-IDE**. **CAL-WEBCAL-MULTI-UI** em `memories/session/calendario-webcal-multi-ui.md` · Plano seguro (Modelo A: assinatura viva `webcal://` / `.ics` desacoplada nas 4 UIs via Actions DAV de permissão geral `self` + delegação familiar, ondas `C0–C3`), 3 decisões abertas e prompt inicial preservados. Consultar com `npm run graphify:tasks -- CAL-WEBCAL-MULTI-UI`.
 
 > **23/12/2026 — Pendência multi-IDE**. **JEV-FINOPS-RVM** em `memories/session/jev-finops-rvm.md` · Reavaliar TypeSafe AI (Jev) apenas com evidências de custo e qualidade. Parecer e prompt original no registro. A adoção não é recomendada no cenário atual. Consultar com `npm run graphify:tasks -- JEV-FINOPS-RVM`.
