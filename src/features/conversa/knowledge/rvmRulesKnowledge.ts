@@ -633,6 +633,35 @@ export const RVM_KNOWLEDGE_BASE: readonly KnowledgeEntry[] = [
       'ferias',
     ],
   },
+  {
+    topicId: 'protecao-menores-m14',
+    title: 'Proteção de Menores e Pareamento Familiar Obrigatório (Invariante M-14)',
+    category: 'motor',
+    summary:
+      'Quando o cadastro de um menor (criança ou adolescente) restringe parcerias fora da família, o motor exige que o parceiro da demonstração seja obrigatoriamente um dos pais ou responsáveis vinculados, nos dois sentidos (Titular e Ajudante).',
+    details: [
+      'A invariante M-14 vale tanto quando o menor é Titular quanto quando atua como Ajudante em demonstrações.',
+      'Essa blindagem tem prioridade sobre exceções gerais de gênero da apostila S-38 e bloqueia automaticamente a escala de menor restrito sem responsáveis vinculados.',
+      'Durante a geração da semana, o motor só escala o menor como Titular se houver ao menos um responsável disponível na data, elegível como Ajudante e livre na semana (evitando beco sem saída).',
+      'A mesma regra é validada no preenchimento automático, no seletor manual da Apostila, na aba Agente e nas auditorias de cadastro.',
+    ],
+    officialSource: 'Invariante M-14 (Motor RVM · regras 2026-12-21.01) & S-38-T 8/26',
+    keywords: [
+      'm-14',
+      'm14',
+      'menor',
+      'menores',
+      'crianca',
+      'criancas',
+      'adolescente',
+      'filho',
+      'filha',
+      'pais',
+      'responsaveis',
+      'pareamento familiar',
+      'dupla familiar',
+    ],
+  },
 ];
 
 const QUERY_STOPWORDS = new Set([
@@ -669,6 +698,27 @@ const QUERY_STOPWORDS = new Set([
   'nosso',
   'nossa',
   'sistema',
+  'hoje',
+  'ontem',
+  'amanha',
+  'muito',
+  'muita',
+  'mais',
+  'menos',
+  'obrigado',
+  'obrigada',
+  'conta',
+  'proxima',
+  'passada',
+  'agora',
+  'piada',
+  'bolo',
+  'receita',
+  'dolar',
+  'clima',
+  'tempo',
+  'poema',
+  'jogo',
 ]);
 
 function normalizeQuery(query: string): string {
@@ -700,7 +750,6 @@ export function searchKnowledgeEntries(query: string, limit: number = 3): Knowle
   const scored = RVM_KNOWLEDGE_BASE.map((entry) => {
     let score = 0;
     const titleNorm = normalizeQuery(entry.title);
-    const summaryNorm = normalizeQuery(entry.summary);
 
     for (const kw of entry.keywords) {
       const kwNorm = normalizeQuery(kw);
@@ -715,12 +764,13 @@ export function searchKnowledgeEntries(query: string, limit: number = 3): Knowle
       score += 5;
     }
 
-    // Casamento por radical (stem) para variações morfológicas (ex: permitido -> permit, funcionalidades -> funcion)
+    // Casamento por radical (stem) apenas sobre título e palavras-chave (evita falsos positivos em prosa genérica)
     if (queryStems.length > 0) {
-      const searchableCorpus = `${titleNorm} ${entry.keywords.map(normalizeQuery).join(' ')} ${summaryNorm}`;
+      const searchableCorpus = `${titleNorm} ${entry.keywords.map(normalizeQuery).join(' ')}`;
+      const corpusTokens = searchableCorpus.split(' ').filter(Boolean);
       const matchedStems = new Set<string>();
       for (const stem of queryStems) {
-        if (searchableCorpus.includes(stem)) {
+        if (corpusTokens.some((tok) => tok.startsWith(stem))) {
           matchedStems.add(stem);
         }
       }
@@ -729,7 +779,7 @@ export function searchKnowledgeEntries(query: string, limit: number = 3): Knowle
 
     return { entry, score };
   })
-    .filter((item) => item.score > 0)
+    .filter((item) => item.score >= 4)
     .sort((a, b) => b.score - a.score);
 
   return scored.slice(0, limit).map((item) => item.entry);
@@ -740,6 +790,9 @@ export function findKnowledge(query: string): KnowledgeEntry | undefined {
   if (!norm) return undefined;
 
   // Atalhos prioritários para manter 100% de previsibilidade semântica
+  if (/\b(menor|menores|crianca|criancas|filho|filha|pais|responsaveis|m\s*-?\s*14)\b/.test(norm)) {
+    return RVM_KNOWLEDGE_BASE.find((k) => k.topicId === 'protecao-menores-m14');
+  }
   if (norm.includes('tacit') || norm.includes('silencio') || norm.includes('aceite')) {
     return RVM_KNOWLEDGE_BASE.find((k) => k.topicId === 'aquiescencia-tacita');
   }

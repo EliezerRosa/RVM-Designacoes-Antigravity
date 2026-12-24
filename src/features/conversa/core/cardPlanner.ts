@@ -60,6 +60,12 @@ import { buildFamilyActingBadge, resolveDelegatedFamilyTarget } from './familyDe
 import { buildReportTextDownloadSpec } from './downloadHelper';
 import type { SupportScheduleTypeCode } from '../../../core/schedules';
 import type { UiShellKey } from '../../../core/directory/capabilityResolver';
+import {
+  formatIsoDatePt,
+  humanizeAnnouncementCategoryPt,
+  humanizeFsmInversionStatusPt,
+  isProposalAssignmentStatus,
+} from '../../../core/humanizePt';
 
 export interface PlannedTurnResult {
   message: ChatMessageItem;
@@ -1329,33 +1335,46 @@ export async function planTurn(
         ? partMatched
         : monthMatched;
 
+    const delegatedMatch = resolveDelegatedFamilyTarget(
+      nlu.rawText,
+      nlu.slots.personName,
+      userContext.familyDelegators
+    );
+    const actingForFamily = Boolean(
+      delegatedMatch && delegatedMatch.delegatorPublisherId === target.id && !target.isSelf
+    );
+    const sortedAssignments = [...assignments].sort((a, b) =>
+      String(a.dateStr || a.weekId || '').localeCompare(String(b.dateStr || b.weekId || ''))
+    );
+
     return {
       message: {
         id: messageId,
         sender: 'assistant',
         text: requestedWeekEmptyFallback
-          ? `${pubName} não tem designação na semana de ${formatDateBr(explicitWeekId!)}${partLabel ? ` para ${partLabel}` : ''}, mas encontrei ${assignments.length} designação(ões) futura(s):`
+          ? `${pubName} não tem designação na semana de ${formatDateBr(explicitWeekId!)}${partLabel ? ` para ${partLabel}` : ''}, mas encontrei ${sortedAssignments.length} designação(ões) futura(s):`
           : requestedMonthEmptyFallback
-          ? `${pubName} não tem designação no mês informado${partLabel ? ` para ${partLabel}` : ''}, mas encontrei ${assignments.length} designação(ões) futura(s):`
-          : assignments.length
-          ? `Encontrei ${assignments.length} designação(ões)${partLabel ? ` (${partLabel})` : ''} para ${pubName}:`
+          ? `${pubName} não tem designação no mês informado${partLabel ? ` para ${partLabel}` : ''}, mas encontrei ${sortedAssignments.length} designação(ões) futura(s):`
+          : sortedAssignments.length
+          ? `Encontrei ${sortedAssignments.length} designação(ões)${partLabel ? ` (${partLabel})` : ''} para ${pubName}:`
           : `${pubName} não possui designações futuras${partLabel ? ` para "${partLabel}"` : ''} registradas no momento.`,
         timestamp: now,
         intentId: nlu.intentId,
-        cardType: assignments.length ? 'micro-panel' : undefined,
-        cardData: assignments.length
+        cardType: sortedAssignments.length ? 'micro-panel' : undefined,
+        cardData: sortedAssignments.length
           ? {
             type: 'assignments-list',
             title: `Designações de ${pubName}`,
-            items: assignments,
+            subtitle: actingForFamily ? buildFamilyActingBadge(pubName) : undefined,
+            items: sortedAssignments,
           }
           : undefined,
       },
       updatedContext,
       spokenText: requestedWeekEmptyFallback
-        ? `${pubName} não tem parte na semana de ${formatDateBr(explicitWeekId!)}, mas tem ${assignments.length} em semanas próximas.`
-        : assignments.length
-        ? `${pubName} tem ${assignments.length} designações futuras.`
+        ? `${pubName} não tem parte na semana de ${formatDateBr(explicitWeekId!)}, mas tem ${sortedAssignments.length} em semanas próximas.`
+        : sortedAssignments.length
+        ? `${pubName} tem ${sortedAssignments.length} designações futuras.`
         : `${pubName} não tem designações futuras no momento.`,
     };
   }
@@ -1699,16 +1718,21 @@ export async function planTurn(
     const endDate = nlu.slots.endDate;
     const expandedDates = startDate ? expandAbsenceDateRange(startDate, endDate) : [];
     if (!startDate || !expandedDates.length) {
+      const invalidMsg = startDate
+        ? `A data ou o intervalo informado (${formatDateBr(startDate)}${endDate ? ` até ${formatDateBr(endDate)}` : ''}) não é válido no calendário ou tem data final anterior à inicial. Informe datas válidas (ex.: "vou viajar de 18/05/2027 a 25/05/2027").`
+        : `Informe o período exato da ausência (ex.: "vou viajar de 18/11 a 25/11") para registrar na disponibilidade de ${target.name || 'seu perfil'}.`;
       return {
         message: {
           id: messageId,
           sender: 'assistant',
-          text: `Informe o período exato da ausência (ex: "vou viajar de 18/11 a 25/11") para registrar na disponibilidade de ${target.name || 'seu perfil'}.`,
+          text: invalidMsg,
           timestamp: now,
           intentId: nlu.intentId,
         },
         updatedContext,
-        spokenText: 'Informe a data inicial e final da ausência.',
+        spokenText: startDate
+          ? 'A data ou o intervalo informado não é válido. Por favor, verifique as datas.'
+          : 'Informe a data inicial e final da ausência.',
       };
     }
 
@@ -1815,28 +1839,33 @@ export async function planTurn(
     }
 
     const upcoming = await queries.getPublisherAssignments(userContext.publisherId, userContext.publisherName || 'Publicador', true);
+    const publishedUpcoming = upcoming.filter((a) => !isProposalAssignmentStatus(a.status));
     const partHint = nlu.slots.partType ? normText(nlu.slots.partType) : '';
     const candidate =
-      upcoming.find(
+      publishedUpcoming.find(
         (a) =>
           (!explicitWeekId || a.weekId === explicitWeekId) &&
           (!partHint || normText(`${a.tipoParte} ${a.tituloParte || ''}`).includes(partHint)) &&
           (!isConfirm || a.portalResponse !== 'confirmed')
-      ) || upcoming[0];
+      ) || publishedUpcoming[0];
 
     if (!candidate) {
+      const onlyProposals = upcoming.length > 0 && publishedUpcoming.length === 0;
+      const text = onlyProposals
+        ? 'Suas próximas partes ainda estão como Proposta (semana ainda não publicada). A confirmação será liberada assim que a semana for publicada.'
+        : isConfirm
+        ? 'Você não possui designações publicadas aguardando confirmação no momento.'
+        : 'Você não possui designações futuras publicadas para recusar.';
       return {
         message: {
           id: messageId,
           sender: 'assistant',
-          text: isConfirm
-            ? 'Você não possui designações pendentes de confirmação no momento.'
-            : 'Você não possui designações futuras ativas para recusar.',
+          text,
           timestamp: now,
           intentId: nlu.intentId,
         },
         updatedContext,
-        spokenText: 'Nenhuma designação aplicável encontrada.',
+        spokenText: text,
       };
     }
 
@@ -1853,7 +1882,7 @@ export async function planTurn(
         cardType: 'action-preview',
         cardData: {
           title: isConfirm ? 'Confirmar Designação (S-89)' : 'Recusar Designação (S-89)',
-          description: `${candidate.tituloParte || candidate.tipoParte} — Semana de ${formatDateBr(candidate.weekId)}. O mesmo webhook do Z-API será notificado.`,
+          description: `${candidate.tituloParte || candidate.tipoParte} — Semana de ${formatDateBr(candidate.weekId)}. A confirmação ficará sincronizada com o WhatsApp e o painel.`,
           requiresConfirmation: true,
         },
       },
@@ -2272,10 +2301,19 @@ export async function planTurn(
   }
 
   if (nlu.intentId === 'secretariat-record-attendance') {
+    const rawTrimmed = nlu.rawText.trim();
+    if (/(?:^|\s)-\s*\d+/.test(rawTrimmed)) {
+      const text = 'A quantidade de assistência não pode ser negativa. Informe um número válido (ex.: "registrar assistência de hoje: 82 presenciais e 14 online").';
+      return {
+        message: { id: messageId, sender: 'assistant', text, timestamp: now, intentId: nlu.intentId },
+        updatedContext,
+        spokenText: text,
+      };
+    }
     const norm = normText(nlu.rawText);
-    const inPersonMatch = norm.match(/(\d{1,4})\s*(?:presencia(?:l|is)|no\s+salao|salao)/);
-    const onlineMatch = norm.match(/(\d{1,4})\s*(?:online|zoom|remoto|virtual)/);
-    const fallbackNumMatch = norm.match(/\b(\d{1,4})\b/);
+    const inPersonMatch = norm.match(/(\d+)\s*(?:presencia(?:l|is)|no\s+salao|salao)/);
+    const onlineMatch = norm.match(/(\d+)\s*(?:online|zoom|remoto|virtual)/);
+    const fallbackNumMatch = norm.match(/\b(\d+)\b/);
     const inPersonCount = inPersonMatch
       ? Number(inPersonMatch[1])
       : fallbackNumMatch
@@ -2283,17 +2321,21 @@ export async function planTurn(
         : null;
     const onlineCount = onlineMatch ? Number(onlineMatch[1]) : 0;
 
-    if (inPersonCount === null || Number.isNaN(inPersonCount)) {
+    if (inPersonCount === null || Number.isNaN(inPersonCount) || inPersonCount < 0 || inPersonCount > 5000 || onlineCount < 0 || onlineCount > 5000) {
+      const text =
+        inPersonCount !== null && (inPersonCount > 5000 || onlineCount > 5000)
+          ? 'A quantidade informada está fora da faixa esperada (0 a 5.000). Verifique o número de assistência antes de registrar.'
+          : 'Informe a quantidade de assistência (ex.: "registrar assistência de hoje: 82 presenciais e 14 online").';
       return {
         message: {
           id: messageId,
           sender: 'assistant',
-          text: 'Informe a quantidade de assistência (ex.: "registrar assistência de hoje: 82 presenciais e 14 online").',
+          text,
           timestamp: now,
           intentId: nlu.intentId,
         },
         updatedContext,
-        spokenText: 'Informe a quantidade de assistência presencial e online.',
+        spokenText: text,
       };
     }
 
@@ -2483,6 +2525,14 @@ export async function planTurn(
       };
     }
 
+    if (/(?:^|\s)-\s*\d+(?:[.,]\d+)?\s*(?:h|horas?|estudos?)/i.test(nlu.rawText)) {
+      const text = 'Horas e estudos bíblicos não podem ser valores negativos. Informe quantidades válidas (ex.: "enviar relatório S-4: preguei, 2 estudos").';
+      return {
+        message: { id: messageId, sender: 'assistant', text, timestamp: now, intentId: nlu.intentId },
+        updatedContext,
+        spokenText: text,
+      };
+    }
     const period = resolveDefaultPendingReportPeriod();
     const didNotPreach = /\b(nao\s+preguei|nao\s+participei|sem\s+campo)\b/.test(norm);
     const hasPreached = !didNotPreach;
@@ -2491,6 +2541,14 @@ export async function planTurn(
     const isAuxiliaryPioneer = /\bpioneiro\s+auxiliar\b/.test(norm);
     const bibleStudies = studiesMatch ? Number(studiesMatch[1]) : 0;
     const hours = hoursMatch ? Number(hoursMatch[1].replace(',', '.')) : null;
+    if ((hours !== null && (hours < 0 || hours > 744)) || bibleStudies < 0 || bibleStudies > 50) {
+      const text = 'Os números informados para o relatório S-4 estão fora da faixa válida. Verifique horas e estudos bíblicos.';
+      return {
+        message: { id: messageId, sender: 'assistant', text, timestamp: now, intentId: nlu.intentId },
+        updatedContext,
+        spokenText: text,
+      };
+    }
     const mm = String(period.referenceMonth).padStart(2, '0');
 
     const summaryDetails = `${hasPreached ? 'Pregou' : 'Não pregou'}${hours !== null ? ` · ${hours}h` : ''}${bibleStudies > 0 ? ` · ${bibleStudies} estudo(s)` : ''}${isAuxiliaryPioneer ? ' · Pioneiro Auxiliar' : ''}`;
@@ -2899,6 +2957,14 @@ export async function planTurn(
   }
 
   if (nlu.intentId === 'territory-request') {
+    if (/territ[oó]rio\s*(?:n[uú]mero|n[o°]?)?\s*-\s*\d+/i.test(nlu.rawText)) {
+      const text = 'O número do território informado é inválido. Informe um número positivo ou diga apenas "pedir território" para o Servo de Territórios escolher.';
+      return {
+        message: { id: messageId, sender: 'assistant', text, timestamp: now, intentId: nlu.intentId },
+        updatedContext,
+        spokenText: text,
+      };
+    }
     const norm = normText(nlu.rawText);
     const numMatch = norm.match(/territorio\s*(?:numero|n[o°]?)?\s*(\d{1,3})/);
     const territoryNumber = numMatch ? numMatch[1] : null;
@@ -3190,8 +3256,8 @@ export async function planTurn(
           items: rows.slice(0, 15).map((a) => ({
             id: a.id,
             title: `${a.pinned ? '📌 ' : ''}${a.title}`,
-            subtitle: `${a.body.slice(0, 110)}${a.expiresAt ? ` · até ${a.expiresAt}` : ''}`,
-            badge: a.category,
+            subtitle: `${a.body.slice(0, 110)}${a.expiresAt ? ` · até ${formatIsoDatePt(a.expiresAt)}` : ''}`,
+            badge: humanizeAnnouncementCategoryPt(a.category),
           })),
         },
       },
@@ -3646,12 +3712,12 @@ export async function planTurn(
           description: `${text} O parceiro afetado pode aceitar ou manter como está pelo botão no WhatsApp, no S-89 ou no Briefing desta interface.`,
           items: res.data.slice(0, 15).map((r) => ({
             id: r.id,
-            title: `${r.partTitle || 'Demonstração'} (${r.weekId})`,
+            title: `${r.partTitle || 'Demonstração'} (${formatIsoDatePt(r.weekId)})`,
             subtitle:
               r.status === 'pending'
                 ? `${r.requesterPublisherName} → Ajudante · Aguarda confirmação de ${r.partnerPublisherName} (WhatsApp ou app · lembrete diário 08h)`
                 : `${r.requesterPublisherName} ↔ ${r.partnerPublisherName}${r.responseNote ? ` · ${r.responseNote}` : ''}`,
-            badge: r.status === 'pending' ? 'Pendente' : r.status.toUpperCase(),
+            badge: humanizeFsmInversionStatusPt(r.status),
           })),
         },
       },
@@ -3829,6 +3895,21 @@ export async function planTurn(
       },
       updatedContext,
       spokenText: desc,
+    };
+  }
+
+  if (nlu.intentId === 'clarify-ambiguity') {
+    const text = 'Não há nenhuma ação ou escolha aguardando confirmação no momento. Como posso ajudar?';
+    return {
+      message: {
+        id: messageId,
+        sender: 'assistant',
+        text,
+        timestamp: now,
+        intentId: nlu.intentId,
+      },
+      updatedContext,
+      spokenText: text,
     };
   }
 

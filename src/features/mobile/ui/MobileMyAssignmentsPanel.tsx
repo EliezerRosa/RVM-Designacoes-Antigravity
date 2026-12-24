@@ -21,6 +21,7 @@ import {
 } from '../../../core/actions';
 import type { AssignmentBoardRow, FsmRoleInversionRequestRecord } from '../../../core/lifecycle';
 import type { FamilyContextData } from '../../../core/secretariat';
+import { humanizeFsmInversionStatusPt } from '../../../core/humanizePt';
 import type { LauncherAgendaEvent } from '../launcher';
 import { FamilyContextBar } from './FamilyContextBar';
 import { MyFamilyDelegationCard } from './MyFamilyDelegationCard';
@@ -469,18 +470,20 @@ export function MobileMyAssignmentsPanel({
             </div>
           ) : (
             myParts.map((part) => {
-              const isConfirmed = part.has_confirmed || part.derived_state === 'ACCEPTED';
-              const isRefused = part.had_refusal || part.derived_state === 'DECLINED';
+              const isProposal = String(part.legacy_status || '').toUpperCase() === 'PROPOSTA';
+              const isConfirmed = !isProposal && (part.has_confirmed || part.derived_state === 'ACCEPTED');
+              const isRefused = !isProposal && (part.had_refusal || part.derived_state === 'DECLINED');
               const isTitular = part.funcao === 'Titular';
               const pendingAsTitular = pendingRequestedByPartId.get(part.id);
               const pendingAsPartner = pendingForPartnerByPartId.get(part.id);
               const canInvert = Boolean(
                 !isActingAsDelegate &&
+                  !isProposal &&
                   isTitular &&
                   !isRefused &&
                   !pendingAsTitular &&
                   isFsmDemoRow(part) &&
-                  (part.legacy_status === 'PROPOSTA' || part.legacy_status === 'DESIGNADA')
+                  part.legacy_status === 'DESIGNADA'
               );
 
               return (
@@ -515,7 +518,13 @@ export function MobileMyAssignmentsPanel({
                         color: isRefused ? '#fca5a5' : isConfirmed ? '#86efac' : '#fde68a',
                       }}
                     >
-                      {isRefused ? 'Recusada' : isConfirmed ? 'Confirmada' : 'Pendente'}
+                      {isProposal
+                        ? 'Proposta'
+                        : isRefused
+                          ? 'Recusada'
+                          : isConfirmed
+                            ? 'Confirmada'
+                            : 'Aguardando confirmação'}
                     </span>
                   </div>
 
@@ -552,8 +561,21 @@ export function MobileMyAssignmentsPanel({
                     </div>
                   ) : null}
 
-                  {/* Botões S-89 idênticos ao WhatsApp */}
-                  {!isRefused ? (
+                  {/* Botões S-89 idênticos ao WhatsApp — somente se a semana já foi publicada (nunca em PROPOSTA) */}
+                  {isProposal ? (
+                    <div
+                      data-testid={`mob-proposal-note-${part.id}`}
+                      style={{
+                        fontSize: 11.5,
+                        padding: '6px 8px',
+                        borderRadius: 8,
+                        background: 'rgba(245, 158, 11, 0.14)',
+                        color: '#fde68a',
+                      }}
+                    >
+                      📝 Proposta em revisão — os botões de confirmação ficam disponíveis após a publicação da semana.
+                    </div>
+                  ) : !isRefused ? (
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                       {!isConfirmed ? (
                         <button
@@ -731,7 +753,7 @@ export function MobileMyAssignmentsPanel({
                         whiteSpace: 'nowrap',
                       }}
                     >
-                      {isPending ? 'Pendente' : inv.status.toUpperCase()}
+                      {humanizeFsmInversionStatusPt(inv.status)}
                     </span>
                   </div>
                   {isPending && isSelfPartner ? (

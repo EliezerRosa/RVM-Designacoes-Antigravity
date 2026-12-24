@@ -81,3 +81,12 @@ Se a busca direta exigisse 3.000 tokens por consulta e a confirmação do códig
 A comparação com uma busca direta serve apenas para estimar o consumo de contexto. O fluxo obrigatório do [AGENTS.md](../../AGENTS.md) vale inclusive para consultas curtas. Verifique o monitor e o estado canônico, consulte o grafo em comando separado e confirme os trechos ativos indicados. Renove a consulta ao mudar de tema, completar oito leituras ou buscas, ou perder a validade da consulta. Se faltar contexto, exponha o resultado e a lacuna e aguarde autorização explícita por arquivo ou estratégia.
 
 O Update local processou a pendência e o monitor voltou a `ready` com zero falhas. A consulta por `graphify-context.mjs` apontou `evaluateGraphifyContext()` em `scripts/graphify-context.mjs` e `inspect()` em `scripts/graphify-audit.mjs` para a verificação do limite. A auditoria local registrou 170 consultas e nenhuma leitura liberada ou bloqueada. O percentual de conformidade permanece indeterminado.
+
+## Graphify Cloud MCP no Dot do ChatGPT · 24/12/2026
+
+Homologada a integração gratuita (**plano Free `$0`, sem cartão**) do **Graphify Cloud MCP** (`https://api.graphify.com/mcp`) via plugin oficial da Graphify Labs no ChatGPT (`Allow low-risk`, OAuth), liberada para o **Dot do ChatGPT** com autorização explícita do operador.
+
+- **Repositórios indexados (`main`)**: `EliezerRosa/RVM-Designacoes-Antigravity` (`f2b0882`, `6.387` nós, `15.506` conexões, `489` comunidades) e `EliezerRosa/rvm-desktop-ui` (`ecacc31`, `1.299` nós, `3.734` conexões, `71` comunidades) — total de **`7.686` nós e `19.240` conexões** (`list_repositories` e `graph_stats` validados ao vivo no Dot).
+- **Escopo e isolamento**: o Dot consulta ambos os grafos na nuvem 24/7 sem depender do PC ligado nem da franquia do Codex, limitado estritamente ao que está em `origin/main` (verificado com `0` arquivos `.env`, `docs-local/` ou `graphify-out/` rastreados no GitHub). Alterações locais não commitadas e índices auxiliares (`pendencias.json`, `deploy-status.json`) seguem exclusivos do ambiente local.
+- **Convivência**: o monitor local Windows (`RVM-Graphify-*`), `graphify:update`, `graphify:deploy` e `graphify:query` permanecem intocados como fonte primária nas IDEs locais.
+

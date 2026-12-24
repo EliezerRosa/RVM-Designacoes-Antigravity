@@ -35,6 +35,37 @@ export async function resolveIntent(
     };
   }
 
+  // Pré-filtro FinOps ($0): pontuação pura, emojis ou saudações curtas não gastam chamada L2
+  const alphaOnly = trimmed
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const isPureGreetingOrThanks = /^(oi|ola|bom\s+dia|boa\s+tarde|boa\s+noite|tudo\s+bem|obrigad[oa]|muito\s+obrigad[oa]|valeu|ate\s+logo|tchau)$/.test(
+    alphaOnly
+  );
+  if (alphaOnly.replace(/\s+/g, '').length < 2 || isPureGreetingOrThanks) {
+    const l0Short = parseL0Grammar(trimmed);
+    if (l0Short.intentId && l0Short.confidence >= 0.85) {
+      return {
+        intentId: l0Short.intentId,
+        slots: l0Short.slots,
+        confidence: l0Short.confidence,
+        layer: 'l0-grammar',
+        rawText: trimmed,
+      };
+    }
+    return {
+      intentId: null,
+      slots: {},
+      confidence: 0,
+      layer: 'fallback',
+      rawText: trimmed,
+    };
+  }
+
   // 1. Camada L1 — Cache
   const cached = getCachedIntent(trimmed, contextClass);
   if (cached && cached.intentId) {
@@ -198,11 +229,11 @@ export async function resolveIntent(
     };
   }
 
-  // Fallback final: não compreendido categoricamente
+  // Fallback final: não compreendido categoricamente (nunca vaza slots especulativos de L0)
   return {
     intentId: null,
-    slots: l0.slots,
-    confidence: l0.confidence,
+    slots: {},
+    confidence: 0,
     layer: 'fallback',
     rawText: trimmed,
   };

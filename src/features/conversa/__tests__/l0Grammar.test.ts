@@ -137,7 +137,10 @@ test('L0 Grammar: reconhece tempo verbal (passado/presente/futuro), sinonimos po
   assert.equal(papelzinho.intentId, 'view-s89');
 
   const mural = parseL0Grammar('Mostra o quadro de anúncios');
-  assert.equal(mural.intentId, 'view-s140');
+  assert.equal(mural.intentId, 'announcement-list');
+
+  const folha = parseL0Grammar('Mostra a folha da reunião');
+  assert.equal(folha.intentId, 'view-s140');
 
   const dictQuery = parseL0Grammar('O que significa S-38 segundo o livro Organizados e o wol?');
   assert.equal(dictQuery.intentId, 'explain-engine-rules');

@@ -56,12 +56,14 @@ const DownloadActionBar: React.FC<{ spec?: DownloadLinkSpec }> = ({ spec }) => {
 
 interface MicroPanelProps {
   cardData?: ConversaCardData;
+  isActionResolved?: boolean;
   onActionConfirm?: () => void;
   onActionCancel?: () => void;
 }
 
 export const MicroPanel: React.FC<MicroPanelProps> = ({
   cardData,
+  isActionResolved = false,
   onActionConfirm,
   onActionCancel,
 }) => {
@@ -70,16 +72,21 @@ export const MicroPanel: React.FC<MicroPanelProps> = ({
   // 1. Prévia de Ação (Confirmar / Cancelar)
   if (cardData.requiresConfirmation) {
     return (
-      <div className="cv-card" style={{ borderColor: 'var(--cv-warning)' }}>
-        <div className="cv-card-title">⚠️ {cardData.title}</div>
+      <div className="cv-card" style={{ borderColor: isActionResolved ? 'var(--cv-border)' : 'var(--cv-warning)', opacity: isActionResolved ? 0.78 : 1 }}>
+        <div className="cv-card-title">{isActionResolved ? 'ℹ️' : '⚠️'} {cardData.title}</div>
         {cardData.subtitle && (
           <div style={{ fontSize: '13px', fontWeight: 600, color: '#0284c7', marginTop: '4px' }}>
             {cardData.subtitle}
           </div>
         )}
         <p style={{ margin: '8px 0 16px 0', fontSize: '16px' }}>{cardData.description}</p>
-        <div style={{ display: 'flex', gap: '10px' }}>
-          <button
+        {isActionResolved ? (
+          <div style={{ fontSize: '13px', color: 'var(--cv-text-muted)', fontStyle: 'italic' }}>
+            Solicitação já encerrada no histórico.
+          </div>
+        ) : (
+          <div style={{ display: 'flex', gap: '10px' }}>
+            <button
             type="button"
             className="cv-send-btn"
             style={{ width: 'auto', padding: '10px 20px', borderRadius: '8px' }}
@@ -95,7 +102,8 @@ export const MicroPanel: React.FC<MicroPanelProps> = ({
           >
             Cancelar
           </button>
-        </div>
+          </div>
+        )}
       </div>
     );
   }

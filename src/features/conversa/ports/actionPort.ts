@@ -80,20 +80,29 @@ function getErrorMessage(err: unknown): string {
 
 const MAX_ABSENCE_SPAN_DAYS = 90;
 
+function makeStrictLocalDate(year: number, month: number, day: number): Date | null {
+  if (month < 1 || month > 12 || day < 1 || day > 31 || year < 2000 || year > 2100) return null;
+  const dt = new Date(year, month - 1, day);
+  if (Number.isNaN(dt.getTime())) return null;
+  // Impede rollover silencioso do JS Date (ex.: 31/02/2027 -> 03/03/2027)
+  if (dt.getFullYear() !== year || dt.getMonth() !== month - 1 || dt.getDate() !== day) {
+    return null;
+  }
+  return dt;
+}
+
 function parseSingleDate(token: string, now: Date): Date | null {
   const clean = token.trim();
   if (!clean) return null;
 
   if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) {
     const [y, m, d] = clean.split('-').map(Number);
-    const dt = new Date(y, m - 1, d);
-    return Number.isNaN(dt.getTime()) ? null : dt;
+    return makeStrictLocalDate(y, m, d);
   }
 
   const fullBr = clean.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
   if (fullBr) {
-    const dt = new Date(Number(fullBr[3]), Number(fullBr[2]) - 1, Number(fullBr[1]));
-    return Number.isNaN(dt.getTime()) ? null : dt;
+    return makeStrictLocalDate(Number(fullBr[3]), Number(fullBr[2]), Number(fullBr[1]));
   }
 
   const dayMonth = clean.match(/^(\d{1,2})\/(\d{1,2})$/);
@@ -101,34 +110,36 @@ function parseSingleDate(token: string, now: Date): Date | null {
     const d = Number(dayMonth[1]);
     const m = Number(dayMonth[2]);
     let year = now.getFullYear();
-    const candidate = new Date(year, m - 1, d);
+    const candidate = makeStrictLocalDate(year, m, d);
+    if (!candidate) return null;
     const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     if (candidate < todayMidnight) {
       year += 1;
     }
-    return new Date(year, m - 1, d);
+    return makeStrictLocalDate(year, m, d);
   }
 
   const dayOnly = clean.replace(/^dia-/i, '');
   if (/^\d{1,2}$/.test(dayOnly)) {
     const d = Number(dayOnly);
-    let month = now.getMonth();
+    let month = now.getMonth() + 1;
     let year = now.getFullYear();
     if (d < now.getDate()) {
       month += 1;
-      if (month > 11) {
-        month = 0;
+      if (month > 12) {
+        month = 1;
         year += 1;
       }
     }
-    return new Date(year, month, d);
+    return makeStrictLocalDate(year, month, d);
   }
 
   return null;
 }
 
 /**
- * Expande expressão simples ou intervalo de datas (ex: "18", "25") em lista ISO YYYY-MM-DD[]
+ * Expande expressão simples ou intervalo de datas (ex: "18", "25") em lista ISO YYYY-MM-DD[].
+ * Fail-closed: rejeita datas inexistentes no calendário (ex.: 31/02) e intervalos invertidos (fim < início).
  */
 export function expandAbsenceDateRange(
   startDate?: string,
@@ -144,13 +155,16 @@ export function expandAbsenceDateRange(
   }
 
   let end = parseSingleDate(endDate, now);
-  if (!end) return [toLocalISODate(start)];
+  if (!end) return [];
 
   if (end < start && /^\d{1,2}$/.test(endDate.trim())) {
-    end = new Date(start.getFullYear(), start.getMonth() + 1, Number(endDate.trim()));
+    const nextMonth = start.getMonth() + 2;
+    const nextYear = nextMonth > 12 ? start.getFullYear() + 1 : start.getFullYear();
+    end = makeStrictLocalDate(nextYear, nextMonth > 12 ? 1 : nextMonth, Number(endDate.trim()));
+    if (!end) return [];
   }
   if (end < start) {
-    return [toLocalISODate(start)];
+    return [];
   }
 
   const dates: string[] = [];

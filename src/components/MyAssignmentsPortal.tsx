@@ -630,7 +630,11 @@ export function MyAssignmentsPortal({ publisherId, token }: Props) {
                                         </button>
 
                                         {/* Confirm / refuse */}
-                                        {confirmStatus === 'confirmed' ? (
+                                        {part.status === 'PROPOSTA' ? (
+                                            <span style={{ color: '#F59E0B', fontSize: '12px', fontWeight: '600' }}>
+                                                📝 Proposta (aguardando publicação)
+                                            </span>
+                                        ) : confirmStatus === 'confirmed' ? (
                                             <span style={{ color: '#34D399', fontSize: '13px', fontWeight: '600' }}>✓ Confirmado</span>
                                         ) : confirmStatus === 'refused' ? (
                                             <span style={{ color: '#F87171', fontSize: '13px', fontWeight: '600' }}>✗ Recusado</span>

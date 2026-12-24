@@ -341,6 +341,34 @@ export const BriefingModal: React.FC<BriefingModalProps> = ({
           </div>
         )}
 
+        {/* 1B. Partes em Proposta (semana ainda não publicada — somente informativo, sem botões Confirmar/Recusar) */}
+        {briefing.proposalAssignments && briefing.proposalAssignments.length > 0 && (
+          <div style={{ marginBottom: '18px' }} data-testid="briefing-proposals-section">
+            <div style={{ fontWeight: 600, fontSize: '15px', color: 'var(--cv-text-muted)', marginBottom: '8px' }}>
+              📝 PROPOSTAS (AGUARDANDO PUBLICAÇÃO DA SEMANA):
+            </div>
+            <div className="cv-list">
+              {briefing.proposalAssignments.map((item) => (
+                <div
+                  key={item.partId}
+                  className="cv-list-item"
+                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}
+                >
+                  <div>
+                    <strong>{formatDateBr(item.dateStr)}</strong> — {item.tipoParte}
+                    {item.partnerName && (
+                      <span style={{ fontSize: '13px', opacity: 0.75 }}> (com {item.partnerName})</span>
+                    )}
+                  </div>
+                  <span className="cv-badge" style={{ background: 'rgba(245, 158, 11, 0.16)', color: '#b45309' }}>
+                    Proposta
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* 2. Próximas Designações a Cumprir */}
         {briefing.assignmentsToFulfill.length > 0 && (
           <div style={{ marginBottom: '18px' }}>

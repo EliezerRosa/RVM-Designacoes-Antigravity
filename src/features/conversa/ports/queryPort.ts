@@ -271,14 +271,20 @@ export const queryPort = {
         WorkbookStatus.APROVADA,
       ]);
 
-      const ownUpcoming = parts.filter((p) => {
-        if (p.weekId < todayWeekId) return false;
-        if (p.isChairmanDerived) return false;
-        if (!activeStatuses.has(String(p.status || '').toUpperCase())) return false;
-        if (!isRealUpcomingAssignment(p.tipoParte)) return false;
+      const ownUpcoming = parts
+        .filter((p) => {
+          if (p.weekId < todayWeekId) return false;
+          if (p.isChairmanDerived) return false;
+          if (!activeStatuses.has(String(p.status || '').toUpperCase())) return false;
+          if (!isRealUpcomingAssignment(p.tipoParte)) return false;
 
-        return matchesTargetPublisher(p, publisherId, normalizedTarget);
-      });
+          return matchesTargetPublisher(p, publisherId, normalizedTarget);
+        })
+        .sort(
+          (a, b) =>
+            String(a.date || a.weekId || '').localeCompare(String(b.date || b.weekId || '')) ||
+            (a.seq || 0) - (b.seq || 0)
+        );
 
       if (!ownUpcoming.length) return [];
 

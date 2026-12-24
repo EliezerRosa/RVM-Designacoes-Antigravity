@@ -81,6 +81,11 @@ import {
   type MonthClosureStatus,
 } from '../../../core/secretariat';
 import type { UiShellKey } from '../../../core/directory/capabilityResolver';
+import {
+  formatIsoDatePt,
+  humanizeAnnouncementCategoryPt,
+  humanizeCalendarCategoryPt,
+} from '../../../core/humanizePt';
 import type { LauncherAgendaEvent, LauncherAppDef } from '../launcher';
 import { MobileMyAssignmentsPanel } from './MobileMyAssignmentsPanel';
 import { FamilyContextBar } from './FamilyContextBar';
@@ -745,13 +750,13 @@ export function ActionRunnerSheet({
               setIcsExport({ filename, icsContent, count: feed.items.length });
               setFeedback({
                 ok: true,
-                text: `${feed.items.length} evento(s) unificado(s) nos próximos 90 dias pronto(s) para download .ics (RFC 5545).`,
+                text: `${feed.items.length} evento(s) unificado(s) nos próximos 90 dias pronto(s) para baixar (.ics).`,
               });
               setQueryRows(
                 feed.items.slice(0, 20).map((item) => ({
                   title: item.title,
-                  subtitle: `${item.eventDate}${item.startTime ? ` · ${item.startTime}${item.endTime ? `–${item.endTime}` : ''}` : ''}${item.subtitle ? ` · ${item.subtitle}` : ''}`,
-                  badge: item.category,
+                  subtitle: `${formatIsoDatePt(item.eventDate)}${item.startTime ? ` · ${item.startTime}${item.endTime ? `–${item.endTime}` : ''}` : ''}${item.subtitle ? ` · ${item.subtitle}` : ''}`,
+                  badge: humanizeCalendarCategoryPt(item.category),
                 }))
               );
             }
@@ -875,8 +880,8 @@ export function ActionRunnerSheet({
               setQueryRows(
                 res.data.rows.slice(0, 25).map((a) => ({
                   title: `${a.pinned ? '📌 ' : ''}${a.title}`,
-                  subtitle: `${a.body.slice(0, 90)}${a.expiresAt ? ` · até ${a.expiresAt}` : ''}`,
-                  badge: a.category,
+                  subtitle: `${a.body.slice(0, 90)}${a.expiresAt ? ` · até ${formatIsoDatePt(a.expiresAt)}` : ''}`,
+                  badge: humanizeAnnouncementCategoryPt(a.category),
                 }))
               );
             }

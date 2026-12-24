@@ -48,9 +48,15 @@ describe('Onda 3 · M7 — Territórios S-13 integrados na UI 2 Conversa', () =>
   it('PolicyGuard: publicador pode consultar/pedir; fila de pedidos e S-13 exigem territories.manage/view', () => {
     const pubGate = makeGate({ capabilities: ['governance.ui.conversa'] });
     assert.equal(checkIntentPermission('territory-list-available', pubGate).allowed, true);
-    assert.equal(checkIntentPermission('territory-request', pubGate).allowed, true);
+    assert.equal(checkIntentPermission('territory-request', pubGate).allowed, false);
     assert.equal(checkIntentPermission('territory-list-requests', pubGate).allowed, false);
     assert.equal(checkIntentPermission('territory-s13-summary', pubGate).allowed, false);
+
+    const fieldLeaderGate = makeGate({
+      capabilities: ['governance.ui.conversa', 'territories.request'],
+    });
+    assert.equal(checkIntentPermission('territory-request', fieldLeaderGate).allowed, true);
+    assert.equal(checkIntentPermission('territory-s13-summary', fieldLeaderGate).allowed, false);
 
     const servantGate = makeGate({
       capabilities: ['governance.ui.conversa', 'territories.manage', 'territories.view'],
@@ -94,11 +100,11 @@ describe('Onda 3 · M7 — Territórios S-13 integrados na UI 2 Conversa', () =>
     assert.match(turn.message.text, /1 território\(s\) disponível/);
   });
 
-  it('planTurn monta prévia de pedido de território com confirmação humana pendente', async () => {
+  it('planTurn monta prévia de pedido de território com confirmação humana pendente (para dirigente/SM/Ancião)', async () => {
     const turn = await planTurn(
       parseL0Grammar('quero pedir o território 7'),
       createInitialContext(),
-      makeGate({ capabilities: ['governance.ui.conversa'] }),
+      makeGate({ capabilities: ['governance.ui.conversa', 'territories.request'] }),
       [],
       ['2026-12-07'],
       USER,

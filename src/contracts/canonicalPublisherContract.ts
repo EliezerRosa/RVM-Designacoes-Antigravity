@@ -169,6 +169,7 @@ export const CANONICAL_CAPABILITY_CATALOG = [
     { key: 'reports.group.update_contacts', label: 'Atualizar Contatos do Grupo', isTechnicalGovernance: false },
     { key: 'attendance.enter', label: 'Registrar Assistência às Reuniões (S-88)', isTechnicalGovernance: false },
     { key: 'territories.view', label: 'Visualizar Territórios', isTechnicalGovernance: false },
+    { key: 'territories.request', label: 'Solicitar Territórios ao Servo de Territórios', isTechnicalGovernance: false },
     { key: 'territories.manage', label: 'Gerenciar Territórios e S-13', isTechnicalGovernance: false },
     { key: 'calendar.sync', label: 'Assinar / Sincronizar Calendário (.ics)', isTechnicalGovernance: false },
 ] as const;

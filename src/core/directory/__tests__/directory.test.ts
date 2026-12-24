@@ -170,10 +170,10 @@ test('capabilityResolver - trava dura V-6 impede governance.* fora de manual_tec
     });
     assert.equal(canAccessGovernanceConsole(explicitTech), true);
 
-    // Admin completo recebe todas as capabilities do catálogo canônico (32 incl. governance.ui.*)
+    // Admin completo recebe todas as capabilities do catálogo canônico (33 incl. governance.ui.* e territories.request)
     const adminCaps = resolveEffectiveCapabilities({ isAdmin: true });
     assert.equal(adminCaps.size, CANONICAL_CAPABILITY_CATALOG.length);
-    assert.equal(adminCaps.size, 32);
+    assert.equal(adminCaps.size, 33);
     assert.equal(canAccessGovernanceConsole(adminCaps), true);
 
     // UI 3 mini-apps derivados estritamente das capabilities

@@ -167,6 +167,16 @@ export const voicePort = {
       return;
     }
 
+    // Evita aviso de depreciação do Chrome (speechSynthesis.speak sem gesto do usuário no boot/reload)
+    const userActivation =
+      typeof navigator !== 'undefined'
+        ? (navigator as Navigator & { userActivation?: { hasBeenActive?: boolean } }).userActivation
+        : undefined;
+    if (userActivation && userActivation.hasBeenActive === false) {
+      if (onEnd) onEnd();
+      return;
+    }
+
     try {
       window.speechSynthesis.cancel(); // Cancela falas anteriores
 

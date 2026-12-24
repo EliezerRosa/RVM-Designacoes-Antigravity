@@ -10,10 +10,10 @@
  */
 
 import { isTechnicalGovernanceCapability } from '../../contracts/canonicalPublisherContract';
+import { humanizeCapabilityLabelPt, humanizeUiShellLabelPt } from '../humanizePt';
 import {
     canAccessUiShell,
     getAccessibleUiShells,
-    UI_SHELL_CAPABILITY_MAP,
     type UiShellKey,
 } from '../directory/capabilityResolver';
 import { getAtomicActionSpec, listAllAtomicActions } from './actionRegistry';
@@ -56,7 +56,7 @@ export function canEnterUiShell(actor: ActionActorContext, shell: UiShellKey): A
         allowed: false,
         actionId: `ui.enter.${shell}`,
         deniedAtLevel: 'ui_gate',
-        reason: `Acesso à interface "${shell}" exige concessão explícita do Administrador Técnico (${UI_SHELL_CAPABILITY_MAP[shell]}).`,
+        reason: `O acesso a ${humanizeUiShellLabelPt(shell)} exige liberação prévia do Administrador.`,
     };
 }
 
@@ -93,7 +93,7 @@ export function evaluateActionAccess(
                 allowed: false,
                 actionId,
                 deniedAtLevel: 'ui_gate',
-                reason: `A operação "${actionId}" não está exposta na interface "${options.shell}".`,
+                reason: `Esta operação não está disponível em ${humanizeUiShellLabelPt(options.shell)}.`,
             };
         }
         const uiGate = canEnterUiShell(actor, options.shell);
@@ -135,7 +135,7 @@ export function evaluateActionAccess(
                     allowed: false,
                     actionId,
                     deniedAtLevel: 'capability',
-                    reason: `Invariante V-6: requer concessão técnica explícita (${spec.requiredCapability}).`,
+                    reason: `Ação restrita ao Administrador Técnico (${humanizeCapabilityLabelPt(spec.requiredCapability)}).`,
                 };
             }
         } else {
@@ -144,11 +144,15 @@ export function evaluateActionAccess(
                 Boolean(actor.legacyAllowedAgentActions?.has(spec.legacyAgentAction!));
 
             if (!hasCap && !hasLegacyFallback) {
+                const friendlyReason =
+                    spec.requiredCapability === 'territories.request'
+                        ? 'Apenas dirigentes de saída de campo, Servos Ministeriais, Anciãos ou o Servo de Territórios podem solicitar territórios.'
+                        : `Seu perfil não possui permissão para esta operação (requer: ${humanizeCapabilityLabelPt(spec.requiredCapability)}).`;
                 return {
                     allowed: false,
                     actionId,
                     deniedAtLevel: 'capability',
-                    reason: `Permissão insuficiente: requer capability "${spec.requiredCapability}".`,
+                    reason: friendlyReason,
                 };
             }
         }

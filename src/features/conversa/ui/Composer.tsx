@@ -143,6 +143,8 @@ export const Composer: React.FC<ComposerProps> = ({
 
       <div className="cv-input-wrapper">
         <input
+          id="conversa-composer-input"
+          name="conversaMessage"
           type="text"
           className="cv-input"
           value={text}

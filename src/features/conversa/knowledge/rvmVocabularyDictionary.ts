@@ -443,38 +443,56 @@ function normVocab(text: string): string {
     .trim();
 }
 
+const VOCAB_STOPWORDS = new Set([
+  'para', 'como', 'esta', 'este', 'essa', 'esse', 'isso', 'isto', 'muito', 'muita',
+  'mais', 'menos', 'hoje', 'ontem', 'amanha', 'aqui', 'onde', 'quando', 'quem',
+  'qual', 'quais', 'sobre', 'conta', 'pode', 'fazer', 'quero', 'dizer', 'voce',
+  'voces', 'minha', 'meu', 'meus', 'minhas', 'nosso', 'nossa', 'tudo', 'nada',
+  'obrigado', 'obrigada', 'favor', 'bom', 'boa', 'tarde', 'noite', 'semana',
+  'proxima', 'passada', 'agora', 'depois', 'antes', 'todos', 'todas', 'algum',
+  'alguma', 'tenho', 'tem', 'sao', 'sera', 'foi', 'eram', 'estao', 'estou',
+]);
+
 /**
  * Busca verbetes no dicionário RVM / S-38 / Livro Organizados / WOL para uma pergunta ou palavra-chave.
  */
 export function findVocabularyEntries(query: string): VocabularyEntry[] {
   const q = normVocab(query);
   if (!q) return [];
-  const words = q.split(' ').filter((w) => w.length >= 2);
+  const words = q.split(' ').filter((w) => w.length >= 2 && !VOCAB_STOPWORDS.has(w));
+  const wordSet = new Set(words);
 
   const scored: Array<{ entry: VocabularyEntry; score: number }> = [];
   for (const entry of RVM_VOCABULARY_DICTIONARY) {
     let score = 0;
     const normTerm = normVocab(entry.term);
-    if (q.includes(normTerm)) score += 10;
+    if (normTerm.length >= 4 && q.includes(normTerm)) score += 10;
 
     for (const syn of entry.synonyms) {
       const normSyn = normVocab(syn);
+      if (!normSyn) continue;
       if (normSyn.length <= 3) {
         if (new RegExp(`\\b${normSyn.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(q)) {
-          score += 7;
+          score += 8;
         }
-      } else if (q.includes(normSyn)) {
-        score += 8;
+      } else if (new RegExp(`\\b${normSyn.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(q)) {
+        score += 9;
       } else {
-        for (const w of words) {
-          if (w.length >= 4 && normSyn.includes(w)) {
-            score += 2;
+        const synTokens = normSyn.split(' ').filter((t) => t.length >= 4 && !VOCAB_STOPWORDS.has(t));
+        if (synTokens.length > 0) {
+          let exactTokenHits = 0;
+          for (const st of synTokens) {
+            if (wordSet.has(st)) exactTokenHits++;
+          }
+          if (exactTokenHits >= 2 || (synTokens.length === 1 && exactTokenHits === 1 && synTokens[0].length >= 6)) {
+            score += exactTokenHits * 4;
           }
         }
       }
     }
 
-    if (score > 0) {
+    // Exige relevância real (>= 7) para nunca injetar verbete desconexo (ex.: "S-1" em "regras do motor para menores")
+    if (score >= 7) {
       scored.push({ entry, score });
     }
   }

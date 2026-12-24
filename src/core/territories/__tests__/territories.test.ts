@@ -33,6 +33,7 @@ import {
   runTerritoryListNeighborhoods,
   runTerritoryMarkDoNotCall,
   runTerritoryRenderS13,
+  runTerritoryRequest,
   runTerritoryUpsertBoundary,
   runTerritoryUpsertNeighborhood,
   runTerritoryUpsertTerritory,
@@ -57,8 +58,9 @@ function makeDeps(calls: string[]): TerritoriesDataSource {
     async listMyRecordsRpc() {
       return [];
     },
-    async requestRpc() {
-      return { id: 'rq-1', territoryId: null, territoryNumber: null, status: 'pending' };
+    async requestRpc(input) {
+      calls.push(`request:${input.territoryId ?? 'any'}`);
+      return { id: 'rq-1', territoryId: input.territoryId ?? null, territoryNumber: null, status: 'pending' };
     },
     async listRequestsRpc() {
       return [];
@@ -224,8 +226,8 @@ describe('Onda 3 · M7 & Fase 5 — Portão DAV de Territórios', () => {
     const byId = new Map(territory.map((a) => [a.actionId, a]));
     assert.equal(byId.get('territory.checkout')?.requiredCapability, 'territories.manage');
     assert.equal(byId.get('territory.approveRequest')?.requiredCapability, 'territories.manage');
-    assert.equal(byId.get('territory.renderS13')?.requiredCapability, 'territories.view');
-    assert.equal(byId.get('territory.request')?.requiredCapability, 'self');
+    assert.equal(byId.get('territory.renderS13')?.requiredCapability, 'territories.manage');
+    assert.equal(byId.get('territory.request')?.requiredCapability, 'territories.request');
     assert.equal(byId.get('territory.return')?.requiredCapability, 'self');
     assert.equal(byId.get('territory.renderS13')?.kind, 'document');
     assert.equal(byId.get('territory.listCatalog')?.requiredCapability, 'territories.view');
@@ -236,13 +238,33 @@ describe('Onda 3 · M7 & Fase 5 — Portão DAV de Territórios', () => {
     assert.equal(byId.get('territory.upsertBoundary')?.requiredCapability, 'territories.manage');
   });
 
-  it('publicador comum consulta e pede, mas é bloqueado em designar, decidir e S-13 (fail-closed)', async () => {
+  it('publicador comum vê territórios, mas é bloqueado em solicitar, designar, decidir e S-13 (regra universal fail-closed)', async () => {
     const calls: string[] = [];
     const deps = makeDeps(calls);
     const pub = makeActor();
 
     const list = await runTerritoryListAvailable({}, pub, { shell: 'mobile' }, deps);
     assert.equal(list.ok, true);
+
+    const reqBlocked = await runTerritoryRequest(
+      { territoryId: 't1', notes: 'Tentativa sem autorização' },
+      pub,
+      { shell: 'mobile', confirmed: true },
+      deps
+    );
+    assert.equal(reqBlocked.ok, false);
+    assert.equal(reqBlocked.deniedAtLevel, 'capability');
+
+    const leader = makeActor({
+      capabilities: new Set<CanonicalCapabilityKey>(['governance.ui.mobile', 'territories.request']),
+    });
+    const reqAllowed = await runTerritoryRequest(
+      { territoryId: 't1', notes: 'Saída de campo sábado' },
+      leader,
+      { shell: 'mobile', confirmed: true },
+      deps
+    );
+    assert.equal(reqAllowed.ok, true);
 
     const checkout = await runTerritoryCheckout(
       { territoryId: 't1', publisherId: 'p1' },
@@ -264,7 +286,7 @@ describe('Onda 3 · M7 & Fase 5 — Portão DAV de Territórios', () => {
     const s13 = await runTerritoryRenderS13({}, pub, { shell: 'mobile' }, deps);
     assert.equal(s13.ok, false);
     assert.equal(s13.deniedAtLevel, 'capability');
-    assert.deepEqual(calls, ['listAvailable']);
+    assert.deepEqual(calls, ['listAvailable', 'request:t1']);
   });
 
   it('Servo de Territórios designa com confirmação obrigatória e gera S-13', async () => {

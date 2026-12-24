@@ -14,3 +14,4 @@ export * as coreSchedules from './schedules';
 export * as coreTerritories from './territories';
 export * as coreLifecycle from './lifecycle';
 export * as coreMessaging from './messaging';
+export * as coreHumanizePt from './humanizePt';

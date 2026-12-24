@@ -28,11 +28,19 @@ export interface UserBriefingData {
   hasPendingItems: boolean;
   assignmentsToConfirm: UpcomingAssignmentView[];
   assignmentsToFulfill: UpcomingAssignmentView[];
+  /** Partes em revisão (PROPOSTA — semana ainda não publicada); somente informativas, sem botões de confirmação. */
+  proposalAssignments?: UpcomingAssignmentView[];
   upcomingEvents: ConversaSpecialEvent[];
   pendingInversionsToRespond?: FsmRoleInversionRequestRecord[];
   pendingInversionsRequested?: FsmRoleInversionRequestRecord[];
   writtenGreeting: string;
   spokenSummary: string;
+}
+
+function sortUpcomingAsc(list: UpcomingAssignmentView[]): UpcomingAssignmentView[] {
+  return [...list].sort((a, b) =>
+    String(a.dateStr || a.weekId || '').localeCompare(String(b.dateStr || b.weekId || ''))
+  );
 }
 
 export function buildBriefingData(
@@ -41,12 +49,17 @@ export function buildBriefingData(
   assignmentsToFulfill: UpcomingAssignmentView[] = [],
   upcomingEvents: ConversaSpecialEvent[] = [],
   pendingInversionsToRespond: FsmRoleInversionRequestRecord[] = [],
-  pendingInversionsRequested: FsmRoleInversionRequestRecord[] = []
+  pendingInversionsRequested: FsmRoleInversionRequestRecord[] = [],
+  proposalAssignments: UpcomingAssignmentView[] = []
 ): UserBriefingData {
+  const sortedConfirm = sortUpcomingAsc(assignmentsToConfirm);
+  const sortedFulfill = sortUpcomingAsc(assignmentsToFulfill);
+  const sortedProposals = sortUpcomingAsc(proposalAssignments);
   const hasPendingItems =
     pendingInversionsToRespond.length > 0 ||
-    assignmentsToConfirm.length > 0 ||
-    assignmentsToFulfill.length > 0 ||
+    sortedConfirm.length > 0 ||
+    sortedFulfill.length > 0 ||
+    sortedProposals.length > 0 ||
     upcomingEvents.length > 0;
 
   let writtenGreeting = `Olá, ${userName}! `;
@@ -58,17 +71,17 @@ export function buildBriefingData(
     spokenSummary += `Você tem ${pendingInversionsToRespond.length} pedido${plural ? 's' : ''} de inversão aguardando sua resposta. `;
   }
 
-  if (assignmentsToConfirm.length > 0) {
-    const plural = assignmentsToConfirm.length > 1;
+  if (sortedConfirm.length > 0) {
+    const plural = sortedConfirm.length > 1;
     const noun = plural ? 'designações' : 'designação';
-    writtenGreeting += `Você tem ${assignmentsToConfirm.length} ${noun} aguardando confirmação. `;
-    spokenSummary += `Você tem ${assignmentsToConfirm.length} ${noun} para confirmar. `;
-  } else if (assignmentsToFulfill.length > 0) {
-    const plural = assignmentsToFulfill.length > 1;
+    writtenGreeting += `Você tem ${sortedConfirm.length} ${noun} aguardando confirmação. `;
+    spokenSummary += `Você tem ${sortedConfirm.length} ${noun} para confirmar. `;
+  } else if (sortedFulfill.length > 0) {
+    const plural = sortedFulfill.length > 1;
     const noun = plural ? 'designações' : 'designação';
-    const next = assignmentsToFulfill[0];
+    const next = sortedFulfill[0];
     const nextLabel = `${next.tipoParte} em ${formatDateBr(next.dateStr)}`;
-    writtenGreeting += `Você tem ${assignmentsToFulfill.length} ${noun} a cumprir nas próximas reuniões (próxima: ${nextLabel}). `;
+    writtenGreeting += `Você tem ${sortedFulfill.length} ${noun} a cumprir nas próximas reuniões (próxima: ${nextLabel}). `;
     spokenSummary += `Suas próximas designações estão em dia. `;
   } else if (pendingInversionsToRespond.length === 0) {
     writtenGreeting += `Tudo em dia com suas designações! Em que posso ajudar? `;
@@ -87,8 +100,9 @@ export function buildBriefingData(
   return {
     userName,
     hasPendingItems,
-    assignmentsToConfirm,
-    assignmentsToFulfill,
+    assignmentsToConfirm: sortedConfirm,
+    assignmentsToFulfill: sortedFulfill,
+    proposalAssignments: sortedProposals,
     upcomingEvents,
     pendingInversionsToRespond,
     pendingInversionsRequested,
@@ -108,6 +122,7 @@ export const briefingPort = {
   ): Promise<UserBriefingData> {
     let assignmentsToConfirm: UpcomingAssignmentView[] = [];
     let assignmentsToFulfill: UpcomingAssignmentView[] = [];
+    let proposalAssignments: UpcomingAssignmentView[] = [];
     let pendingInversionsToRespond: FsmRoleInversionRequestRecord[] = [];
     let pendingInversionsRequested: FsmRoleInversionRequestRecord[] = [];
 
@@ -127,17 +142,25 @@ export const briefingPort = {
           : Promise.resolve([]),
       ]);
 
+      // Regra universal: PROPOSTA ainda não foi publicada -> apenas informativa (SEM botões Confirmar/Recusar)
+      proposalAssignments = allUpcoming.filter((a) => {
+        const st = (a.status || '').toLowerCase();
+        return st === 'proposta' || st === 'rascunho';
+      });
+
+      // Somente semanas já publicadas (DESIGNADA / APROVADA) sem resposta ainda aguardam confirmação
       assignmentsToConfirm = allUpcoming.filter((a) => {
         if (a.portalResponse === 'confirmed' || a.portalResponse === 'refused') return false;
         const st = (a.status || '').toLowerCase();
-        return ['proposta', 'pendente', 'aguardando'].includes(st);
+        return ['designada', 'aprovada', 'pendente', 'aguardando'].includes(st);
       });
 
+      // Confirmadas / a cumprir
       assignmentsToFulfill = allUpcoming.filter((a) => {
         if (a.portalResponse === 'refused') return false;
-        if (a.portalResponse === 'confirmed') return true;
         const st = (a.status || '').toLowerCase();
-        return ['designada', 'confirmada', 'aprovada'].includes(st);
+        if (st === 'proposta' || st === 'rascunho') return false;
+        return a.portalResponse === 'confirmed' || st === 'confirmada';
       });
 
       const mappedInversions: FsmRoleInversionRequestRecord[] = (pendingInvRows as Array<Record<string, unknown>>).map(
@@ -192,7 +215,8 @@ export const briefingPort = {
       assignmentsToFulfill,
       upcomingEvents,
       pendingInversionsToRespond,
-      pendingInversionsRequested
+      pendingInversionsRequested,
+      proposalAssignments
     );
   },
 };

@@ -347,8 +347,11 @@ export const DocumentCarousel: React.FC<DocumentCarouselProps> = ({
       (localInvPartner || (effectivePendingInv && !effectivePendingInv.isCallerPartner && !localDecisionForInv))
   );
   const waitingPartnerName = localInvPartner || effectivePendingInv?.partnerName || current.inversionPartnerName || 'seu parceiro';
+  const isProposalS89 =
+    current.docType === 's89' && String(current.partStatus || '').trim().toUpperCase() === 'PROPOSTA';
   const canOfferInversionBtn = Boolean(
     isOwnS89 &&
+      !isProposalS89 &&
       !isAlreadyRefused &&
       !isTitularWaitingPartner &&
       !isPartnerPendingResponse &&
@@ -679,7 +682,11 @@ export const DocumentCarousel: React.FC<DocumentCarouselProps> = ({
               </div>
             )}
 
-            {isAlreadyRefused ? (
+            {isProposalS89 ? (
+              <div className="cv-carousel-s89-status cv-carousel-s89-status-pending" data-testid="s89-proposal-notice">
+                📝 Proposta em revisão — a confirmação fica disponível após a publicação da semana
+              </div>
+            ) : isAlreadyRefused ? (
               <div className="cv-carousel-s89-status cv-carousel-s89-status-refused">
                 ❌ Indisponibilidade registrada
               </div>

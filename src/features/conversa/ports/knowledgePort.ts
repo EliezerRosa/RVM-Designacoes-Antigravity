@@ -216,14 +216,35 @@ export const knowledgePort = {
         };
       }
 
+      if (/^(oi|ola|bom\s+dia|boa\s+tarde|boa\s+noite|tudo\s+bem)$/.test(norm)) {
+        return {
+          found: true,
+          title: 'Olá! Como posso ajudar?',
+          summary:
+            'Olá! Estou aqui para ajudar com suas designações, programação da semana (S-140), cartão S-89, ausências, escalas, relatórios, territórios e dúvidas sobre o funcionamento da congregação.',
+          details: [
+            'Você pode tocar em uma das sugestões abaixo ou perguntar com suas próprias palavras (ex.: "minhas designações", "ver S-140" ou "quadro de anúncios").',
+          ],
+        };
+      }
+
+      if (/^(obrigad[oa]|muito\s+obrigad[oa]|valeu|ate\s+logo|tchau)$/.test(norm)) {
+        return {
+          found: true,
+          title: 'Por nada!',
+          summary: 'Fico à disposição sempre que precisar consultar designações, programações ou registrar alguma atualização.',
+          details: [],
+        };
+      }
+
       return {
         found: false,
-        title: 'Especialista RVM Designações',
+        title: 'Assistente RVM Designações',
         summary:
-          'Não identifiquei um tópico exato para essa frase, mas posso responder sobre regras S-38, motor M-0..M-12, relatórios S-4/S-1, mensageria Z-API, permissões, abas do RVM, consultar dados vivos ou executar ações do seu perfil.',
+          'Não consegui relacionar essa frase a uma função da congregação, mas posso ajudar com suas designações, programação semanal (S-140), cartões S-89, ausências, relatórios S-4/S-1, escalas, territórios e regras S-38 / motor M-0..M-14.',
         details: [
-          'Exemplos de perguntas: "Quais são suas funcionalidades?", "O que é que é permitido eu fazer?", "Como funciona o motor de rodízio M-0?" ou "Quais são as invariantes dos botões Z-API?".',
-          'Exemplos de consultas e ações: "Quantas designações eu tenho?", "Mostrar S-89", "Quais partes estão vagas?" ou "O irmão Lucas pode fazer Leitura?".',
+          'Exemplos de consultas: "Minhas designações", "Ver S-140", "Quadro de anúncios", "Baixar minha agenda" ou "Regras do motor para menores".',
+          'Exemplos de perguntas: "Quais são suas funcionalidades?" ou "O que eu posso fazer aqui?".',
         ],
       };
     }

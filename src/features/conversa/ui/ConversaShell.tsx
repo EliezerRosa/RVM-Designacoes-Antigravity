@@ -248,7 +248,8 @@ export const ConversaShell: React.FC<ConversaShellProps> = ({
             )}
           </div>
         ) : (
-          messages.map((msg) => {
+          messages.map((msg, msgIdx) => {
+            const isLastMessage = msgIdx === messages.length - 1;
             const hideDuplicateBubble =
               msg.sender === 'assistant' &&
               ((msg.cardType === 'micro-panel' &&
@@ -304,8 +305,9 @@ export const ConversaShell: React.FC<ConversaShellProps> = ({
                 {(msg.cardType === 'micro-panel' || msg.cardType === 'action-preview') && (
                   <MicroPanel
                     cardData={msg.cardData}
-                    onActionConfirm={onActionConfirm}
-                    onActionCancel={onActionCancel}
+                    isActionResolved={Boolean(msg.cardData?.requiresConfirmation && !isLastMessage)}
+                    onActionConfirm={isLastMessage ? onActionConfirm : undefined}
+                    onActionCancel={isLastMessage ? onActionCancel : undefined}
                   />
                 )}
 

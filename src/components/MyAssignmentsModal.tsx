@@ -695,7 +695,20 @@ export function MyAssignmentsModal({ isOpen, onClose, parts, publishers, weekOrd
                                                 </button>
 
                                                 {/* Confirmation status / actions */}
-                                                {confirmStatus === 'confirmed' ? (
+                                                {part.status === 'PROPOSTA' ? (
+                                                    <span
+                                                        style={{
+                                                            color: '#F59E0B',
+                                                            fontSize: '12px',
+                                                            fontWeight: '600',
+                                                            display: 'flex',
+                                                            alignItems: 'center',
+                                                            gap: '4px',
+                                                        }}
+                                                    >
+                                                        📝 Proposta (aguardando publicação)
+                                                    </span>
+                                                ) : confirmStatus === 'confirmed' ? (
                                                     <span
                                                         style={{
                                                             color: '#34D399',

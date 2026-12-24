@@ -15,6 +15,8 @@ import {
 } from '../core/quickSuggestions';
 import { planTurn } from '../core/cardPlanner';
 import { createInitialContext } from '../core/conversationState';
+import { expandAbsenceDateRange } from '../ports/actionPort';
+import { knowledgePort } from '../ports/knowledgePort';
 import { createPermissionGate, type ResolvedPermissions } from '../../../services/permissionService';
 import type { CanonicalCapabilityKey } from '../../../contracts/canonicalPublisherContract';
 
@@ -211,5 +213,75 @@ describe('UI 2 Melhorias (2026-12-23) — NLU L1.5 ubíquo gratuito, chips por i
     const appSrc = readFileSync(resolve(process.cwd(), 'src/features/conversa/ui/ConversaApp.tsx'), 'utf8');
     assert.equal(appSrc.includes('zico.josias'), false, 'Sem e-mail hardcoded em ConversaApp');
     assert.equal(appSrc.includes('Eliezer Rosa'), false, 'Sem nome hardcoded em ConversaApp');
+  });
+
+  it('Auditoria Exaustiva (P0/P1/P2): zero colisões L0, datas/números impossíveis bloqueados, M-14 sem S-1, PROPOSTA bloqueada e português puro', async () => {
+    // P0-2: colisões L0 corrigidas
+    assert.equal(parseL0Grammar('quadro de anúncios').intentId, 'announcement-list');
+    assert.equal(parseL0Grammar('quem está faltando enviar relatório este mês?').intentId, 'secretariat-list-missing-reports');
+    assert.equal(parseL0Grammar('ver relatório mensal da congregação').intentId, 'view-s1-consolidation');
+    assert.equal(parseL0Grammar('relatório S-1 consolidado').intentId, 'view-s1-consolidation');
+    assert.equal(parseL0Grammar('quais partes ainda estão sem designação').intentId, 'query-vacant-parts');
+    assert.equal(parseL0Grammar('aprovar rascunho da semana que vem').intentId, 'approve-week-proposal');
+    assert.equal(parseL0Grammar('rodar motor na semana').intentId, 'generate-week');
+    assert.equal(parseL0Grammar('confirma minha escala de som por favor').intentId, 'confirm-support-slot');
+    assert.equal(parseL0Grammar('confirma minha escala de indicador').intentId, 'confirm-support-slot');
+    assert.equal(parseL0Grammar('baixa minha agenda pro celular').intentId, 'calendar-export-ics');
+
+    // P0-4: datas impossíveis e intervalos invertidos rejeitados
+    assert.deepEqual(expandAbsenceDateRange('31/02/2027', '35/13/2027'), []);
+    assert.deepEqual(expandAbsenceDateRange('20/05/2027', '10/05/2027'), []);
+
+    // P1-1: regras para menores responde M-14 sem injetar S-1; fora de domínio não alucina
+    const m14 = knowledgePort.getExplanation('regras do motor para menores');
+    assert.equal(m14.found, true);
+    assert.match(m14.title, /M-14|Menores/i);
+    assert.equal(m14.summary.includes('Betel'), false, 'Não deve injetar definição do S-1 em M-14');
+
+    const dolar = knowledgePort.getExplanation('quanto está a cotação do dólar hoje?');
+    assert.equal(dolar.found, false);
+    const piada = knowledgePort.getExplanation('me conta uma piada engraçada');
+    assert.equal(piada.found, false);
+
+    // P0-4 + P1-2 + Trava PROPOSTA no cardPlanner
+    const gate = makePublisherGate();
+    const negS4 = await planTurn(
+      { intentId: 'secretariat-submit-s4', slots: {}, confidence: 0.96, layer: 'l0-grammar', rawText: 'enviar relatório s-4 com -10 horas e -2 estudos' },
+      createInitialContext(),
+      gate,
+      [],
+      [],
+      { publisherId: 'pub-1', publisherName: 'Publicador Teste', isAdmin: false }
+    );
+    assert.equal(negS4.updatedContext.pendingAction, undefined);
+    assert.match(negS4.message.text, /negativ/i);
+
+    const orphanYes = await planTurn(
+      { intentId: 'clarify-ambiguity', slots: { confirmation: 'yes' }, confidence: 1, layer: 'l0-grammar', rawText: 'sim' },
+      createInitialContext(),
+      gate,
+      [],
+      [],
+      { publisherId: 'pub-1', publisherName: 'Publicador Teste', isAdmin: false }
+    );
+    assert.match(orphanYes.message.text, /nenhuma ação ou escolha/i);
+
+    const proposalConfirm = await planTurn(
+      { intentId: 'confirm-my-assignment', slots: {}, confidence: 0.95, layer: 'l0-grammar', rawText: 'confirmar minha parte' },
+      createInitialContext(),
+      gate,
+      [],
+      [],
+      { publisherId: 'pub-1', publisherName: 'Publicador Teste', isAdmin: false },
+      {
+        queries: {
+          getPublisherAssignments: async () => [
+            { partId: 'p-draft', weekId: '2027-01-25', dateStr: '2027-01-27', tipoParte: 'Leitura', role: 'titular', status: 'PROPOSTA' },
+          ],
+        } as never,
+      }
+    );
+    assert.equal(proposalConfirm.updatedContext.pendingAction, undefined);
+    assert.match(proposalConfirm.message.text, /Proposta/i);
   });
 });

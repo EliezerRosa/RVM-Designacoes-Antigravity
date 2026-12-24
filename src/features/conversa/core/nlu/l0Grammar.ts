@@ -165,10 +165,16 @@ export function extractVoiceControlCommand(
  * Detecta formulários oficiais S-n (incluindo sinônimos populares/leigos)
  */
 function extractFormType(norm: string): 's140' | 's89' | 's4' | 's1' | null {
-  if (/\b(s\s*-\s*140|s140|programacao(\s+da\s+reuniao)?|quadro(\s+de\s+anuncios)?|mural|folha\s+da\s+reuniao|escala\s+semanal)\b/.test(norm)) return 's140';
-  if (/\b(s\s*-\s*89|s89|folhinha|papelzinho|convite\s+da\s+parte|meu\s+convite|designacao(\s+de\s+estudante)?)\b/.test(norm)) return 's89';
-  if (/\b(s\s*-\s*4|s4|relatorio(\s+de\s+campo|\s+mensal\s+pessoal)?|papel\s+de\s+horas|entregar\s+(?:as\s+)?horas|meu\s+campo)\b/.test(norm)) return 's4';
-  if (/\b(s\s*-\s*1|s1|fechamento(\s+mensal)?|consolidacao)\b/.test(norm)) return 's1';
+  // S-1 consolidado antes de S-4 para evitar colisão em "relatório mensal da congregação" / "S-1"
+  if (/\b(s\s*-\s*1\b|s1\b|fechamento(\s+mensal)?|consolidacao|relatorio\s+s\s*-?\s*1|relatorio\s+mensal\s+da\s+congregacao)\b/.test(norm)) return 's1';
+  if (/\b(s\s*-\s*140|s140|programacao(\s+da\s+reuniao)?|folha\s+da\s+reuniao|escala\s+semanal)\b/.test(norm)) return 's140';
+  if (
+    /\b(s\s*-\s*89|s89|folhinha|papelzinho|convite\s+da\s+parte|meu\s+convite|designacao\s+de\s+estudante)\b/.test(norm) &&
+    !/\bsem\s+designac/.test(norm)
+  ) {
+    return 's89';
+  }
+  if (/\b(s\s*-\s*4\b|s4\b|relatorio(\s+de\s+campo|\s+mensal\s+pessoal)?|papel\s+de\s+horas|entregar\s+(?:as\s+)?horas|meu\s+campo)\b/.test(norm)) return 's4';
   return null;
 }
 
@@ -201,8 +207,10 @@ function extractDateInfo(norm: string): { weekId?: string; month?: string; start
     }
   }
 
-  // Padrão de intervalo: de 18 a 25 / de 10/11 a 20/11
-  const rangeMatch = norm.match(/\bde\s+(\d{1,2}(?:\/\d{1,2})?)\s+a\s+(\d{1,2}(?:\/\d{1,2}(?:\/\d{4})?)?)\b/);
+  // Padrão de intervalo: de 18 a 25 / de 10/11 a 20/11 / de 20/05/2027 até 10/05/2027
+  const rangeMatch = norm.match(
+    /\bde\s+(\d{1,2}(?:\/\d{1,2}(?:\/\d{4})?)?)\s+(?:a|ate)\s+(\d{1,2}(?:\/\d{1,2}(?:\/\d{4})?)?)\b/
+  );
   if (rangeMatch) {
     result.startDate = rangeMatch[1];
     result.endDate = rangeMatch[2];
@@ -546,7 +554,7 @@ export function parseL0Grammar(rawText: string): L0ParseResult {
       rawText,
     };
   }
-  if (/\b(quem\s+falta\s+(?:entregar|enviar)\s+(?:o\s+)?relatorio|relatorios?\s+(?:s\s*-?\s*4\s+)?(?:em\s+falta|pendentes|faltando)|pendentes\s+do\s+s\s*-?\s*4)\b/.test(norm)) {
+  if (/\b(quem\s+(?:esta\s+)?falt(?:a|ando)\s+(?:entregar|enviar)\s+(?:o\s+)?relatorio|relatorios?\s+(?:s\s*-?\s*4\s+)?(?:em\s+falta|pendentes|faltando)|pendentes\s+do\s+s\s*-?\s*4)\b/.test(norm)) {
     return {
       intentId: 'secretariat-list-missing-reports',
       slots,
@@ -555,7 +563,10 @@ export function parseL0Grammar(rawText: string): L0ParseResult {
       rawText,
     };
   }
-  if (/\b(enviar|entregar|lancar|registrar)\s+(?:o\s+)?(?:meu\s+)?relatorio(?:\s+de\s+campo|\s+s\s*-?\s*4|\s+mensal)?\b/.test(norm)) {
+  if (
+    /\b(enviar|entregar|lancar|registrar)\s+(?:o\s+)?(?:meu\s+)?relatorio(?:\s+de\s+campo|\s+s\s*-?\s*4|\s+mensal)?\b/.test(norm) &&
+    !/\b(faltando|falta|em\s+falta|pendentes?|consolidado|congregacao)\b/.test(norm)
+  ) {
     return {
       intentId: 'secretariat-submit-s4',
       slots,
@@ -567,7 +578,7 @@ export function parseL0Grammar(rawText: string): L0ParseResult {
 
   // 1f. Escalas de Apoio M6, Fim de Semana & Exportação .ics (Onda 2 — Portão DAV)
   if (
-    /\b(confirmar|confirmo|aceitar|aceito)\b.*\b(escala|turno|posto|designacao)?\s*(?:de\s+)?(apoio|indicador(?:es)?|microfone(?:s)?|audio|video|som|limpeza|manutencao|transmissao|palco|zoom)\b/.test(
+    /\b(confirmar|confirma|confirmo|aceitar|aceita|aceito)\b.*\b(escala|turno|posto|designacao)?\s*(?:de\s+)?(apoio|indicador(?:es)?|microfone(?:s)?|audio|video|som|limpeza|manutencao|transmissao|palco|zoom)\b/.test(
       norm
     )
   ) {
@@ -580,7 +591,7 @@ export function parseL0Grammar(rawText: string): L0ParseResult {
     };
   }
   if (
-    /\b(exportar|baixar|gerar)\s+(?:o\s+|a\s+)?(?:meu\s+|minha\s+)?(?:calendario|agenda|arquivo)(?:\s+(?:em|como|no\s+formato|formato|para))?\s+(?:\.?ics|ical|google\s+calendar|apple\s+calendar|outlook)\b|\b(exportar|baixar|gerar|meu)\s+\.?ics\b|(?:^|\s)\.?ics\b.*\b(calendario|agenda)\b/.test(
+    /\b(exportar|exporta|baixar|baixa|gerar)\s+(?:o\s+|a\s+)?(?:meu\s+|minha\s+)?(?:calendario|agenda|arquivo)(?:\s+(?:em|como|no\s+formato|formato|para|pro|pra))?(?:\s+(?:\.?ics|ical|google\s+calendar|apple\s+calendar|outlook|celular|telefone))?\b|\b(exportar|baixar|baixa|gerar|meu)\s+\.?ics\b|(?:^|\s)\.?ics\b.*\b(calendario|agenda)\b/.test(
       norm
     )
   ) {
@@ -659,7 +670,7 @@ export function parseL0Grammar(rawText: string): L0ParseResult {
     delete slots.personName;
     return { intentId: 'report-s10-analysis', slots, confidence: 0.96, resolvedBy: 'l0-grammar', rawText };
   }
-  if (/\b(mural\s+de\s+avisos?|ver\s+(?:os\s+)?(?:anuncios?|avisos?)\s+da\s+congregacao|quais\s+(?:sao\s+)?(?:os\s+)?(?:anuncios?|avisos?)\s+(?:da\s+congregacao|recentes?)|anuncios?\s+(?:da\s+congregacao|recentes?)|avisos?\s+da\s+congregacao)\b/.test(norm)) {
+  if (/\b(quadro\s+de\s+anuncios?|mural\s+de\s+avisos?|ver\s+(?:os\s+)?(?:anuncios?|avisos?)\s+da\s+congregacao|quais\s+(?:sao\s+)?(?:os\s+)?(?:anuncios?|avisos?)\s+(?:da\s+congregacao|recentes?)|anuncios?\s+(?:da\s+congregacao|recentes?)|avisos?\s+da\s+congregacao)\b/.test(norm)) {
     delete slots.personName;
     return { intentId: 'announcement-list', slots, confidence: 0.96, resolvedBy: 'l0-grammar', rawText };
   }
@@ -872,11 +883,20 @@ export function parseL0Grammar(rawText: string): L0ParseResult {
   }
 
   // 5b. Micro-ações administrativas (gerar, limpar, aprovar, rejeitar, concluir, fila NL, substituir)
-  if (/\b(gerar|sortear|montar|preencher)\s+(?:a\s+)?(?:semana|designac(?:ao|oes)|pauta|partes)\b/.test(norm)) {
+  if (/\b(gerar|sortear|montar|preencher)\s+(?:a\s+)?(?:semana|designac(?:ao|oes)|pauta|partes)\b|\brodar\s+(?:o\s+)?motor\b/.test(norm)) {
     return {
       intentId: 'generate-week',
       slots,
-      confidence: 0.92,
+      confidence: 0.95,
+      resolvedBy: 'l0-grammar',
+      rawText,
+    };
+  }
+  if (/\b(aprova\s+a\s+semana|aprovar\s+(?:a\s+)?semana|aprovar\s+(?:o\s+)?rascunho|aprovar\s+(?:a\s+)?proposta|publicar\s+(?:a\s+)?semana)\b/.test(norm)) {
+    return {
+      intentId: 'approve-week-proposal',
+      slots,
+      confidence: 0.94,
       resolvedBy: 'l0-grammar',
       rawText,
     };
