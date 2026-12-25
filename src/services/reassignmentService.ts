@@ -21,11 +21,35 @@ export interface HighVisibilityRelaxationAlert {
     upcomingProposedParts: Array<{ weekId: string; date?: string; tipoParte: string }>;
 }
 
+export interface SamePartProximityAlert {
+    partId: string;
+    occurrences: Array<{ date: string; tipoParte: string; status?: WorkbookPart['status'] }>;
+}
+
+export function buildSamePartProximityAlert(
+    targetPart: WorkbookPart,
+    selectedCandidate: RankedEligibleCandidate | null | undefined,
+    workbookParts: WorkbookPart[]
+): SamePartProximityAlert | undefined {
+    const conflicts = selectedCandidate?.scoreData.details.samePartConflicts;
+    if (!conflicts?.length) return undefined;
+    const byId = new Map(workbookParts.map(part => [part.id, part]));
+    const occurrences = [...new Map(conflicts.map(conflict => [conflict.partId, conflict])).values()]
+        .sort((a, b) => a.date.localeCompare(b.date))
+        .map(conflict => ({
+            date: conflict.date,
+            tipoParte: conflict.tipoParte,
+            status: byId.get(conflict.partId)?.status,
+        }));
+    return { partId: targetPart.id, occurrences };
+}
+
 export interface ReassignResult {
     success: boolean;
     partsGenerated: number;
     warnings: string[];
     highVisibilityRelaxations?: HighVisibilityRelaxationAlert[];
+    samePartProximityAlerts?: SamePartProximityAlert[];
 }
 
 export interface ReassignmentSuggestion {
@@ -205,6 +229,7 @@ export async function reassignParts(
     let workingParts = workbookParts.map(part => idsSet.has(part.id) ? clearPartLocally(part) : part);
     const warnings: string[] = [];
     const highVisibilityRelaxations: HighVisibilityRelaxationAlert[] = [];
+    const samePartProximityAlerts: SamePartProximityAlert[] = [];
     let partsGenerated = 0;
 
     for (const partId of partIds) {
@@ -252,6 +277,8 @@ export async function reassignParts(
             );
 
             partsGenerated += 1;
+            const proximityAlert = buildSamePartProximityAlert(currentPart, suggestion.selectedCandidate, workingParts);
+            if (proximityAlert) samePartProximityAlerts.push(proximityAlert);
             const hvAlert = buildHighVisibilityRelaxationAlert(currentPart, suggestion.selectedCandidate, workingParts);
             if (hvAlert) {
                 highVisibilityRelaxations.push(hvAlert);
@@ -288,5 +315,6 @@ export async function reassignParts(
         partsGenerated,
         warnings,
         highVisibilityRelaxations,
+        samePartProximityAlerts,
     };
 }

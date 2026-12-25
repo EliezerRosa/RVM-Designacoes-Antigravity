@@ -651,3 +651,42 @@ test('ReplacementOrchestrator - executeNotificationPipeline usa fluxo simplifica
         zapiSimplifiedDispatchService.getExternalAppConfig = origGetConfig;
     }
 });
+
+
+test('automatic exchange adds proximity to the existing leadership message, never to the manual flow', async () => {
+    const origGetAdminPhones = zapiOrchestrator.getAdminPhones;
+    const origSendTextDirect = zapiOrchestrator.sendTextDirect;
+    const sent: Array<{ phone: string; text: string }> = [];
+    zapiOrchestrator.getAdminPhones = async () => ['27999990000'];
+    zapiOrchestrator.sendTextDirect = async (phone, text) => {
+        sent.push({ phone, text });
+        return { success: true, messageId: 'ok' };
+    };
+    try {
+        const srvm = makePub('srvm', 'SRVM Teste', '27999990011', 'Superintendente da Reunião Vida e Ministério');
+        const ajd = makePub('ajd', 'Ajudante Teste', '27999990012', 'Ajudante do Superintendente da Reunião Vida e Ministério');
+        const cs = makePub('cs', 'CS Teste', '27999990013', 'Coordenador do Corpo de Anciãos');
+        const target = makePart({});
+        const proximity = {
+            partId: target.id,
+            occurrences: [{ date: '2026-12-07', tipoParte: 'Iniciando Conversas', status: 'PROPOSTA' as const }]
+        };
+        await replacementOrchestratorService.alertLeadershipAboutReplacement(
+            target, 'Anterior', 'Novo', [srvm, ajd, cs], false, undefined, undefined, undefined, proximity,
+        );
+        assert.deepEqual(sent.map(m => m.phone).sort(), ['27999990000', '27999990011', '27999990012']);
+        for (const m of sent) {
+            assert.match(m.text, /Proximidade no rodízio/);
+            assert.match(m.text, /Iniciando Conversas.*07\/12\/2026.*proposta/);
+        }
+        sent.length = 0;
+        await replacementOrchestratorService.alertLeadershipAboutReplacement(
+            target, 'Anterior', 'Novo', [srvm, ajd, cs], true, undefined, undefined, undefined, proximity,
+        );
+        assert.equal(sent.length, 3);
+        assert.ok(sent.every(m => !m.text.includes('Proximidade no rodízio')));
+    } finally {
+        zapiOrchestrator.getAdminPhones = origGetAdminPhones;
+        zapiOrchestrator.sendTextDirect = origSendTextDirect;
+    }
+});

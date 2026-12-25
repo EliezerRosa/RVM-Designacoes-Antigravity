@@ -1,6 +1,6 @@
 # Regras e Diretrizes do Agente Antigravity
 
-> [ROTACAO-APOSTILA-FUTURAS](memories/session/rotacao-apostila-futuras.md) · Apostila, motor e dropdown. Plano pendente de aval. Preservar a mensageria da troca principal e da publicação posterior. Silenciar apenas os ajustes futuros derivados ainda não publicados.
+> [ROTACAO-APOSTILA-FUTURAS](memories/session/rotacao-apostila-futuras.md) — Plano de reorganização cancelado. Substituto: alerta informativo na mensagem existente de troca automática, com a janela do motor; manual e demais mensagerias intactos.
 
 > [CAL-WEBCAL-MULTI-UI](memories/session/calendario-webcal-multi-ui.md) · Plano seguro pendente (Modelo A: assinatura viva `webcal://`/`.ics` desacoplada nas 4 UIs via Actions DAV `self` + delegação familiar, ondas `C0–C3`, 3 decisões abertas e prompt inicial no registro). Consultar com `npm run graphify:tasks -- CAL-WEBCAL-MULTI-UI`.
 > [JEV-FINOPS-RVM](memories/session/jev-finops-rvm.md) · Reavaliar TypeSafe AI (Jev) apenas com evidências de custo e qualidade. Parecer e prompt original no registro. A adoção não é recomendada no cenário atual. Consultar com `npm run graphify:tasks -- JEV-FINOPS-RVM`.

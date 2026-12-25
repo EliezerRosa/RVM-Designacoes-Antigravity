@@ -425,3 +425,17 @@ test('Dirigente de A Sentinela (Opção C — apenas informativo): peso 0.00 e i
     const ranked = getRankedCandidates([pubA, pubB], 'Discurso Tesouros', dasOnlyHistory, undefined, ref);
     assert.equal(ranked[0].publisher.id, '10');
 });
+
+
+test('same-part proximity evidence comes from the exact motor gate, including future occurrences', () => {
+    const pub = mkPub('p-alert', 'Candidato Teste');
+    const dates = ['2026-05-04', '2026-05-18', '2026-06-08', '2026-06-15'];
+    const rows = dates.map(date => mkHist({ name: pub.name, date, weekId: date, tipoParte: 'Joias espirituais' }));
+    const unrelated = mkHist({ name: pub.name, date: '2026-05-25', weekId: '2026-05-25', tipoParte: 'Presidente' });
+    const wrongId = { ...rows[0], id: 'other', resolvedPublisherId: 'p-other' };
+    const score = calculateScore(pub, 'Joias Espirituais', [...rows, unrelated, wrongId], TARGET_DATE);
+    assert.equal(score.details.samePartConflict, true);
+    assert.deepEqual(score.details.samePartConflicts?.map(entry => entry.date).sort(), dates.slice(0, 3));
+    assert.equal(score.details.samePartConflicts?.some(entry => entry.partId === 'other'), false);
+    assert.equal(calculateScore(pub, 'Joias Espirituais', [unrelated], TARGET_DATE).details.samePartConflicts?.length, 0);
+});

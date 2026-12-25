@@ -1,5 +1,5 @@
 import type { WorkbookPart, Publisher } from '../types';
-import { reassignParts, consultReassignmentSuggestion, type HighVisibilityRelaxationAlert } from './reassignmentService';
+import { reassignParts, consultReassignmentSuggestion, type HighVisibilityRelaxationAlert, type SamePartProximityAlert } from './reassignmentService';
 import { zapiOrchestrator } from './zapiOrchestrator';
 import { zapiSimplifiedDispatchService } from './zapiSimplifiedDispatchService';
 import { communicationService } from './communicationService';
@@ -391,7 +391,8 @@ export const replacementOrchestratorService = {
             false,
             deliveryReport,
             triggerReason,
-            highVisibilityAlert
+            highVisibilityAlert,
+            result.samePartProximityAlerts?.find(a => a.partId === partId)
         );
 
         // Gancho Aditivo S-140: se o ajuste for na semana em curso, aciona o Modo 2 (agora igual à troca manual)
@@ -994,7 +995,8 @@ export const replacementOrchestratorService = {
         isManual: boolean,
         delivery?: NotificationDeliveryReport,
         triggerReason?: string,
-        highVisibilityAlert?: HighVisibilityRelaxationAlert
+        highVisibilityAlert?: HighVisibilityRelaxationAlert,
+        samePartProximityAlert?: SamePartProximityAlert
     ) {
         try {
             const targetPhones = new Set<string>(await zapiOrchestrator.getAdminPhones());
@@ -1065,10 +1067,22 @@ export const replacementOrchestratorService = {
                 hvBlock = `\n\n${hvLines.join('\n')}`;
             }
 
+            let proximityBlock = '';
+            if (!isManual && samePartProximityAlert?.partId === part.id && samePartProximityAlert.occurrences.length) {
+                const occurrences = samePartProximityAlert.occurrences.map(({ date, tipoParte, status }) => {
+                    const dateLabel = date.split('-').reverse().join('/');
+                    const statusLabel = status === 'PROPOSTA' ? ' (proposta)'
+                        : status === 'DESIGNADA' || status === 'APROVADA' ? ' (confirmada)'
+                        : status === 'CONCLUIDA' ? ' (concluída)' : '';
+                    return `• ${tipoParte} — ${dateLabel}${statusLabel}`;
+                });
+                proximityBlock = `\n\n⚠️ *Proximidade no rodízio* — o novo designado tem parte(s) semelhante(s) dentro da janela do motor:\n${occurrences.join('\n')}`;
+            }
+
             const dateLabel = await resolveHumanMeetingDateLabel(part.weekId, part.date);
             const originAppName = await resolveInternalOriginAppName();
             const successMsg = appendNotificationOrigin(
-                `${header}\n\nA parte *${part.tituloParte || part.tipoParte}* (${dateLabel}) foi ${adv} transferida de *${oldPublisherName}* para *${newPublisherName}*.${contextBlock}${hvBlock}\n\n${notificationSummary}`,
+                `${header}\n\nA parte *${part.tituloParte || part.tipoParte}* (${dateLabel}) foi ${adv} transferida de *${oldPublisherName}* para *${newPublisherName}*.${contextBlock}${hvBlock}${proximityBlock}\n\n${notificationSummary}`,
                 `${originAppName} (${isManual ? 'Painel' : 'Motor Automático'})`
             );
             

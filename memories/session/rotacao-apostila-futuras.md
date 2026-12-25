@@ -1,8 +1,13 @@
 # Apostila · Rotação, dropdown e reorganização de designações futuras
 
-PENDENTE: Ajustar ranking e trocas manuais e automáticas da Apostila com reorganização silenciosa de futuras não publicadas | id=ROTACAO-APOSTILA-FUTURAS | arquivos=src/components/PublisherSelect.tsx,src/components/publisherSelectHelper.ts,src/services/rankedEligibleService.ts,src/services/unifiedRotationService.ts,src/services/reassignmentService.ts,src/services/weekPublishService.ts,src/services/weekHorizonService.ts,src/services/workbookAssignmentService.ts | aceite=Mesmo ranking no dropdown e no automático, preservação das protegidas, cascata mínima e atômica, mensageria original e publicação posterior intactas, zero disparos da cascata e testes de regressão.
 
-**23/12/2026 · Plano aguardando aprovação · Referência inicial dc8d470.** O pedido atual autoriza registrar e indexar o plano. A implementação ainda depende de aval. Para retomar em qualquer IDE, seguir o AGENTS.md, conferir os estados canônicos e consultar `npm run graphify:tasks -- ROTACAO-APOSTILA-FUTURAS`. Atualizar este registro único quando houver decisão.
+**25/12/2026 — Escopo substituído por decisão de Eliézer.** Cancelado integralmente o plano de zerar/regenerar semanas futuras. O único ajuste aprovado é acrescentar à notificação de troca automática já enviada ao SRVM, seus ajudantes e Admin as ocorrências de partes semelhantes na janela do próprio motor. Não mudar ranking, elegibilidade, designações, históricos, troca manual, destinatários, número de envios, schema ou demais mensagens. A janela e o predicado são os do gate existente de não repetição (inclui passado e futuro, inclusive propostas); a lista é evidência informativa, sem influenciar o score.
+
+**Implementação isolada:** branch `feat/alerta-proximidade-troca`, sem merge ou deploy. O motor retorna metadados do gate já calculado, `reassignmentService` encaminha as ocorrências do candidato escolhido e `replacementOrchestratorService` acrescenta o bloco no aviso existente. O status da ocorrência é exibido quando consta no workbook por ID.
+
+**Validação local:** 438/438 testes, 50/50 gates, type-check e build aprovados; mensageria simulada, Supabase consultado somente para leitura.
+
+## Histórico do plano anterior — CANCELADO (não executar)
 
 ## Objetivo solicitado
 

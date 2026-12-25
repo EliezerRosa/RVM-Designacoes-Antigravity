@@ -246,6 +246,8 @@ export interface RotationScore {
         samePartConflict: boolean;
         /** Data (ISO) da ocorrência mais próxima da mesma parte na janela, para exibição/explicação. */
         samePartConflictDate: string | null;
+        /** Evidência informativa do mesmo gate; não participa do ranking. */
+        samePartConflicts?: Array<{ partId: string; date: string; tipoParte: string }>;
         /** True se o candidato assumiu o OUTRO papel de Alta Visibilidade (Presidente ↔ Dirigente EBC) em ±HIGH_VISIBILITY_ELDER_RADIUS_WEEKS. */
         highVisibilityConflict: boolean;
         /** Data (ISO) da ocorrência mais próxima de outro papel de Alta Visibilidade na janela. */
@@ -548,6 +550,7 @@ export function calculateScore(
         proximityCost: 0,
         samePartConflict: false,
         samePartConflictDate: null as string | null,
+        samePartConflicts: [],
         highVisibilityConflict: false,
         highVisibilityConflictDate: null as string | null,
         highVisibilityConflictPart: null as string | null,
@@ -724,6 +727,7 @@ export function calculateScore(
             // Gate relaxável de NÃO-REPETIÇÃO da MESMA parte na janela (±radius, simétrico).
             if (samePart) {
                 details.samePartConflict = true;
+                details.samePartConflicts?.push({ partId: h.id, date: d, tipoParte: h.tipoParte });
                 if (weeksAway < samePartClosestWeeks) {
                     samePartClosestWeeks = weeksAway;
                     details.samePartConflictDate = d;

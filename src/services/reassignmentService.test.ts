@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildWorkbookPart } from '../test/factories';
 import type { Publisher } from '../types';
-import { buildHighVisibilityRelaxationAlert, consultReassignmentSuggestion } from './reassignmentService';
+import { buildHighVisibilityRelaxationAlert, buildSamePartProximityAlert, consultReassignmentSuggestion } from './reassignmentService';
 
 function buildPublisher(overrides: Partial<Publisher> = {}): Publisher {
     return {
@@ -108,4 +108,18 @@ test('buildHighVisibilityRelaxationAlert reports relaxed Presidente/EBC with nea
     const cleanCand: any = { publisher: renato, samePartBlocked: false, highVisibilityBlocked: false };
     assert.equal(buildHighVisibilityRelaxationAlert(presDec14, cleanCand, [presDec14]), null);
     assert.equal(buildHighVisibilityRelaxationAlert(joiasDec28, relaxedCand, [joiasDec28]), null);
+});
+
+test('same-part alert reuses selected candidate evidence and labels current workbook status by ID', async () => {
+    const pub = buildPublisher();
+    const target = buildWorkbookPart({ id: 'target', tipoParte: 'Presidente', date: '2026-06-08', weekId: '2026-06-08', section: 'Início da Reunião', modalidade: 'Presidência', tituloParte: 'Presidente', status: 'PENDENTE' });
+    const proposed = buildWorkbookPart({ id: 'proposed', tipoParte: 'Presidente', date: '2026-06-22', weekId: '2026-06-22', resolvedPublisherId: pub.id, resolvedPublisherName: pub.name, status: 'PROPOSTA' });
+    const { workbookPartToHistoryRecord } = await import('./historyAdapter');
+    const suggestion = await consultReassignmentSuggestion(target, [target, proposed], [pub], [workbookPartToHistoryRecord(proposed)]);
+    const alert = buildSamePartProximityAlert(target, suggestion.selectedCandidate, [target, proposed]);
+    assert.deepEqual(alert, {
+        partId: 'target',
+        occurrences: [{ date: '2026-06-22', tipoParte: 'Presidente', status: 'PROPOSTA' }],
+    });
+    assert.equal(buildSamePartProximityAlert(target, null, [target, proposed]), undefined);
 });
