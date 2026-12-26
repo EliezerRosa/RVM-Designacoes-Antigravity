@@ -32,7 +32,7 @@ CREATE FUNCTION public.calendar_get_my_feed(p_publisher_id text,p_start_date dat
   UNION ALL SELECT jsonb_build_object('uid','absence-1','category','absence','event_date',p_start_date-2,'end_date',p_start_date+8,'title','REASON PRIVATE','subtitle','PRIVATE NOTE')
  ) q))
 $$;
-\ir ../supabase/migrations/20261226104500_calendar_live_subscriptions.sql
+\ir ../supabase/migrations/20261226120000_calendar_live_subscriptions.sql
 DO $$
 DECLARE own_token text; child_token text; new_token text; feed jsonb;
 BEGIN

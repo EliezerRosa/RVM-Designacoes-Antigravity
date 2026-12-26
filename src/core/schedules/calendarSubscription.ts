@@ -1,10 +1,29 @@
 import type { CalendarFeedItem, CalendarEventCategory } from './types';
 export interface CalendarSubscriptionLink { active: boolean; httpsUrl?: string; webcalUrl?: string; }
-const origin = 'https://rvm-designacoes-antigravity.vercel.app';
-export function buildCalendarSubscriptionLink(token: unknown): CalendarSubscriptionLink {
-  if (typeof token!=='string'||!/^[0-9a-f]{64}$/.test(token)) throw new Error('Link de agenda inválido.');
-  const httpsUrl = origin+'/api/calendar-feed?t='+token;
-  return {active:true,httpsUrl,webcalUrl:httpsUrl.replace(/^https:/,'webcal:')};
+// No deployment fallback: a preview must never issue production subscription links.
+const productionOrigin = 'https://rvm-designacoes-antigravity.vercel.app';
+const productionBackend = 'https://pevstuyzlewvjidjkmea.supabase.co';
+export type CalendarSubscriptionEnvironment = {origin:string; backend:string; mode:'test'|'production'};
+function exactOrigin(value:unknown, mode:'test'|'production'):string {
+  if(typeof value!=='string'||!value) throw new Error('Calendar environment not configured.');
+  const url=new URL(value);
+  const loopback=['localhost','127.0.0.1','[::1]'].includes(url.hostname);
+  if(url.username||url.password||url.search||url.hash||url.pathname!=='/'||
+      (url.protocol!=='https:'&&!(mode==='test'&&loopback&&url.protocol==='http:'))) throw new Error('Invalid calendar environment origin.');
+  return url.origin;
+}
+export function resolveCalendarEnvironment(mode:unknown,origin:unknown,backend:unknown,clientBackend:unknown):CalendarSubscriptionEnvironment {
+  if(mode!=='test'&&mode!=='production') throw new Error('Calendar environment not configured.');
+  const o=exactOrigin(origin,mode), b=exactOrigin(backend,mode), c=exactOrigin(clientBackend,mode);
+  if(b!==c) throw new Error('Calendar backend mismatch.');
+  if(mode==='production'?(o!==productionOrigin||b!==productionBackend):(o===productionOrigin||b===productionBackend)) throw new Error('Calendar environment mismatch.');
+  return {mode,origin:o,backend:b};
+}
+export function buildCalendarSubscriptionLink(token: unknown, environment:CalendarSubscriptionEnvironment): CalendarSubscriptionLink {
+  if (typeof token!=='string'||!/^[0-9a-f]{64}$/.test(token)) throw new Error('Invalid calendar link.');
+  const validated=resolveCalendarEnvironment(environment?.mode,environment?.origin,environment?.backend,environment?.backend);
+  const httpsUrl = validated.origin+'/api/calendar-feed?t='+token;
+  return {active:true,httpsUrl,webcalUrl:httpsUrl.replace(/^https?:/,'webcal:')};
 }
 const categories = new Set(['midweek','support','weekend','public_witnessing','absence']);
 export function parseSubscriptionFeedItems(data: unknown): CalendarFeedItem[] {

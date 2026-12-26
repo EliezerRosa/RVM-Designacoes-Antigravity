@@ -8,6 +8,9 @@ import type { ActionActorContext } from '../core/actions';
 test('calendar panel: no token until consent; private link visible only in component, revoke clears it',async()=>{
   const dom=installDom();
   const oldRpc=supabase.rpc;
+  const fixtureEnv={VITE_CALENDAR_MODE:'test',VITE_CALENDAR_FEED_ORIGIN:'https://calendar.test.invalid',VITE_CALENDAR_SUPABASE_URL:'https://db.test.invalid',VITE_SUPABASE_URL:'https://db.test.invalid',VITE_SUPABASE_ANON_KEY:'synthetic-only'};
+  const saved=Object.fromEntries(Object.keys(fixtureEnv).map(k=>[k,process.env[k]]));
+  Object.assign(process.env,fixtureEnv);
   let calls=0, allow=false;
   const actor:ActionActorContext={actorPublisherId:'self',isAdmin:false,capabilities:new Set()};
   const token='b'.repeat(64);
@@ -20,13 +23,18 @@ test('calendar panel: no token until consent; private link visible only in compo
     fireEvent.click(ui.getByText('Criar ou mostrar link privado'));
     assert.equal(calls,0);
     allow=true;
+    delete process.env.VITE_CALENDAR_MODE;
+    fireEvent.click(ui.getByText('Criar ou mostrar link privado'));
+    await waitFor(()=>assert.match(ui.getByRole('status').textContent||'',/incompat/i));
+    assert.equal(calls,0);
+    process.env.VITE_CALENDAR_MODE='test';
     fireEvent.click(ui.getByText('Criar ou mostrar link privado'));
     await waitFor(()=>assert.ok(ui.getByLabelText('Link privado da agenda')));
     assert.equal(calls,1);
-    assert.equal((ui.getByLabelText('Link privado da agenda') as HTMLInputElement).value.includes(token),true);
+    assert.equal((ui.getByLabelText('Link privado da agenda') as HTMLInputElement).value,'https://calendar.test.invalid/api/calendar-feed?t='+token);
     fireEvent.click(ui.getByText('Revogar assinatura'));
     await waitFor(()=>assert.match(ui.getByRole('status').textContent||'',/revogado/i));
     assert.equal(ui.queryByLabelText('Link privado da agenda'),null);
     assert.equal(calls,2);
-  }finally{Object.defineProperty(supabase,'rpc',{configurable:true,value:oldRpc});dom.cleanup();}
+  }finally{Object.defineProperty(supabase,'rpc',{configurable:true,value:oldRpc});dom.cleanup();for(const k of Object.keys(fixtureEnv)){if(saved[k]===undefined)delete process.env[k];else process.env[k]=saved[k];}}
 });
