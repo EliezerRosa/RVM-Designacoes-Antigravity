@@ -1,5 +1,5 @@
 import { supabase } from '../../lib/supabase';
-import { buildCalendarSubscriptionLink, resolveCalendarEnvironment, type CalendarSubscriptionLink } from '../schedules/calendarSubscription';
+import { assertCalendarClientOrigin, buildCalendarSubscriptionLink, resolveCalendarEnvironment, type CalendarSubscriptionLink } from '../schedules/calendarSubscription';
 import { executeAtomicAction } from './actionDispatcher';
 import type { ActionActorContext, ActionExecutionOptions, ActionExecutionResult } from './types';
 type Input = { publisherId: string; revokeOnly?: boolean };
@@ -13,8 +13,8 @@ const rpc: CalendarSubscriptionRpc=async(publisherId,rotate,revokeOnly)=>{
   try {
     config=resolveCalendarEnvironment(env('VITE_CALENDAR_MODE'),env('VITE_CALENDAR_FEED_ORIGIN'),env('VITE_CALENDAR_SUPABASE_URL'),env('VITE_SUPABASE_URL'));
     if (!env('VITE_SUPABASE_ANON_KEY')) throw new Error('Missing explicit client key.');
-    const host=typeof window!=='undefined'?window.location.hostname:'';
-    if(config.mode==='production' && (env('VITE_VERCEL_ENV')==='preview'||(host.endsWith('.vercel.app')&&host!==new URL(config.origin).hostname))) throw new Error('Preview cannot access production calendar.');
+    const clientOrigin=typeof window!=='undefined'?window.location.origin:'';
+    assertCalendarClientOrigin(config,clientOrigin,env('VITE_VERCEL_ENV'));
   } catch {return {ok:false,error:'Ambiente de assinatura da agenda não configurado ou incompatível.'};}
   const {data,error}=await supabase.rpc(rotate?'calendar_rotate_subscription_token':'calendar_get_or_create_subscription_token',
      rotate?{p_publisher_id:publisherId,p_revoke_only:revokeOnly}:{p_publisher_id:publisherId});

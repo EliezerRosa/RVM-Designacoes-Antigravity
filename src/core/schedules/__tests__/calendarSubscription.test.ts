@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildCalendarSubscriptionLink, resolveCalendarEnvironment, parseSubscriptionFeedItems } from '../calendarSubscription';
+import { assertCalendarClientOrigin, buildCalendarSubscriptionLink, resolveCalendarEnvironment, parseSubscriptionFeedItems } from '../calendarSubscription';
 import { generateIcsCalendar } from '../icsGenerator';
 import { runCalendarGetSubscriptionLink, runCalendarRotateSubscriptionLink, type ActionActorContext, type CalendarSubscriptionRpc } from '../../actions';
 import handler from '../../../../api/calendar-feed';
@@ -59,4 +59,22 @@ test('explicit configuration cannot mix preview and production',()=>{
  assert.throws(()=>resolveCalendarEnvironment('test',environment.origin,'https://pevstuyzlewvjidjkmea.supabase.co','https://pevstuyzlewvjidjkmea.supabase.co'));
  assert.throws(()=>resolveCalendarEnvironment('test',environment.origin,environment.backend,'https://wrong.invalid'));
  assert.throws(()=>resolveCalendarEnvironment(undefined,environment.origin,environment.backend,environment.backend));
+});
+
+test('production calendar permits the two official UI origins but not previews, localhost or third-party clients',()=>{
+ const origin='https://rvm-designacoes-antigravity.vercel.app';
+ const backend='https://pevstuyzlewvjidjkmea.supabase.co';
+ const production=resolveCalendarEnvironment('production',origin,backend,backend);
+ assert.doesNotThrow(()=>assertCalendarClientOrigin(production,origin,'production'));
+ assert.doesNotThrow(()=>assertCalendarClientOrigin(production,'https://rvm-desktop-ui.vercel.app','production'));
+ assert.throws(()=>assertCalendarClientOrigin(production,'https://rvm-desktop-ui-preview.vercel.app','preview'));
+ assert.throws(()=>assertCalendarClientOrigin(production,origin,'preview'));
+ assert.throws(()=>assertCalendarClientOrigin(production,'https://unrelated.example','production'));
+ assert.throws(()=>assertCalendarClientOrigin(production,'http://localhost:5173','production'));
+ assert.throws(()=>assertCalendarClientOrigin(production,'',undefined));
+ assert.throws(()=>assertCalendarClientOrigin(environment,origin,'production'));
+ assert.throws(()=>assertCalendarClientOrigin(environment,'https://rvm-desktop-ui.vercel.app','production'));
+ assert.doesNotThrow(()=>assertCalendarClientOrigin(environment,'http://127.0.0.1:4173','preview'));
+ assert.doesNotThrow(()=>assertCalendarClientOrigin(environment,'https://rvm-agenda-homologacao.vercel.app','preview'));
+ assert.equal(buildCalendarSubscriptionLink(token,production).httpsUrl,origin+'/api/calendar-feed?t='+token);
 });

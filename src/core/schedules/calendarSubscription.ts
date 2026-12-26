@@ -19,6 +19,21 @@ export function resolveCalendarEnvironment(mode:unknown,origin:unknown,backend:u
   if(mode==='production'?(o!==productionOrigin||b!==productionBackend):(o===productionOrigin||b===productionBackend)) throw new Error('Calendar environment mismatch.');
   return {mode,origin:o,backend:b};
 }
+// The public feed has one canonical origin; production clients can be separate official apps.
+const productionClientOrigins = new Set([productionOrigin, 'https://rvm-desktop-ui.vercel.app']);
+export function assertCalendarClientOrigin(
+  environment: CalendarSubscriptionEnvironment, clientOrigin: unknown, deploymentEnvironment?: unknown,
+): void {
+  const config=resolveCalendarEnvironment(environment.mode,environment.origin,environment.backend,environment.backend);
+  const client=exactOrigin(clientOrigin,config.mode);
+  if (config.mode==='production') {
+    if (deploymentEnvironment==='preview'||!productionClientOrigins.has(client)) {
+      throw new Error('Unapproved production calendar client.');
+    }
+  } else if (productionClientOrigins.has(client)) {
+    throw new Error('Production client cannot use test calendar.');
+  }
+}
 export function buildCalendarSubscriptionLink(token: unknown, environment:CalendarSubscriptionEnvironment): CalendarSubscriptionLink {
   if (typeof token!=='string'||!/^[0-9a-f]{64}$/.test(token)) throw new Error('Invalid calendar link.');
   const validated=resolveCalendarEnvironment(environment?.mode,environment?.origin,environment?.backend,environment?.backend);
