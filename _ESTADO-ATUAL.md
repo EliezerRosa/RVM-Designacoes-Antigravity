@@ -1,5 +1,7 @@
 # Status Atual do Projeto — RVM Designações
 
+> **26/12/2026, 18h04 BRT - Google Agenda homologado em ambiente isolado.** Assinatura inicial registrada as 16h13:53; captura confirmou evento ficticio as 19h e ausencia integral. Fixture alterada somente no banco de teste as 16h20:46 para 20h, mantendo UID. Google consultou automaticamente as 17h54:24 (HTTP 200, 1h33m38s depois); captura do operador as 18h04 confirma 20h, sem evento as 19h, sem reimportacao, ausencia preservada. Outlook/Apple ainda sem homologacao externa; nao confundir fetch com notificacao de lembrete. Link sintetico ativo apenas para homologacao, revogacao programada ate 28/12 16h10. Nenhuma mudanca na producao 1194f71, WhatsApp ou repos remotos.
+
 > **26/12/2026 - Agenda viva, teste remoto isolado:** Supabase Free rvm-agenda-homologacao, SQL e Edge real homologados com seis identidades ficticias; 4 componentes UI no Edge via Playwright aprovados com Auth/gates/RPC reais. Zero tokens ativos, cadastro desligado. A protecao Vercel da previa RVM permanece; clientes externos pendentes. Producao 1194f71 intacta. Ver memories/session/calendario-webcal-multi-ui.md.
 
 > **26/12/2026 - Homologacao da agenda (isolada):** origem e banco explicitos, sem fallback produtivo; migration de agenda ainda nao aplicada 20261226120000. HTTP+SQL loopback sinteticamente verificados (alteracao, cancelamento, revogacao); sem branch de teste Supabase, falta homologar Edge real e clientes externos. Main 1194f71 integrada na branch local; Z-API e producao intactos.
