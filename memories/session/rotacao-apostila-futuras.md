@@ -3,7 +3,7 @@
 
 **25/12/2026 — Escopo substituído por decisão de Eliézer.** Cancelado integralmente o plano de zerar/regenerar semanas futuras. O único ajuste aprovado é acrescentar à notificação de troca automática já enviada ao SRVM, seus ajudantes e Admin as ocorrências de partes semelhantes na janela do próprio motor. Não mudar ranking, elegibilidade, designações, históricos, troca manual, destinatários, número de envios, schema ou demais mensagens. A janela e o predicado são os do gate existente de não repetição (inclui passado e futuro, inclusive propostas); a lista é evidência informativa, sem influenciar o score.
 
-**Implementação isolada:** branch `feat/alerta-proximidade-troca`, sem merge ou deploy. O motor retorna metadados do gate já calculado, `reassignmentService` encaminha as ocorrências do candidato escolhido e `replacementOrchestratorService` acrescenta o bloco no aviso existente. O status da ocorrência é exibido quando consta no workbook por ID.
+**Implementação e publicação autorizada:** commit `eb43249` homologado na branch `feat/alerta-proximidade-troca` e incorporado à main por fast-forward. Em 25/12 às 22:27 BRT, o usuário autorizou publicar e sincronizar os repos local/remoto. Conferir paridade efetiva no índice Graphify de produção; sem alterações Supabase ou UI 4. O motor retorna metadados do gate já calculado, `reassignmentService` encaminha as ocorrências do candidato escolhido e `replacementOrchestratorService` acrescenta o bloco no aviso existente. O status da ocorrência é exibido quando consta no workbook por ID.
 
 **Validação local:** 438/438 testes, 50/50 gates, type-check e build aprovados; mensageria simulada, Supabase consultado somente para leitura.
 
