@@ -34,7 +34,7 @@ test('HTTP: active feed 200, revoked 404; private no-store; token submitted only
  const saved=Object.fromEntries(vars.map(k=>[k,process.env[k]]));
  delete process.env.CALENDAR_MODE;
  let called=0;
- globalThis.fetch=async(input,init)=>{called++;assert.equal(String(input),environment.backend+'/functions/v1/calendar-ics-feed');assert.doesNotMatch(String(input),new RegExp(token));assert.equal(JSON.parse(String(init?.body)).token,token);return called===1?Response.json({items:[row]}):new Response(null,{status:404});};
+ globalThis.fetch=async(input,init)=>{called++;assert.equal(String(input),environment.backend+'/functions/v1/calendar-ics-feed');assert.doesNotMatch(String(input),new RegExp(token));assert.equal(JSON.parse(String(init?.body)).token,token);assert.equal(init?.redirect,'manual');return called===1?Response.json({items:[row]}):called===2?new Response(null,{status:404}):new Response(null,{status:302,headers:{Location:'https://wrong-db.invalid'}});};
  try{
    assert.equal((await handler(new Request('https://example.invalid/api/calendar-feed?t=bad'))).status,404);
    assert.equal((await handler(new Request('https://example.invalid/api/calendar-feed?t='+token))).status,503);
@@ -49,6 +49,7 @@ test('HTTP: active feed 200, revoked 404; private no-store; token submitted only
    const res=await handler(new Request('https://example.invalid/api/calendar-feed?t='+token));
    assert.equal(res.status,200);assert.match(res.headers.get('cache-control')||'',/no-store/);assert.match(await res.text(),/BEGIN:VCALENDAR/);
    assert.equal((await handler(new Request('https://example.invalid/api/calendar-feed?t='+token))).status,404);
+   assert.equal((await handler(new Request('https://example.invalid/api/calendar-feed?t='+token))).status,503);assert.equal(called,3);
  }finally{globalThis.fetch=old;for(const k of vars){if(saved[k]===undefined)delete process.env[k];else process.env[k]=saved[k];}}
 });
 

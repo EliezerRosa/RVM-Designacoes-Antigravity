@@ -11,7 +11,7 @@ export default async function handler(req: Request): Promise<Response> {
     if(new URL(req.url).origin!==config.origin || (process.env.VERCEL_ENV==='preview'&&config.mode==='production')) return new Response(null,{status:503,headers:baseHeaders});
     const base=config.backend;
     const res = await fetch(base.replace(/\/$/,'')+'/functions/v1/calendar-ics-feed',{
-      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token}),cache:'no-store',redirect:'error'
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token}),cache:'no-store',redirect:'manual'
     });
     if (!res.ok) return new Response(null,{status:res.status===404?404:503,headers:baseHeaders});
     const items = parseSubscriptionFeedItems(await res.json());

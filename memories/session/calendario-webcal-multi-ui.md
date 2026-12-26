@@ -128,3 +128,12 @@ Crie plano seguro para implementação: Modelo A - desacoplado para cada UX:
 [Prompt 3 — 23/12/2026 14:51]
 Salve como pendência visível para todas as IA's + todas as IDE´s, inclusive com o prompt incial que gerou esta sua resposta/plano
 ~~~
+
+### Homologacao HTTPS isolada (26/12/2026)
+
+- Vercel Hobby: projeto separado rvm-agenda-homologacao (sem Git, somente codigo do proxy ICS); Supabase Free de teste uqmrmbreqtshuobuoprk; nenhum dado real.
+- Endpoint https://rvm-agenda-homologacao.vercel.app/api/calendar-feed, deployment READY dpl_99aJ7TT84FkvEGEignMMA5SThwWc.
+- Edge Vercel rejeita fetch redirect:error. Corrigido para redirect:manual; status 3xx continua rejeitado pelo tratamento de !res.ok, HTTP 503; teste de regressao confirma.
+- HTTPS real: HTTP 200 text/calendar, cache no-store/private, 2 eventos sinteticos (designacao e ausencia); alteracao 19h -> 20h preservou UID; cancelamento removeu apenas a designacao; token invalido e revogado retornaram 404. Fixture restaurada; token revogado.
+- Teste pontual 4/4 e type-check aprovados. Nao equivale a teste de inscricao nativa Google/Apple/Outlook; pendente teste do cliente e latencia de atualizacao.
+- Producao RVM preservada: Vercel/Graphify main 1194f71, 155 migrations, 15 Edge Functions; migration/funcao de agenda viva ausentes; WhatsApp/Z-API intactos. Sem push da branch de agenda.
