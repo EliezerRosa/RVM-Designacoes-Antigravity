@@ -89,6 +89,7 @@ import {
 import type { LauncherAgendaEvent, LauncherAppDef } from '../launcher';
 import { MobileMyAssignmentsPanel } from './MobileMyAssignmentsPanel';
 import { FamilyContextBar } from './FamilyContextBar';
+import { CalendarSubscriptionPanel } from '../../../components/CalendarSubscriptionPanel';
 import {
   MobilePublisherMultiPicker,
   MobilePublisherPicker,
@@ -1155,7 +1156,7 @@ export function ActionRunnerSheet({
     const isPersonalDelegable =
       spec?.actionId === 'absence.upsert' ||
       spec?.actionId === 'self.registerAbsence' ||
-      spec?.actionId === 'report.submitS4';
+      spec?.actionId === 'report.submitS4' || spec?.actionId === 'calendar.exportIcs';
     if (!isPersonalDelegable || !actor.actorPublisherId) {
       setFamilyDelegators([]);
       return;
@@ -1165,7 +1166,7 @@ export function ActionRunnerSheet({
       .then((res) => {
         if (cancelled || !res.ok || !res.data) return;
         const allowed = res.data.delegators.filter((d) =>
-          spec?.actionId === 'report.submitS4' ? d.canSubmitReport : d.canRegisterAbsence
+          spec?.actionId === 'calendar.exportIcs' ? d.isActive && d.canConfirmAssignments : spec?.actionId === 'report.submitS4' ? d.canSubmitReport : d.canRegisterAbsence
         );
         setFamilyDelegators(allowed);
       })
@@ -1698,6 +1699,13 @@ export function ActionRunnerSheet({
             {feedback ? (
               <div className={feedback.ok ? 'rvm-alert-ok' : 'rvm-alert-err'}>{feedback.text}</div>
             ) : null}
+            {spec?.actionId === 'calendar.exportIcs' && actor.actorPublisherId && (
+              <>
+                <FamilyContextBar selfPublisherId={actor.actorPublisherId} delegators={familyDelegators} selectedPublisherId={effectivePersonalPubId} onSelect={setSelectedFamilyTargetId} />
+                <CalendarSubscriptionPanel key={activePersonalDelegator ? effectivePersonalPubId : actor.actorPublisherId} publisherId={activePersonalDelegator ? effectivePersonalPubId : actor.actorPublisherId}
+                  actor={{...actor,delegatedPublisherIds:new Set(familyDelegators.map(d=>d.delegatorPublisherId))}} shell="mobile" />
+              </>
+            )}
             {spec?.actionId === 'calendar.exportIcs' && icsExport ? (
               <div className="rvm-card-box" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <button

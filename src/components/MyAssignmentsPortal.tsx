@@ -19,6 +19,7 @@
 
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { ReinviteConsentCard } from './ReinviteConsentCard';
+import { PortalCalendarSubscription } from './PortalCalendarSubscription';
 import { supabase } from '../lib/supabase';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
@@ -558,6 +559,9 @@ export function MyAssignmentsPortal({ publisherId, token }: Props) {
                 )}
             </div>
 
+            {profile?.publisher_id === publisherId && !isGlobalBlock && (
+                <PortalCalendarSubscription key={publisherId} publisherId={publisherId} />
+            )}
             {/* Parts */}
             {grouped.length === 0 ? (
                 <Card style={{ textAlign: 'center', padding: '48px 24px' }}>

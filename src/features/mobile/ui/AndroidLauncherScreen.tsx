@@ -700,6 +700,7 @@ export function AndroidLauncherScreen({
                     >
                       <CalendarWidget
                         events={agendaEvents}
+                        onSyncCalendar={config.apps.some(a=>a.actionId==="calendar.exportIcs")?()=>triggerQuickAddFromWidget("calendar.exportIcs"):undefined}
                         onQuickAdd={
                           item.quickAddActionId
                             ? () => triggerQuickAddFromWidget(item.quickAddActionId)

@@ -9,6 +9,8 @@ import {
 } from '../core/quickSuggestions';
 import { Composer } from './Composer';
 import { MicroPanel } from './MicroPanel';
+import { CalendarSubscriptionPanel } from '../../../components/CalendarSubscriptionPanel';
+import type { ActionActorContext } from '../../../core/actions';
 import { ClarifyCard } from './ClarifyCard';
 import { ExplainAnswer } from './ExplainAnswer';
 import { DocumentCarousel } from './DocumentCarousel';
@@ -22,6 +24,8 @@ interface ConversaShellProps {
   voiceActive?: boolean;
   userLabel?: string;
   selfPublisherId?: string | null;
+  calendarActor?: ActionActorContext;
+  calendarDelegators?: ReadonlyArray<{id:string;name:string}>;
   delegatedConfirmPublisherIds?: ReadonlySet<string>;
   isAdmin?: boolean;
   quickSuggestions?: readonly QuickSuggestionChip[];
@@ -55,6 +59,8 @@ export const ConversaShell: React.FC<ConversaShellProps> = ({
   voiceActive = true,
   userLabel,
   selfPublisherId,
+  calendarActor,
+  calendarDelegators=[],
   delegatedConfirmPublisherIds,
   isAdmin = false,
   quickSuggestions = [],
@@ -75,6 +81,8 @@ export const ConversaShell: React.FC<ConversaShellProps> = ({
   onClearHistory,
   onSignOut,
 }) => {
+  const [calendarTarget,setCalendarTarget]=useState<string|null>(null);
+  useEffect(()=>setCalendarTarget(null),[selfPublisherId]);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [showTechMeta, setShowTechMeta] = useState(false);
@@ -311,6 +319,15 @@ export const ConversaShell: React.FC<ConversaShellProps> = ({
                   />
                 )}
 
+                {isLastMessage && msg.intentId === 'calendar-subscribe' && calendarActor?.actorPublisherId && (
+                  <div className="cv-card">
+                    {calendarDelegators.length > 0 && <select aria-label="Titular da agenda" value={calendarTarget || calendarActor.actorPublisherId} onChange={e=>setCalendarTarget(e.target.value)}>
+                      <option value={calendarActor.actorPublisherId}>Minha agenda</option>
+                      {calendarDelegators.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}
+                    </select>}
+                    <CalendarSubscriptionPanel key={calendarTarget && calendarDelegators.some(d=>d.id===calendarTarget) ? calendarTarget : calendarActor.actorPublisherId} actor={calendarActor} publisherId={calendarTarget && calendarDelegators.some(d=>d.id===calendarTarget) ? calendarTarget : calendarActor.actorPublisherId} shell="conversa"/>
+                  </div>
+                )}
                 {isAdmin && showTechMeta && msg.sender === 'assistant' && (() => {
                   const techLabel = formatAssistantTechMetaLabel(
                     msg.techMeta ??

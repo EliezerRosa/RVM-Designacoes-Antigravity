@@ -29,6 +29,19 @@ function foldIcsLine(line: string): string {
   return parts.join('\r\n');
 }
 
+function foldSubscriptionLine(line: string): string {
+  const encoder = new TextEncoder();
+  const parts: string[] = [];
+  let current = '', bytes = 0;
+  for (const char of line) {
+    const size = encoder.encode(char).length;
+    if (bytes + size > 75) { parts.push(current); current=' '; bytes=1; }
+    current+=char; bytes+=size;
+  }
+  parts.push(current);
+  return parts.join('\r\n');
+}
+
 function isoDateToCompact(isoDate: string): string {
   return isoDate.replace(/-/g, '');
 }
@@ -52,6 +65,7 @@ function normalizeTimeHHMM(raw: string | null): string | null {
 export interface GenerateIcsOptions {
   readonly calendarName?: string;
   readonly dtstampUtc?: string;
+  readonly subscription?: boolean;
 }
 
 export function generateIcsCalendar(
@@ -71,6 +85,7 @@ export function generateIcsCalendar(
     'METHOD:PUBLISH',
     `X-WR-CALNAME:${escapeIcsText(calName)}`,
     'X-WR-TIMEZONE:America/Sao_Paulo',
+    ...(options.subscription ? ['REFRESH-INTERVAL;VALUE=DURATION:PT1H','X-PUBLISHED-TTL:PT1H','BEGIN:VTIMEZONE','TZID:America/Sao_Paulo','BEGIN:STANDARD','DTSTART:20190217T000000','TZOFFSETFROM:-0300','TZOFFSETTO:-0300','TZNAME:BRT','END:STANDARD','END:VTIMEZONE'] : []),
   ];
 
   for (const item of items) {
@@ -107,5 +122,5 @@ export function generateIcsCalendar(
   }
 
   lines.push('END:VCALENDAR');
-  return lines.map(foldIcsLine).join('\r\n') + '\r\n';
+  return lines.map(options.subscription ? foldSubscriptionLine : foldIcsLine).join('\r\n') + '\r\n';
 }

@@ -2726,6 +2726,12 @@ export async function planTurn(
     };
   }
 
+  if (nlu.intentId === 'calendar-subscribe') {
+    const summaryText = 'Abra o painel privado para criar, renovar ou revogar a assinatura da sua agenda. O link não fica no histórico.';
+    return { message: {id:messageId,sender:'assistant',text:summaryText,timestamp:now,intentId:nlu.intentId,
+      cardType:'micro-panel',cardData:{title:'Agenda viva',description:summaryText,status:'success'}},updatedContext,spokenText:summaryText };
+  }
+
   if (nlu.intentId === 'calendar-export-ics') {
     const fn = ports.schedules?.exportMyCalendarIcs || schedulesPort.exportMyCalendarIcs;
     const pubId = userContext.publisherId;

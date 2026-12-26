@@ -613,6 +613,17 @@ export const CONVERSA_INTENTS_DATA = [
     ],
   },
   {
+    intentId: 'calendar-subscribe',
+    title: 'Sincronizar agenda viva',
+    category: 'query',
+    actionType: 'QUERY_PUBLISHER_ASSIGNMENTS',
+    atomicActionId: 'calendar.getSubscriptionLink',
+    slots: [],
+    cardType: 'micro-panel',
+    risk: 'low',
+    examplePhrases: ['sincronizar minha agenda','assinar minha agenda','renovar link da agenda','conectar agenda do meu filho','assinar no Google Agenda'],
+  },
+  {
     intentId: 'calendar-export-ics',
     title: 'Exportar minha agenda unificada em formato .ics',
     category: 'document',

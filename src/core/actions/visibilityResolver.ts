@@ -39,6 +39,8 @@ export const DELEGABLE_SELF_ACTION_IDS: ReadonlySet<string> = new Set([
     'report.submitS4',
     'support.confirmSlot',
     'calendar.exportIcs',
+    'calendar.getSubscriptionLink',
+    'calendar.rotateSubscriptionLink',
 ]);
 
 /**

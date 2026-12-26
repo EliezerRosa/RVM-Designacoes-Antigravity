@@ -37,3 +37,8 @@ enabled = true
 verify_jwt = false
 import_map = "./functions/zapi-smart-webhook/deno.json"
 entrypoint = "./functions/zapi-smart-webhook/index.ts"
+
+[functions.calendar-ics-feed]
+enabled = true
+verify_jwt = false
+entrypoint = "./functions/calendar-ics-feed/index.ts"

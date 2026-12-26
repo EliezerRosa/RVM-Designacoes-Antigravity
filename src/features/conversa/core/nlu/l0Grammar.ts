@@ -590,6 +590,9 @@ export function parseL0Grammar(rawText: string): L0ParseResult {
       rawText,
     };
   }
+  if (/\b(sincroniz\w*|assin\w*|conect\w*|renov\w*|revog\w*)\b.*\b(agenda|calendario)\b/.test(norm)) {
+    return { intentId: 'calendar-subscribe', slots, confidence: 0.97, resolvedBy: 'l0-grammar', rawText };
+  }
   if (
     /\b(exportar|exporta|baixar|baixa|gerar)\s+(?:o\s+|a\s+)?(?:meu\s+|minha\s+)?(?:calendario|agenda|arquivo)(?:\s+(?:em|como|no\s+formato|formato|para|pro|pra))?(?:\s+(?:\.?ics|ical|google\s+calendar|apple\s+calendar|outlook|celular|telefone))?\b|\b(exportar|baixar|baixa|gerar|meu)\s+\.?ics\b|(?:^|\s)\.?ics\b.*\b(calendario|agenda)\b/.test(
       norm

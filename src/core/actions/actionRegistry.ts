@@ -803,6 +803,40 @@ export const ATOMIC_ACTIONS: readonly AtomicActionSpec[] = [
         },
     },
 
+    {
+        actionId: 'calendar.getSubscriptionLink',
+        title: 'Criar ou copiar assinatura privada da agenda',
+        domain: 'calendar',
+        kind: 'command',
+        requiredCapability: 'self',
+        scopeRule: 'self_only',
+        risk: 'medium',
+        requiresConfirmation: true,
+        rpcName: 'calendar_get_or_create_subscription_token',
+        uiExposure: {
+            shells: ['classic_rvm', 'conversa', 'mobile', 'desktop_suite'],
+            ui3MiniApp: 'calendar',
+            ui4Module: 'home',
+        },
+    },
+
+    {
+        actionId: 'calendar.rotateSubscriptionLink',
+        title: 'Renovar ou revogar assinatura privada da agenda',
+        domain: 'calendar',
+        kind: 'command',
+        requiredCapability: 'self',
+        scopeRule: 'self_only',
+        risk: 'medium',
+        requiresConfirmation: true,
+        rpcName: 'calendar_rotate_subscription_token',
+        uiExposure: {
+            shells: ['classic_rvm', 'conversa', 'mobile', 'desktop_suite'],
+            ui3MiniApp: 'calendar',
+            ui4Module: 'home',
+        },
+    },
+
     // =========================================================================
     // 8. TERRITÓRIOS S-13 (Onda 3 · M7)
     // =========================================================================

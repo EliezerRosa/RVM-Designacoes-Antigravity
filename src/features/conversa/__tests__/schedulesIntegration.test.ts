@@ -80,3 +80,8 @@ describe('Onda 2 · M6 — Escalas de Apoio, Fim de Semana e .ics integrados na 
     assert.match(turn.message.text, /rvm-agenda-pub-42\.ics/);
   });
 });
+
+it('Conversa: assinatura viva distinta da exportação estática',()=>{
+ assert.equal(parseL0Grammar('sincronizar minha agenda').intentId,'calendar-subscribe');
+ assert.equal(parseL0Grammar('baixar minha agenda em .ics').intentId,'calendar-export-ics');
+});

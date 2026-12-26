@@ -14,6 +14,7 @@ import type { LauncherAgendaEvent } from '../launcher';
 interface CalendarWidgetProps {
   readonly events: readonly LauncherAgendaEvent[];
   readonly onQuickAdd?: () => void;
+  readonly onSyncCalendar?: () => void;
 }
 
 function formatDayBadge(date: Date, today: Date) {
@@ -28,7 +29,7 @@ function formatDayBadge(date: Date, today: Date) {
   };
 }
 
-export function CalendarWidget({ events, onQuickAdd }: CalendarWidgetProps) {
+export function CalendarWidget({ events, onQuickAdd, onSyncCalendar }: CalendarWidgetProps) {
   const todayIso = format(new Date(), 'yyyy-MM-dd');
 
   const { grouped, titleDate, focusDay } = useMemo(() => {
@@ -55,6 +56,7 @@ export function CalendarWidget({ events, onQuickAdd }: CalendarWidgetProps) {
     <div className="rvm-cal-widget">
       <div className="rvm-cal-header">
         <h2 className="rvm-cal-month">{format(titleDate, 'LLLL', { locale: ptBR })}</h2>
+        {onSyncCalendar && <button type="button" className="rvm-cal-add-btn" aria-label="Sincronizar agenda" title="Sincronizar agenda" onPointerDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();onSyncCalendar();}}>⇄</button>}
         {onQuickAdd ? (
           <button
             type="button"

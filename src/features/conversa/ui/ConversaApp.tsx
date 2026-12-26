@@ -700,6 +700,8 @@ export const ConversaApp: React.FC = () => {
       voiceActive={contextState.voiceActive}
       userLabel={userDisplayName}
       selfPublisherId={selfPublisherId}
+      calendarActor={buildConversaActor()}
+      calendarDelegators={familyDelegators.filter(d=>d.isActive&&d.canConfirmAssignments).map(d=>({id:d.delegatorPublisherId,name:d.delegatorName}))}
       delegatedConfirmPublisherIds={delegatedConfirmPublisherIds}
       isAdmin={isTechnicalAdmin}
       quickSuggestions={quickSuggestions}
