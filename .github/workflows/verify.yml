@@ -17,7 +17,7 @@ jobs:
       - name: Checkout (com histórico para --range)
         uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 0 # O Gate precisa do SHA anterior mesmo em pushes de vários commits.
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
