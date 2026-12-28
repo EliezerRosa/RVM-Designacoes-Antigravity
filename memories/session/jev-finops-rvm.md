@@ -1,6 +1,9 @@
 # TypeSafe AI (Jev) no RVM — parecer e retomada
 
-PENDENTE: Reavaliar TypeSafe AI (Jev) no RVM com evidências de custo e qualidade antes de qualquer adoção | id=JEV-FINOPS-RVM | arquivos=src/features/conversa/core/nlu/l2Classifier.ts,api/conversa-nlu.ts,supabase/functions/zapi-smart-webhook/index.ts,scripts/jevPatch.ts,scripts/jev-check.mjs,src/components/admin/CostMonitor.tsx | aceite=Comparar 30 dias de uso, qualidade e custo líquido por rota, documentar a decisão e obter aval antes de implementar ou testar com tráfego real.
+DECISAO: JEV em reserva; reavaliar somente após telemetria real de custo e qualidade e autorização | id=JEV-FINOPS-RVM | arquivos=src/features/conversa/core/nlu/l2Classifier.ts,api/conversa-nlu.ts,src/components/admin/CostMonitor.tsx
+
+
+**28/12:** ai_decision_log continua com zero registros; esperar 30 dias sem instrumentação não gera evidência. Decider gratuito para IDEs é separado do produto. Adoção JEV continua não recomendada.
 
 **Parecer de 23/12/2026 · revisão `672ba7e` · NÃO RECOMENDADO NO CENÁRIO ATUAL.**
 

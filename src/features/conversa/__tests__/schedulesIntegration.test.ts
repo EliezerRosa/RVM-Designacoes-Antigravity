@@ -1,5 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MicroPanel } from '../ui/MicroPanel';
 import type { CanonicalCapabilityKey } from '../../../contracts/canonicalPublisherContract';
 import type { PermissionGate } from '../../../services/permissionService';
 import { createInitialContext } from '../core/conversationState';
@@ -84,4 +87,41 @@ describe('Onda 2 · M6 — Escalas de Apoio, Fim de Semana e .ics integrados na 
 it('Conversa: assinatura viva distinta da exportação estática',()=>{
  assert.equal(parseL0Grammar('sincronizar minha agenda').intentId,'calendar-subscribe');
  assert.equal(parseL0Grammar('baixar minha agenda em .ics').intentId,'calendar-export-ics');
+});
+
+it('UI2 lists the conductor and reader separately without inventing a DAS for assemblies', async () => {
+  const gate = makeGate({ capabilities: ['governance.ui.conversa', 'schedules.view'] });
+  const row = {
+    id: 'ficticio-1', meetingDate: '2027-01-03', chairmanPublisherId: 'p1',
+    chairmanName: 'Presidente Teste', watchtowerConductorPublisherId: 'p2',
+    watchtowerConductorName: 'Dirigente Teste', watchtowerReaderPublisherId: 'p3',
+    watchtowerReaderName: 'Leitor Teste', speakerId: 'p4', speakerName: 'Orador Teste',
+    speakerCongregationName: null, outlineNumber: null, talkTitle: 'Discurso Teste',
+    hospitalityGroupName: null, isCircuitOverseerVisit: false, status: 'scheduled', notes: null,
+  };
+  const turn = await planTurn(
+    parseL0Grammar('programação de fim de semana'), createInitialContext(), gate, [], [],
+    { publisherId: 'pub-42', publisherName: 'Publicador Teste', isAdmin: false },
+    { schedules: { listWeekendPrograms: async () => ({ ok: true, rows: [
+      row,
+      { ...row, id: 'ficticio-2', watchtowerConductorPublisherId: null, watchtowerConductorName: null },
+      { ...row, id: 'ficticio-3', isAssemblyOrConvention: true },
+    ] }) } }
+  );
+  const card = turn.message.cardData;
+  assert.ok(card && 'items' in card && Array.isArray(card.items), turn.message.text);
+  const first = card.items[0];
+  assert.ok('subtitle' in first);
+  assert.match(first.subtitle || '', /Dirigente de A Sentinela: Dirigente Teste/);
+  assert.match(first.subtitle || '', /Leitor de A Sentinela: Leitor Teste/);
+  const rendered = renderToStaticMarkup(React.createElement(MicroPanel, { cardData: card }));
+  assert.match(rendered, /Dirigente de A Sentinela: Dirigente Teste/);
+  assert.match(rendered, /Leitor de A Sentinela: Leitor Teste/);
+  assert.ok(card.downloadLink?.content);
+  assert.match(card.downloadLink.content, /Dirigente de A Sentinela: Dirigente Teste/);
+  assert.match(card.downloadLink.content, /Leitor de A Sentinela: Leitor Teste/);
+  for (const item of card.items.slice(1)) {
+    assert.ok('subtitle' in item);
+    assert.doesNotMatch(item.subtitle || '', /Dirigente de A Sentinela/);
+  }
 });

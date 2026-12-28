@@ -2687,7 +2687,14 @@ export async function planTurn(
     const items = res.rows.slice(0, 10).map((r, idx) => ({
       id: `${nlu.intentId}-${idx}`,
       title: `${r.meetingDate} · ${r.talkTitle || 'Discurso Público'}`,
-      subtitle: `Pres.: ${r.chairmanName || '—'} · Sentinela: ${r.watchtowerReaderName || '—'} · Orador: ${r.speakerName || '—'}`,
+      subtitle: [
+        `Pres.: ${r.chairmanName || '—'}`,
+        !r.isAssemblyOrConvention && r.watchtowerConductorName
+          ? `Dirigente de A Sentinela: ${r.watchtowerConductorName}`
+          : null,
+        `Leitor de A Sentinela: ${r.watchtowerReaderName || '—'}`,
+        `Orador: ${r.speakerName || '—'}`,
+      ].filter(Boolean).join(' · '),
       badge: r.isCircuitOverseerVisit ? 'Visita SC' : r.status,
       badgeColor: '#7c3aed',
     }));

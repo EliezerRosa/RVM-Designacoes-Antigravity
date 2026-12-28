@@ -611,6 +611,8 @@ export function parseL0Grammar(rawText: string): L0ParseResult {
     return { intentId: 'weekend-list-speakers', slots, confidence: 0.97, resolvedBy: 'l0-grammar', rawText };
   }
   if (/\b(fim\s+de\s+semana|discurso\s+publico|leitor\s+(?:de\s+)?(?:a\s+)?sentinela|orador\s+publico|reuniao\s+publica)\b/.test(norm)) {
+    // This unfiltered list has no person slot; "fim de" is not a publisher name.
+    delete slots.personName;
     return {
       intentId: 'schedules-list-weekend',
       slots,

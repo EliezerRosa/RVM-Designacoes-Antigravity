@@ -16,7 +16,7 @@ No Supabase foi aplicada a migration `20261222181849_family_delegation_d0_d1.sql
 
 ## Cadastro e verificação de tipos
 
-- PENDENTE: Revisar cinco perfis de publicador sem `publisher_id` vinculado (`spouseId` órfão `#64` já saneado para `null` em 2026-12-22). | id=FAM-CADASTRO | arquivos=src/types.ts
+- CONCLUIDA: Cinco contas de publicador sem vínculo excluídas atomicamente em 26/12 mediante autorização; zero perfis de publicador sem vínculo confirmados em 28/12. Administrador separado preservado. | id=FAM-CADASTRO | arquivos=src/types.ts
 - CONCLUIDA: Dívida TypeScript zerada (`297 → 0` erros em `npm run type-check`, `vite build` Exit 0 nos dois repositórios). | id=RVM-TS | arquivos=src/features/mobile/ui/ActionRunnerSheet.tsx,src/features/conversa/core/cardPlanner.ts,src/features/conversa/ports/queryPort.ts,src/components/PushOnboardingPortal.tsx
 
 Há também um perfil de administrador sem vínculo, a validar separadamente como possível conta técnica. A dívida TypeScript anterior (`297` diagnósticos em 82 arquivos) foi integralmente zerada em `72ab64e` e mantida em `0` após as Ondas D0 + D1 + D2.

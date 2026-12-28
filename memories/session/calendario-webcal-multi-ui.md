@@ -1,6 +1,11 @@
 # Assinatura Viva de Agenda (`webcal://` / `.ics` — Modelo A) Multi-UI — Plano e Retomada
 
-PENDENTE: Homologar e publicar Modelo A — Assinatura Viva de Agenda (`webcal://` / `.ics`) desacoplada nas 4 UIs via Actions DAV de permissão geral (`self` + delegação familiar) | id=CAL-WEBCAL-MULTI-UI | prioridade=P1 | arquivos=src/core/schedules/icsGenerator.ts,src/core/schedules/schedulesService.ts,src/core/actions/actionRegistry.ts,src/core/actions/visibilityResolver.ts,src/core/actions/schedulesHandlers.ts,src/features/conversa/ports/schedulesPort.ts,src/features/mobile/ui/ActionRunnerSheet.tsx,src/features/mobile/ui/CalendarWidget.tsx,src/components/MyAssignmentsPortal.tsx,api/calendar-feed.ts,supabase/functions/calendar-ics-feed/index.ts | aceite=Ondas C0-C3 entregues com token opaco 256 bits revogável (RLS USING false), 2 Actions DAV (calendar.getSubscriptionLink e calendar.rotateSubscriptionLink), UIs 1/2/3/4 100% desacopladas, feed /api/calendar-feed validado ao vivo (200 ativo e 404/410 após rotação), 0 erros type-check, 100% testes/build/gate e Graphify Update + Deploy.
+CONCLUIDA: Agenda viva Modelo A publicada nas quatro UIs e Google homologado | id=CAL-WEBCAL-MULTI-UI | arquivos=src/core/schedules/calendarSubscription.ts,api/calendar-feed.ts,supabase/functions/calendar-ics-feed/index.ts
+
+PENDENTE: Concluir homologação da atualização automática no Outlook e revogar link fictício no prazo | id=CAL-OUTLOOK | prioridade=P2
+DECISAO: Apple Calendar não homologado; testar somente se necessário e com autorização | id=CAL-APPLE
+
+**Estado efetivo em 28/12:** publicado nas quatro UIs em 26/12 (RVM ac73117 / Desktop 07e0691), migration 20261226120000 e Edge calendar-ics-feed. Google confirmou 19h→20h; Outlook confirmou assinatura às 20h, refresh 21h ainda não comprovado. Limpeza agendada 28/12 16h10 BRT. Sem mudanças em motor, S-89, Z-API ou demais Edge. As notas anteriores abaixo são histórico de pré-publicação.
 
 **26/12/2026 - Preflight de publicacao: corrigido bloqueio indevido da UI4.** A URL do feed continua exclusivamente na UI1 canonica. Os clientes produtivos autorizados sao apenas os dois dominios Vercel oficiais (UI1-3 e UI4); preview, localhost em modo production e origens de terceiros sao negados antes do RPC. Teste isolado de origens cobre ambas as producoes, aliases preview, terceiros, localhost e ambiente test. Nenhum deploy/migration/WhatsApp.
 

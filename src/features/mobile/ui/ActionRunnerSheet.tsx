@@ -7,6 +7,7 @@
  */
 
 import { useEffect, useState } from 'react';
+import { formatWeekendProgramSubtitle } from './weekendProgramPresentation';
 import {
   getAtomicActionSpec,
   runAbsenceDelete,
@@ -796,14 +797,7 @@ export function ActionRunnerSheet({
                   title: `${p.meetingDate} · ${
                     p.talkTitle || (p.outlineNumber ? `Esboço #${p.outlineNumber}` : 'Discurso Público')
                   }`,
-                  subtitle:
-                    [
-                      p.chairmanName ? `Pres.: ${p.chairmanName}` : null,
-                      p.watchtowerReaderName ? `Leitor: ${p.watchtowerReaderName}` : null,
-                      p.speakerName ? `Orador: ${p.speakerName}` : null,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ') || 'Programação em preparação',
+                  subtitle: formatWeekendProgramSubtitle(p),
                   badge: p.isCircuitOverseerVisit ? 'Visita SC' : p.status,
                 }))
               );
