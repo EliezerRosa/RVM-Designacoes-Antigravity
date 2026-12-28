@@ -252,6 +252,10 @@ function extractPotentialPersonName(norm: string): string | undefined {
   const nameMatch = norm.match(/\b(?:d[aeo]|pel[ao]|irm[ao]|com|para|por)\s+([a-z]+(?:\s+[a-z]+)?)\b/);
   if (nameMatch) {
     const candidate = nameMatch[1].trim();
+    // Locucoes temporais apos "da/do" nao sao entidades de pessoa.
+    // Somente locucoes completas: nao excluir sobrenomes que coincidam com meses.
+    const temporalCandidate = /^(?:proxima|ultima|esta|essa) semana$|^(?:proximo|ultimo|este|esse) mes$/.test(candidate);
+    if (temporalCandidate) return undefined;
     // Excluir falsos positivos conhecidos
     const stopWords = [
       'semana',

@@ -1646,7 +1646,23 @@ export async function planTurn(
   }
 
   if (nlu.intentId === 'query-vacant-parts') {
-    const vacant = await queries.getVacantParts(targetWeekId);
+    // A consulta da proxima semana exige a semana civil exata, nao a
+    // proxima entrada importada nem um fallback para a ultima semana.
+    let vacantWeekId = targetWeekId;
+    if (nlu.slots.weekId === 'next-week') {
+      const nextMonday = new Date(getCurrentWeekMondayIso() + 'T00:00:00Z');
+      nextMonday.setUTCDate(nextMonday.getUTCDate() + 7);
+      vacantWeekId = nextMonday.toISOString().slice(0, 10);
+      if (!availableWeeks.includes(vacantWeekId)) {
+        const text = 'A programação da próxima semana (' + formatDateBr(vacantWeekId) + ') ainda não está disponível.';
+        return {
+          message: { id: messageId, sender: 'assistant', text, timestamp: now, intentId: nlu.intentId },
+          updatedContext: { ...updatedContext, lastWeekId: context.lastWeekId },
+          spokenText: text,
+        };
+      }
+    }
+    const vacant = await queries.getVacantParts(vacantWeekId);
     return {
       message: {
         id: messageId,
@@ -1665,7 +1681,7 @@ export async function planTurn(
           }
           : undefined,
       },
-      updatedContext,
+      updatedContext: { ...updatedContext, lastWeekId: vacantWeekId },
       spokenText: vacant.length ? `Existem ${vacant.length} partes vagas.` : 'Todas as partes estão preenchidas.',
     };
   }
@@ -2485,6 +2501,7 @@ export async function planTurn(
         intentId: nlu.intentId,
         cardType: 'micro-panel',
         cardData: {
+          type: 'info-list',
           title: `Relatórios S-4 em Falta (${mm}/${s.referenceYear})`,
           subtitle: `Escopo: ${s.scope === 'congregation' ? 'Congregação' : 'Grupo de Campo'} · ${s.missingCount} pendente(s)`,
           items,

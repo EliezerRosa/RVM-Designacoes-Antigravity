@@ -238,6 +238,11 @@ export const MicroPanel: React.FC<MicroPanelProps> = ({
     return (
       <div className="cv-card">
         <div className="cv-card-title">📌 {cardData.title}</div>
+        {cardData.subtitle && (
+          <div style={{ fontSize: '13px', color: 'var(--cv-text-muted)', marginBottom: '8px' }}>
+            {cardData.subtitle}
+          </div>
+        )}
         {cardData.description && (
           <p style={{ margin: '4px 0 10px 0', fontSize: '14px', color: '#475569', lineHeight: 1.45 }}>
             {cardData.description}
