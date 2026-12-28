@@ -66,7 +66,21 @@ export async function resolveIntent(
     };
   }
 
-  // 1. Camada L1 — Cache
+  // L0 deterministico prevalece sobre interpretacoes antigas, inclusive L1.
+  // Nao usa IA externa; nao ha beneficio em cachear uma regra conclusiva.
+  const l0 = parseL0Grammar(trimmed);
+  if (l0.intentId && l0.confidence >= 0.85) {
+    return {
+      intentId: l0.intentId,
+      slots: l0.slots,
+      confidence: l0.confidence,
+      layer: 'l0-grammar',
+      rawText: trimmed,
+    };
+  }
+
+  // L1 continua evitando reprocessamento semantico e chamadas externas
+  // quando a regra deterministica atual nao resolve a frase.
   const cached = getCachedIntent(trimmed, contextClass);
   if (cached && cached.intentId) {
     return {
@@ -74,19 +88,6 @@ export async function resolveIntent(
       slots: cached.slots,
       confidence: cached.confidence,
       layer: 'l1-cache',
-      rawText: trimmed,
-    };
-  }
-
-  // 2. Camada L0 — Gramática determinística pt-BR ($0)
-  const l0 = parseL0Grammar(trimmed);
-  if (l0.intentId && l0.confidence >= 0.85) {
-    setCachedIntent(trimmed, l0, contextClass);
-    return {
-      intentId: l0.intentId,
-      slots: l0.slots,
-      confidence: l0.confidence,
-      layer: 'l0-grammar',
       rawText: trimmed,
     };
   }

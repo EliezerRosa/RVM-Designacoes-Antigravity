@@ -9,7 +9,9 @@ import type { L0ParseResult } from './l0Grammar';
 import { normalizeText } from './l0Grammar';
 
 const MEMORY_CACHE = new Map<string, L0ParseResult>();
-const CACHE_PREFIX = 'rvm_conversa_l1:';
+const CACHE_NAMESPACE = 'rvm_conversa_l1:';
+// Bump when intent/slot semantics or cache schema change.
+const CACHE_PREFIX = CACHE_NAMESPACE + 'v2:';
 
 function buildCacheKey(text: string, contextClass: string = 'default'): string {
   const norm = normalizeText(text);
@@ -62,7 +64,7 @@ export function clearL1Cache(): void {
       const keysToRemove: string[] = [];
       for (let i = 0; i < window.sessionStorage.length; i++) {
         const k = window.sessionStorage.key(i);
-        if (k && k.startsWith(CACHE_PREFIX)) {
+        if (k && k.startsWith(CACHE_NAMESPACE)) {
           keysToRemove.push(k);
         }
       }
