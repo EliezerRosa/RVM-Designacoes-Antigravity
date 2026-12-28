@@ -9,6 +9,8 @@ import { createInitialContext } from '../core/conversationState';
 import { planTurn, type CardPlannerPorts } from '../core/cardPlanner';
 import { getCurrentWeekMondayIso } from '../core/entityResolver';
 import { MicroPanel } from '../ui/MicroPanel';
+import { queryPort } from '../ports/queryPort';
+import { supabase } from '../../../lib/supabase';
 
 function gate(allowed = true): PermissionGate {
   return {
@@ -71,7 +73,7 @@ test('UI2: an available next week with no pending parts keeps the zero-result ca
   let called: string|undefined;
   const t=await planTurn(parseL0Grammar('partes vagas da próxima semana'),createInitialContext(),gate(),[],[week,next],actor,queryPorts(async id=>{called=id;return [];}));
   assert.equal(called,next);
-  assert.match(t.message.text,/Todas as partes/);
+  assert.match(t.message.text,/Não encontrei partes designáveis vagas ou pendentes/);
 });
 
 const missing = [{publisherId:'a',publisherName:'Pessoa Teste A',fieldGroupId:'g',fieldGroupName:'Grupo Ficticio'},{publisherId:'b',publisherName:'Pessoa Teste B',fieldGroupId:null,fieldGroupName:null}];
@@ -94,4 +96,59 @@ test('UI2: unprivileged S-4 request remains denied before the port is called',as
   const t=await planTurn(parseL0Grammar('quem falta entregar relatório'),createInitialContext(),gate(false),[],[week],{...actor,isAdmin:false},{secretariat:{listMissingReports:async()=>{calls++;return {ok:false};}}});
   assert.equal(calls,0);
   assert.match(t.message.text,/permissão|acesso/i);
+});
+
+function fixtureRow(id:string,tipo:string,title:string,derived=false) {
+  return {id,week_id:next,date:next,week_display:next,seq:1,section:'Início da Reunião',tipo_parte:tipo,part_title:title,funcao:'Titular',status:'PENDENTE',resolved_publisher_id:null,is_chairman_derived:derived};
+}
+
+async function withVacantRows<T>(rows:unknown[]|null, error:unknown, run:(filters: Array<unknown[]>)=>Promise<T>) {
+  const original=supabase.from;
+  const filters:Array<unknown[]>=[];
+  const builder: Record<string, unknown> = {
+    select: (...args:unknown[])=>{filters.push(['select',...args]);return builder;},
+    gte: (...args:unknown[])=>{filters.push(['gte',...args]);return builder;},
+    or: (...args:unknown[])=>{filters.push(['or',...args]);return builder;},
+    neq: (...args:unknown[])=>{filters.push(['neq',...args]);return builder;},
+    eq: (...args:unknown[])=>{filters.push(['eq',...args]);return builder;},
+    order: ()=>builder,
+    then: (resolve:(v:unknown)=>void)=>resolve({data:rows,error}),
+  };
+  (supabase as unknown as {from: (name:string)=>unknown}).from=(name)=>{assert.equal(name,'workbook_parts');return builder;};
+  try {return await run(filters);}
+  finally {(supabase as unknown as {from:typeof original}).from=original;}
+}
+
+const songs=[
+  fixtureRow('song-1','Cântico Inicial','Cântico 83'),
+  fixtureRow('song-2','Cântico do Meio','Cântico 2'),
+  fixtureRow('song-3','Cântico Final','Cântico 164'),
+];
+
+test('UI2 real vacancy port: all three non-assignable songs and inherited chairman entries are excluded',async()=>{
+  await withVacantRows([...songs,fixtureRow('derived','Comentários Iniciais','',true)],null,async filters=>{
+    const t=await planTurn(parseL0Grammar('partes vagas da próxima semana'),createInitialContext(),gate(),[],[week,next],actor,{queries:queryPort});
+    assert.match(t.message.text,/Não encontrei partes designáveis vagas ou pendentes/);
+    assert.equal(t.message.cardData,undefined);
+    assert.ok(filters.some(f=>f[0]==='eq'&&f[1]==='week_id'&&f[2]===next));
+    assert.ok(filters.some(f=>f[0]==='neq'&&f[1]==='status'&&f[2]==='CANCELADA'));
+  });
+});
+
+test('UI2 real vacancy port: display real assignable vacancy, even a talk whose title mentions a song',async()=>{
+  await withVacantRows([...songs,fixtureRow('derived','Comentários Finais','',true),fixtureRow('real','Discurso','Um cântico de louvor')],null,async()=>{
+    const t=await planTurn(parseL0Grammar('partes vagas da próxima semana'),createInitialContext(),gate(),[],[week,next],actor,{queries:queryPort});
+    assert.match(t.message.text,/1 parte/);
+    assert.equal(t.message.cardData?.type,'vacant-parts-list');
+    assert.deepEqual(t.message.cardData?.items?.map(i=>('id' in i?i.id:undefined)),['real']);
+  });
+});
+
+test('UI2 vacancy query distinguishes a failed read from zero vacancies',async()=>{
+  await withVacantRows(null,{message:'synthetic error'},async()=>{
+    const t=await planTurn(parseL0Grammar('partes vagas da próxima semana'),createInitialContext(),gate(),[],[week,next],actor,{queries:queryPort});
+    assert.match(t.message.text,/Não consegui consultar/);
+    assert.doesNotMatch(t.message.text,/Não encontrei|Todas as partes/);
+    assert.equal(t.message.cardData,undefined);
+  });
 });

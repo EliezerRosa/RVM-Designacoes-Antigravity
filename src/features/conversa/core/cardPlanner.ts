@@ -1662,14 +1662,27 @@ export async function planTurn(
         };
       }
     }
-    const vacant = await queries.getVacantParts(vacantWeekId);
+    let vacant: Awaited<ReturnType<typeof queries.getVacantParts>>;
+    try {
+      vacant = await queries.getVacantParts(vacantWeekId);
+    } catch {
+      const text = 'Não consegui consultar as partes vagas. Tente novamente.';
+      return {
+        message: { id: messageId, sender: 'assistant', text, timestamp: now, intentId: nlu.intentId },
+        updatedContext: { ...updatedContext, lastWeekId: vacantWeekId },
+        spokenText: text,
+      };
+    }
+    const noVacancies = vacantWeekId
+      ? 'Não encontrei partes designáveis vagas ou pendentes na semana de ' + formatDateBr(vacantWeekId) + '.'
+      : 'Não encontrei partes designáveis vagas ou pendentes.';
     return {
       message: {
         id: messageId,
         sender: 'assistant',
         text: vacant.length
           ? `Encontrei ${vacant.length} parte(s) pendente(s) ou vaga(s):`
-          : 'Excelente! Todas as partes já possuem designados confirmados.',
+          : noVacancies,
         timestamp: now,
         intentId: nlu.intentId,
         cardType: vacant.length ? 'micro-panel' : undefined,
@@ -1682,7 +1695,7 @@ export async function planTurn(
           : undefined,
       },
       updatedContext: { ...updatedContext, lastWeekId: vacantWeekId },
-      spokenText: vacant.length ? `Existem ${vacant.length} partes vagas.` : 'Todas as partes estão preenchidas.',
+      spokenText: vacant.length ? `Existem ${vacant.length} partes vagas.` : noVacancies,
     };
   }
 

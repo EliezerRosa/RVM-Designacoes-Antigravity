@@ -12,6 +12,7 @@ import { api } from '../../../services/api';
 import { mapDbToWorkbookPart } from '../../../services/workbookService';
 import { filterPublishersByScope, type PermissionGate } from '../../../services/permissionService';
 import { getTodayWeekIdLocal } from '../../../utils/dateUtils';
+import { isNonAssignableSongPart } from '../../../core/lifecycle/stateMachine';
 import { isRealUpcomingAssignment } from '../../../services/publisherUpcomingAssignmentsService';
 import { buildEligibilityContext, checkEligibility } from '../../../services/eligibilityService';
 import { getRankedEligibleForPart } from '../../../services/rankedEligibleService';
@@ -201,13 +202,13 @@ export const queryPort = {
         .order('week_id', { ascending: true })
         .order('seq', { ascending: true });
 
-      if (error || !data) return [];
+      if (error || !data) throw new Error('Consulta de partes vagas indisponível.');
       return data
         .map((row) => mapDbToWorkbookPart(row as Record<string, unknown>))
-        .filter((p) => !p.isChairmanDerived);
+        .filter((p) => !p.isChairmanDerived && !isNonAssignableSongPart(p.tipoParte));
     } catch (e) {
       console.error('[QueryPort] Erro ao buscar partes vagas:', e);
-      return [];
+      throw new Error('Não foi possível consultar as partes vagas.');
     }
   },
 
