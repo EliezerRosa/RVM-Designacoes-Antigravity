@@ -113,6 +113,8 @@ test('BriefingModal: confirms assignment and submits inline refusal reason', asy
     fireEvent.click(view.getByRole('button', { name: 'Confirmar' }));
     await waitFor(() => {
       assert.equal(confirmedId, 'part-101');
+      // The promise and React's finally-state update do not settle together.
+      assert.equal((view.getByRole('button', { name: 'Não poderei' }) as HTMLButtonElement).disabled, false);
     });
 
     fireEvent.click(view.getByRole('button', { name: 'Não poderei' }));

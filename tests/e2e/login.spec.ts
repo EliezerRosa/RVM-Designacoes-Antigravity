@@ -1,75 +1,97 @@
 import { test, expect } from '@playwright/test';
+import { installAuthFixture, simulateGoogleLogin } from './auth-fixture';
 
-test.describe('Login & Authentication Resilience', () => {
-
-  test('1. Teste de Higienização de URL (O "Caso Patrick")', async ({ page }) => {
-    // Navigate to URL with an invalid JWT access_token hash
+test.describe('Login & Authentication Resilience (isolated browser fixtures)', () => {
+  test('invalid OAuth hash is cleared, login stays reachable', async ({ page, context }) => {
+    await installAuthFixture(context);
     await page.goto('/#access_token=invalid_token-with_chars.exp123');
-    
-    // Check if the app successfully loaded (i.e. did not enter an infinite reload loop)
-    // and if the URL hash was stripped out.
-    await expect(page).toHaveURL('/');
-    
-    // Assert the login page is shown
-    await expect(page.locator('text=RVM Designações').first()).toBeVisible();
-    await expect(page.locator('text=Entrar com Conta Google').first()).toBeVisible();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByRole('heading',{name:'RVM Designações'})).toBeVisible();
+    await expect(page.getByRole('button',{name:/Entrar com Conta Google/})).toBeVisible({timeout:12000});
   });
 
-  test('2. Teste de Fallback da Biometria', async ({ page }) => {
-    await page.goto('/');
-    
-    // Simulate non-secure context by overriding window.isSecureContext
-    await page.evaluate(() => {
-      Object.defineProperty(window, 'isSecureContext', { value: false, writable: true });
+  test('biometric fallback offers Google when the browser cannot support biometrics', async ({ page, context }) => {
+    await installAuthFixture(context,{authMode:'flexible'});
+    await page.addInitScript(() => {
+      localStorage.setItem('rvm_last_device_user','publicador@example.invalid');
+      Object.defineProperty(window, 'isSecureContext', {value:false,configurable:true});
+      Object.defineProperty(window, 'PublicKeyCredential', {value:undefined,configurable:true});
     });
-    
-    // Wait for the button to appear if we're in flexible/device mode.
-    const bioButton = page.locator('text=Entrar com Biometria / PIN do Aparelho');
-    
-    // Since this is E2E against local dev, the button might not be visible depending on the default DB mode.
-    // We will attempt to click it if visible.
-    try {
-      await bioButton.waitFor({ state: 'visible', timeout: 3000 });
-      await bioButton.click();
-      await expect(page.locator('text=Biometria não suportada neste navegador ou conexão não segura.')).toBeVisible();
-    } catch (e) {
-      // If button not visible (mode not enabled in test DB), skip assertion
-      test.info().annotations.push({ type: 'warning', description: 'Biometria button not visible in this environment.' });
-    }
+    await page.goto('/');
+    await page.getByRole('button',{name:/Entrar com Biometria/}).click();
+    await expect(page.getByText(/Biometria não suportada neste navegador/)).toBeVisible();
+    await expect(page.getByRole('button',{name:/Entrar com Conta Google/})).toBeVisible({timeout:12000});
   });
 
-  test('3. Teste de Sessão Interrompida', async ({ page }) => {
-    await page.goto('/');
-    
-    // Inject a fake expired session into localStorage
-    await page.evaluate(() => {
-      localStorage.setItem('rvm-designacoes-auth', JSON.stringify({
-        access_token: 'fake',
-        refresh_token: 'fake',
-        expires_at: Math.floor(Date.now() / 1000) - 3600 // expired 1 hour ago
+  test('expired session is rejected and login stays reachable', async ({ page, context }) => {
+    await installAuthFixture(context);
+    await page.addInitScript(() => {
+      localStorage.setItem('rvm-designacoes-auth',JSON.stringify({
+        access_token:'fake', refresh_token:'fake', expires_at:Math.floor(Date.now()/1000)-3600,
       }));
     });
-    
-    // Reload the page
-    await page.reload();
-    
-    // The user should not see a white screen, but rather gracefully fallback to login
-    await expect(page.locator('text=RVM Designações').first()).toBeVisible();
-    await expect(page.locator('text=Entrar com Conta Google').first()).toBeVisible();
-  });
-  
-  test('4. Teste de Autorização RLS (Role = Publicador)', async ({ page }) => {
-    test.info().annotations.push({ type: 'info', description: 'Requires test DB setup' });
-    // TODO: Seed test DB with "Teste Fictício" (Role: Publicador) and login
-    // Expect the user to be routed to PublisherHomeView
-    // await expect(page.locator('text=Suas Designações')).toBeVisible();
+    await page.goto('/');
+    await expect(page.getByRole('button',{name:/Entrar com Conta Google/})).toBeVisible({timeout:12000});
   });
 
-  test('5. Teste de Desafio do WhatsApp 2FA', async ({ page }) => {
-    test.info().annotations.push({ type: 'info', description: 'Requires test DB setup' });
-    // TODO: Seed test DB with "Teste Fictício" (needs2FA: true) and login
-    // Expect the 2FA screen
-    // await expect(page.locator('text=Verificação em 2 Etapas')).toBeVisible();
+  test('verified publicador sees only own assignments, no admin UI (browser contract)', async ({ page, context }) => {
+    const stats=await installAuthFixture(context,{verified:true});
+    await simulateGoogleLogin(page);
+    await expect(page.getByRole('heading',{name:'Minhas Designações'})).toBeVisible();
+    await expect(page.getByText('Designação fictícia própria',{exact:true})).toBeVisible();
+    await expect(page.getByRole('button',{name:/Administração|Publicadores|Importar Apostila|Gerar Designações/})).toHaveCount(0);
+    expect(stats.oauth).toBe(1);
+    expect(stats.assignments).toBeGreaterThan(0);
+    expect(stats.ownProfile).toBeGreaterThan(0);
+    expect(stats.requests2fa).toBe(0);
   });
 
+  test('unverified publicador stays gated until a correct simulated WhatsApp challenge', async ({ page, context }) => {
+    const stats=await installAuthFixture(context,{verified:false,authMode:'google_whatsapp_2fa'});
+    await simulateGoogleLogin(page);
+    await expect(page.getByText('Verificação em 2 Etapas',{exact:true})).toBeVisible();
+    await expect(page.getByRole('heading',{name:'Minhas Designações'})).toHaveCount(0);
+    expect(stats.assignments).toBe(0);
+    await page.getByPlaceholder('Ex: 27999999999').fill('123');
+    await page.getByRole('button',{name:/Solicitar Código/}).click();
+    await expect(page.getByText('Informe um número de WhatsApp válido com DDD.')).toBeVisible();
+    expect(stats.requests2fa).toBe(0);
+    await page.getByPlaceholder('Ex: 27999999999').fill('00000000000');
+    await page.getByRole('button',{name:/Solicitar Código/}).click();
+    await expect(page.getByPlaceholder('000000')).toBeVisible();
+    expect(stats.requests2fa).toBe(1);
+    await page.getByPlaceholder('000000').fill('123');
+    await page.getByRole('button',{name:/Verificar e Entrar/}).click();
+    await expect(page.getByText('O código deve ter 6 dígitos.')).toBeVisible();
+    expect(stats.verifies2fa).toBe(0);
+    await page.getByPlaceholder('000000').fill('111111');
+    await page.getByRole('button',{name:/Verificar e Entrar/}).click();
+    await expect(page.getByText('Código inválido ou expirado.')).toBeVisible();
+    expect(stats.verifies2fa).toBe(1);
+    await expect(page.getByRole('heading',{name:'Minhas Designações'})).toHaveCount(0);
+    expect(stats.assignments).toBe(0);
+    await page.getByPlaceholder('000000').fill('123456');
+    await page.getByRole('button',{name:/Verificar e Entrar/}).click();
+    await expect(page.getByRole('heading',{name:'Minhas Designações'})).toBeVisible();
+    await expect(page.getByText('Designação fictícia própria',{exact:true})).toBeVisible();
+    expect(stats.verifies2fa).toBe(2);
+    expect(stats.otpInTelemetry).toBe(0);
+    expect(stats.clientOtpEvents).toBe(0);
+    await expect(page.getByText('Verificação em 2 Etapas',{exact:true})).toHaveCount(0);
+  });
+  test('server rate limit is visible and does not unlock the publicador', async ({page, context}) => {
+    const stats=await installAuthFixture(context,{verified:false,authMode:'google_whatsapp_2fa',rateLimitAfter:1});
+    await simulateGoogleLogin(page);
+    await page.getByPlaceholder('Ex: 27999999999').fill('00000000000');
+    await page.getByRole('button',{name:/Solicitar Código/}).click();
+    await page.getByPlaceholder('000000').fill('111111');
+    await page.getByRole('button',{name:/Verificar e Entrar/}).click();
+    await expect(page.getByText('Código inválido ou expirado.')).toBeVisible();
+    await page.getByPlaceholder('000000').fill('123456');
+    await page.getByRole('button',{name:/Verificar e Entrar/}).click();
+    await expect(page.getByText('Muitas tentativas. Aguarde 10 minutos.')).toBeVisible();
+    expect(stats.assignments).toBe(0);
+    expect(stats.clientOtpEvents).toBe(0);
+    expect(stats.otpInTelemetry).toBe(0);
+  });
 });

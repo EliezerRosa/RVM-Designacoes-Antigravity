@@ -84,7 +84,7 @@ export const AutomationWorker: React.FC<AutomationWorkerProps> = ({ token }) => 
         hasRun.current = true;
 
         const runAutomations = async () => {
-            appendLog(`Iniciando worker headless de automação RVM (Token: ${token ? `${token.substring(0, 10)}...` : 'NENHUM'})...`);
+            appendLog('Iniciando worker headless de automação RVM...');
 
             // 1. Validação de Token de Automação via RPC Supabase
             let isAuthorized = false;
@@ -103,14 +103,8 @@ export const AutomationWorker: React.FC<AutomationWorkerProps> = ({ token }) => 
                 }
             }
 
-            // Fallback para variável de ambiente se configurada
-            const expectedEnvToken = import.meta.env.VITE_BOT_TOKEN;
-            if (!isAuthorized && expectedEnvToken && token === expectedEnvToken) {
-                isAuthorized = true;
-            }
-
             if (!isAuthorized) {
-                appendLog(`❌ Token inválido ou não autorizado (${token ? token.substring(0, 10) : 'null'}). Abortando execução do bot.`);
+                appendLog('❌ Token inválido ou não autorizado. Abortando execução do bot.');
                 setDone(true);
                 return;
             }

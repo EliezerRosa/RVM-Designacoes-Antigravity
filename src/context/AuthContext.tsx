@@ -389,7 +389,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         console.warn('[2FA] OTP generated but delivery failed. Admin may need to relay manually.');
       }
 
-      await logAuthEvent(state.user.id, state.user.email || '', '2fa_request', { phone });
 
       return { success: true };
     } catch (e) {
@@ -407,25 +406,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     if (error) {
       console.error('[Auth] Error verifying 2FA code:', error);
-      await logAuthEvent(state.user.id, state.user.email || '', '2fa_failed', { code });
       return { error: 'Falha ao verificar o código.' };
     }
 
     const result = getRpcResult(data);
     if (!result.success) {
-      await logAuthEvent(state.user.id, state.user.email || '', '2fa_failed', { code });
       
       let errorMsg = 'Falha ao verificar o código.';
       if (result.error === 'invalid_or_expired') {
         errorMsg = 'Código inválido ou expirado.';
       } else if (result.error === 'phone_already_in_use') {
         errorMsg = 'Este número de WhatsApp já está vinculado a outra conta.';
+      } else if (result.error === 'rate_limited') {
+        errorMsg = 'Muitas tentativas. Aguarde 10 minutos.';
       }
 
       return { error: errorMsg };
     }
 
-    await logAuthEvent(state.user.id, state.user.email || '', '2fa_verified', { phone: result.phone });
 
     // Refresh profile
     const profile = await fetchProfile(state.user.id);
@@ -471,7 +469,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signInWithDeviceAuth = useCallback(async (email?: string): Promise<DeviceAuthResult> => {
     const result = await deviceAuthService.authenticate(email);
     if (result.success && result.email) {
-      await logAuthEvent(state.user?.id ?? null, result.email, 'device_biometric_login');
       if (result.token) {
         const { error } = await supabase.auth.verifyOtp({
           token_hash: result.token,
@@ -480,6 +477,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (error) {
           return { success: false, error: 'Falha ao processar token seguro do dispositivo.' };
         }
+      }
+      const { data } = await supabase.auth.getUser();
+      if (data.user && data.user.email?.toLowerCase() === result.email.toLowerCase()) {
+        await logAuthEvent(data.user.id, data.user.email || '', 'device_biometric_login');
       }
     }
     return result;

@@ -996,10 +996,20 @@ serve(async (req: Request) => {
 
       const userClient = createClient(supabaseUrl, supabaseAnonKey, {
         auth: { persistSession: false },
-        global: { headers: { Authorization: `Bearer ${jwt}` } },
       });
-
-      const { data: rpcData, error: rpcError } = await userClient.rpc('create_whatsapp_auth_request', {
+      const { data: { user }, error: userError } = await userClient.auth.getUser(jwt);
+      if (userError || !user) {
+        return new Response(JSON.stringify({ success: false, error: 'not_authenticated' }),
+          { status: 401, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } });
+      }
+      const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
+      if (!serviceKey) {
+        return new Response(JSON.stringify({ success: false, error: 'rpc_failed' }),
+          { status: 500, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } });
+      }
+      const serviceClient = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
+      const { data: rpcData, error: rpcError } = await serviceClient.rpc('create_whatsapp_auth_request_for_profile', {
+        p_profile_id: user.id,
         p_phone: twoFaPhone,
       });
 
@@ -1015,7 +1025,7 @@ serve(async (req: Request) => {
       if (!rpcResult.success) {
         return new Response(
           JSON.stringify({ success: false, error: rpcResult.error || 'unknown', message: rpcResult.message }),
-          { status: 429, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } }
+          { status: 200, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } }
         );
       }
 
