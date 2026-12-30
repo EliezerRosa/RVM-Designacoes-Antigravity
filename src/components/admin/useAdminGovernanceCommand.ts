@@ -1,8 +1,8 @@
 import { useAuth } from '../../context/AuthContext';
-import { executeAtomicAction } from '../../core/actions/actionDispatcher';
+import { runGovernanceAdminCommand, type AdminCommandId } from '../../core/actions/identityGovernanceHandlers';
 import type { ActionActorContext } from '../../core/actions/types';
 
-export type AdminCommandId = 'governance.setAuthMode' | 'governance.linkProfile' | 'governance.unlinkProfile' | 'governance.deleteProfile' | 'governance.resetUserSecurity' | 'governance.resendAuthChallenge' | 'governance.changePermissionPolicy' | 'governance.changePermissionOverride' | 'governance.configureZApi' | 'governance.runZApiRobot' | 'governance.correctPublisherPhone' | 'governance.triggerReminders' | 'governance.dispatchOnboarding' | 'governance.managePublisherFormLink' | 'governance.manageAvailabilityLink' | 'governance.manageAssignmentsPortal';
+
 
 // Existing backend RPCs and RLS remain authoritative. The DAV checks the UI,
 // explicit technical admin status and a human confirmation before invoking them.
@@ -15,10 +15,7 @@ export function useAdminGovernanceCommand() {
             actorPublisherId: profile?.publisher_id ?? null,
             capabilities: new Set(technicalAdmin ? ['governance.permissions','governance.integrations','governance.ui.classic_rvm'] : []),
         };
-        const result = await executeAtomicAction(actionId, undefined, actor, async (_input, caller) => {
-            if (!caller.isAdmin) return { ok: false, error: 'Operação reservada ao administrador técnico.' };
-            return { ok: true, data: await task() };
-        }, {shell:'classic_rvm', confirmed});
+        const result = await runGovernanceAdminCommand(actionId, actor, confirmed, task);
         if (!result.ok) throw new Error(result.error || 'Operação não autorizada.');
         return result.data as T;
     }
