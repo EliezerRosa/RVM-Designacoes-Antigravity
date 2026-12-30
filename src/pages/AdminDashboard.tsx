@@ -415,6 +415,8 @@ export function AdminDashboard() {
                                     </div>
                                 </div>
 
+                                <div className="table-card admin-panel-card"><div className="table-header"><h3>Aprovação individual por evidência WhatsApp</h3></div><ZApiApprovalPanel /></div>
+
                                 <div className="table-card admin-panel-card">
                                     <div className="table-header">
                                         <h3>🔐 Histórico de Autenticação & Transações</h3>
@@ -422,7 +424,7 @@ export function AdminDashboard() {
                                     <AuthLogsPanel />
                                 </div>
 
-<div className="table-card admin-panel-card"><div className="table-header"><h3>Aprovação individual por evidência WhatsApp</h3></div><ZApiApprovalPanel /></div></>}
+</>}
 {governanceSection === 'access' && <>
                                 <div className="table-card admin-panel-card">
                                     <div className="table-header">

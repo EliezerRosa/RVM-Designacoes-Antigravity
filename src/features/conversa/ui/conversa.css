@@ -1309,3 +1309,12 @@ body,
 
 
 
+
+/* Dialogo nativo: fundo inerte, foco restrito e Escape sem ativar comandos. */
+.cv-briefing-dialog {
+  margin: 0; border: 0; width: 100%; height: 100%;
+  max-width: none; max-height: none; box-sizing: border-box; color: inherit;
+}
+.cv-briefing-dialog:not([open]) { display: none; }
+.cv-briefing-dialog::backdrop { background: transparent; }
+.cv-briefing-dialog :focus-visible { outline: 3px solid #2563eb; outline-offset: 3px; }

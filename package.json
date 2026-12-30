@@ -13,6 +13,7 @@
     "test:gate": "node --test scripts/deterministic-gate.test.mjs scripts/graphify.test.mjs scripts/graphify-context.test.mjs scripts/graphify-deploy.test.mjs",
     "test:benchmark": "node --import tsx scripts/run_bateria_benchmark.ts",
     "test:e2e": "playwright test",
+    "test:ux": "node scripts/ux-browser/run.cjs",
     "verify:gate": "node scripts/deterministic-gate.mjs --staged",
     "verify:gate:worktree": "node scripts/deterministic-gate.mjs --worktree",
     "verify:all": "npm run test:gate && npm test && npm run build && npm run verify:gate",

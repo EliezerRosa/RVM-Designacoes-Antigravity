@@ -45,6 +45,16 @@ async function withDomTesting<T>(
 
   const { installDom } = await import('../../../test/componentTestUtils');
   const dom = installDom('http://localhost/conversa.html');
+  // JSDOM lacks the top-layer dialog API; real inert/focus behavior is exercised in Chromium.
+  const dialogPrototype = dom.dom.window.HTMLDialogElement.prototype;
+  if (typeof dialogPrototype.showModal !== 'function') {
+    Object.defineProperty(dialogPrototype, 'showModal', {
+      value(this: HTMLDialogElement) { this.setAttribute('open', ''); }, configurable: true,
+    });
+    Object.defineProperty(dialogPrototype, 'close', {
+      value(this: HTMLDialogElement) { this.removeAttribute('open'); }, configurable: true,
+    });
+  }
   try {
     const [rtl, briefingMod, panelMod, carouselMod, shellMod] = await Promise.all([
       import('@testing-library/react'),

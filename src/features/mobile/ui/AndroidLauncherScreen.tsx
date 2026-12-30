@@ -853,6 +853,7 @@ export function AndroidLauncherScreen({
                 key={p.id}
                 type="button"
                 aria-label={`Página ${idx + 1}`}
+                aria-current={idx === safePageIndex ? 'page' : undefined}
                 className={`rvm-page-dot${idx === safePageIndex ? ' is-active' : ''}`}
                 onClick={() => setPageIndex(idx)}
               />

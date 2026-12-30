@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import type { UserBriefingData } from '../ports/briefingPort';
 import { formatDateBr } from '../core/dateFormat';
 
@@ -23,6 +23,36 @@ export const BriefingModal: React.FC<BriefingModalProps> = ({
   onRequestRoleInversion,
   onRespondRoleInversion,
 }) => {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    dialog.showModal();
+    closeRef.current?.focus();
+    return () => {
+      if (dialog.open) dialog.close();
+      if (previous?.isConnected) previous.focus();
+    };
+  }, []);
+
+  const trapTab = (event: React.KeyboardEvent<HTMLDialogElement>) => {
+    if (event.key !== 'Tab') return;
+    const nodes = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), a[href], [tabindex]'
+    )).filter(node => node.tabIndex >= 0 && node.getClientRects().length > 0);
+    if (!nodes.length) { event.preventDefault(); return; }
+    const first = nodes[0];
+    const last = nodes[nodes.length - 1];
+    if ((event.shiftKey && document.activeElement === first) ||
+        (!event.shiftKey && document.activeElement === last)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    }
+  };
+
   const [busyPartId, setBusyPartId] = useState<string | null>(null);
   const [refusingPartId, setRefusingPartId] = useState<string | null>(null);
   const [invertingPartId, setInvertingPartId] = useState<string | null>(null);
@@ -95,13 +125,21 @@ export const BriefingModal: React.FC<BriefingModalProps> = ({
   };
 
   return (
-    <div className="cv-modal-backdrop" onClick={onClose}>
+    <dialog
+      ref={dialogRef}
+      className="cv-modal-backdrop cv-briefing-dialog"
+      aria-labelledby="cv-briefing-title"
+      onCancel={(event) => { event.preventDefault(); onClose(); }}
+      onKeyDown={trapTab}
+      onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
+    >
       <div className="cv-modal-card" onClick={(e) => e.stopPropagation()}>
         <div className="cv-modal-header">
-          <h3>🔔 Suas Pendências & Próximos Eventos</h3>
+          <h3 id="cv-briefing-title">🔔 Suas Pendências & Próximos Eventos</h3>
           <button
             type="button"
             className="cv-icon-btn"
+            ref={closeRef}
             onClick={onClose}
             aria-label="Fechar"
             style={{ fontSize: '20px' }}
@@ -486,7 +524,7 @@ export const BriefingModal: React.FC<BriefingModalProps> = ({
           Entendido
         </button>
       </div>
-    </div>
+    </dialog>
   );
 };
 

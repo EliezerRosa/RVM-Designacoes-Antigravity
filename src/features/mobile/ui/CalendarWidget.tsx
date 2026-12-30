@@ -74,7 +74,7 @@ export function CalendarWidget({ events, onQuickAdd, onSyncCalendar }: CalendarW
         ) : null}
       </div>
 
-      <div className="rvm-cal-scroll">
+      <div className="rvm-cal-scroll" role="region" aria-label="Compromissos da agenda" tabIndex={0}>
         {grouped.length === 0 ? (
           <p style={{ textAlign: 'center', fontSize: 12, color: 'var(--mob-widget-muted)', marginTop: 28 }}>
             Nenhuma designação ou compromisso próximo agendado.

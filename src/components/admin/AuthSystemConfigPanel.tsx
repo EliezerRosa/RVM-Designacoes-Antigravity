@@ -25,26 +25,26 @@ const MODES: ModeOption[] = [
     {
         id: 'google_whatsapp_2fa',
         title: 'Google OAuth + 2FA WhatsApp',
-        description: 'Exige login pelo Google e verificação de 6 dígitos enviada no WhatsApp do publicador.',
+        description: 'Login Google e confirmação inicial da identidade por código de seis dígitos no WhatsApp, quando ainda não verificada.',
         icon: '🟢',
     },
     {
         id: 'google_oauth',
         title: 'Google OAuth Padrão',
-        description: 'Login direto com a Conta Google autorizada, sem exigência de código por WhatsApp.',
+        description: 'Login com a Conta Google autorizada. Pessoas ainda não verificadas precisam concluir a validação inicial antes do acesso protegido.',
         icon: '🔵',
     },
     {
         id: 'device_biometric',
         title: 'Biometria / PIN do Aparelho (WebAuthn)',
-        description: 'Acesso super rápido usando TouchID, FaceID, Biometria Android ou PIN nativo do próprio dispositivo.',
+        description: 'Desbloqueio nativo do aparelho após a verificação inicial de identidade; biometria ou PIN não substituem essa verificação.',
         icon: '🔑',
         badge: 'Recomendado',
     },
     {
         id: 'flexible',
         title: 'Modo Flexível',
-        description: 'Exibe as opções na tela de login para que cada usuário escolha seu método preferido.',
+        description: 'Exibe os métodos disponíveis na entrada. A verificação inicial de identidade continua obrigatória para perfis comuns ainda não verificados.',
         icon: '🔀',
     },
 ];
@@ -108,24 +108,24 @@ export function AuthSystemConfigPanel() {
     });
 
     if (loading) {
-        return <div style={{ color: '#94a3b8', padding: '16px' }}>Carregando configurações de login...</div>;
+        return <div style={{ color: '#475569', padding: '16px' }}>Carregando configurações de login...</div>;
     }
 
     return (
-        <div style={{ color: '#e2e8f0' }}>
+        <div style={{ color: '#0f172a' }}>
             <div style={{ marginBottom: '16px' }}>
-                <p style={{ color: '#94a3b8', fontSize: '0.9rem', margin: '4px 0 0 0' }}>
-                    Escolha a modalidade de login que será aplicada a todos os usuários da congregação.
+                <p style={{ color: '#475569', fontSize: '0.9rem', margin: '4px 0 0 0' }}>
+                    Escolha a modalidade de login global. A identidade previamente verificada permanece válida; as regras de acesso e a exceção dos administradores técnicos continuam independentes.
                 </p>
             </div>
 
             {msg && (
-                <div style={{
+                <div role={msg.type === 'error' ? 'alert' : 'status'} style={{
                     padding: '10px 16px',
                     borderRadius: '8px',
                     marginBottom: '16px',
                     background: msg.type === 'success' ? 'rgba(34,197,94,0.15)' : 'rgba(239,68,68,0.15)',
-                    color: msg.type === 'success' ? '#4ade80' : '#f87171',
+                    color: msg.type === 'success' ? '#166534' : '#991b1b',
                     border: `1px solid ${msg.type === 'success' ? 'rgba(34,197,94,0.3)' : 'rgba(239,68,68,0.3)'}`,
                     fontSize: '0.85rem',
                 }}>
@@ -133,16 +133,16 @@ export function AuthSystemConfigPanel() {
                 </div>
             )}
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '12px' }}>
+            <div role="radiogroup" aria-label="Modalidade de autenticação global" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(240px, 100%), 1fr))', gap: '12px' }}>
                 {MODES.map(m => {
                     const isSelected = currentMode === m.id;
                     return (
-                        <div
+                        <label
                             key={m.id}
-                            onClick={() => !saving && handleSaveMode(m.id)}
+                            className="admin-auth-mode-card"
                             style={{
-                                background: isSelected ? 'rgba(79, 70, 229, 0.15)' : '#0f172a',
-                                border: `2px solid ${isSelected ? '#6366f1' : '#334155'}`,
+                                background: isSelected ? '#eef2ff' : '#0f172a',
+                                border: `2px solid ${isSelected ? '#4338ca' : '#334155'}`,
                                 borderRadius: '12px',
                                 padding: '16px',
                                 cursor: saving ? 'wait' : 'pointer',
@@ -161,7 +161,7 @@ export function AuthSystemConfigPanel() {
                                             fontSize: '0.7rem',
                                             padding: '2px 8px',
                                             borderRadius: '10px',
-                                            background: isSelected ? '#6366f1' : '#334155',
+                                            background: isSelected ? '#4338ca' : '#334155',
                                             color: '#fff',
                                             fontWeight: 600,
                                         }}>
@@ -169,10 +169,10 @@ export function AuthSystemConfigPanel() {
                                         </span>
                                     )}
                                 </div>
-                                <h4 style={{ margin: '0 0 6px 0', fontSize: '0.95rem', color: isSelected ? '#a5b4fc' : '#f8fafc' }}>
+                                <h4 style={{ margin: '0 0 6px 0', fontSize: '0.95rem', color: isSelected ? '#1e3a8a' : '#f8fafc' }}>
                                     {m.title}
                                 </h4>
-                                <p style={{ margin: 0, fontSize: '0.8rem', color: '#94a3b8', lineHeight: 1.4 }}>
+                                <p style={{ margin: 0, fontSize: '0.85rem', color: isSelected ? '#334155' : '#cbd5e1', lineHeight: 1.4 }}>
                                     {m.description}
                                 </p>
                             </div>
@@ -182,14 +182,16 @@ export function AuthSystemConfigPanel() {
                                     type="radio"
                                     name="auth_mode"
                                     checked={isSelected}
-                                    onChange={() => { }}
+                                    disabled={saving}
+                                    aria-label={m.title}
+                                    onChange={() => { if (!saving && !isSelected) void handleSaveMode(m.id); }}
                                     style={{ cursor: 'pointer' }}
                                 />
-                                <span style={{ fontSize: '0.8rem', fontWeight: 600, color: isSelected ? '#818cf8' : '#64748b' }}>
+                                <span style={{ fontSize: '0.8rem', fontWeight: 600, color: isSelected ? '#3730a3' : '#cbd5e1' }}>
                                     {isSelected ? 'Modalidade Ativa' : 'Selecionar'}
                                 </span>
                             </div>
-                        </div>
+                        </label>
                     );
                 })}
             </div>

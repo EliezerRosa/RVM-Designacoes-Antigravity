@@ -1058,3 +1058,31 @@ body,
   cursor: pointer;
   user-select: none;
 }
+
+/* Agenda no launcher: texto integral, área tátil e foco perceptível. */
+.rvm-cal-header { gap: 4px; flex-wrap: wrap; padding: 8px 8px 4px; }
+.rvm-cal-month { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.rvm-cal-add-btn { width: 44px; height: 44px; flex: 0 0 44px; }
+.rvm-cal-chip { font-size: 12px; line-height: 1.35; }
+.rvm-cal-chip-title { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.rvm-cal-chip-sub { font-size: 11px; opacity: 1; overflow-wrap: anywhere; }
+.rvm-cal-chip.c-purple { background: #7036a8; }
+.rvm-cal-chip.c-indigo { background: #4349a5; }
+.rvm-cal-chip.c-blue { background: #1666a6; }
+.rvm-cal-add-btn:focus-visible, .rvm-cal-scroll:focus-visible, .rvm-search-icon-btn:focus-visible,
+.rvm-page-dot:focus-visible, .rvm-status-pill:focus-visible { outline: 3px solid #fbbf24; outline-offset: -3px; }
+.rvm-search-icon-btn { min-width: 32px; min-height: 32px; }
+.rvm-status-pill { min-height: 24px; display: inline-flex; align-items: center; justify-content: center; }
+.rvm-page-dot { position: relative; width: 24px; height: 24px; background: transparent; }
+.rvm-page-dot.is-active { background: transparent; transform: none; }
+.rvm-page-dot::after { content: ''; position: absolute; width: 7px; height: 7px; border-radius: 50%;
+  top: 50%; left: 50%; transform: translate(-50%,-50%); background: rgba(255,255,255,.55); }
+.rvm-page-dot.is-active::after { background: #fff; width: 9px; height: 9px; }
+
+/* Em widgets estreitos, os dois alvos ficam juntos em uma segunda linha. */
+.rvm-cal-widget { container-type: inline-size; }
+@container (max-width: 185px) {
+  .rvm-cal-header { display: grid; grid-template-columns: 1fr 1fr; justify-items: center; }
+  .rvm-cal-month { grid-column: 1 / -1; justify-self: start; }
+}
+.rvm-slot-label { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; line-height: 1.2; }
