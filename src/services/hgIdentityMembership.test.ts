@@ -1,10 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {canSelectHgIdentity,normalizeIdentityPhone,observeGroupMembership,resolveIdentityAlertRecipients,dispatchHgIdentityAlert} from './hgIdentityMembership';
-const base={publisherId:'fixture',hgVerified:true,inboundVerified:true,eligible:true,matchType:'EXACT_PHONE',hasPhoneMismatch:false,isVerified2FA:false};
+import {canSelectHgIdentity,normalizeIdentityPhone,observeGroupMembership,matchesMembershipGroupQuery,resolveIdentityAlertRecipients,dispatchHgIdentityAlert} from './hgIdentityMembership';
+const base={publisherId:'fixture',hgVerified:true,inboundVerified:true,eligible:true,matchType:'EXACT_PHONE',hasPhoneMismatch:false,isVerified2FA:false,membershipAuthority:'hg' as const,groupMembership:'absent' as const};
 test('HG plus inbound and server identity eligible; group observation does not become authentication',()=>{
  assert.equal(canSelectHgIdentity(base),true);
  for(const patch of [{hgVerified:false},{inboundVerified:false},{eligible:false},{hasPhoneMismatch:true},{isVerified2FA:true},{matchType:'NAME_MATCH'},{publisherId:null}]) assert.equal(canSelectHgIdentity({...base,...patch}),false);
+});
+test('standalone RVM requires group, not HG; ambiguous config is always held',()=>{
+ assert.equal(canSelectHgIdentity({...base,membershipAuthority:'rvm',hgVerified:false,groupMembership:'present'}),true);
+ for(const groupMembership of ['absent','unknown'] as const) assert.equal(canSelectHgIdentity({...base,membershipAuthority:'rvm',hgVerified:false,groupMembership}),false);
+ assert.equal(canSelectHgIdentity({...base,membershipAuthority:'unknown',groupMembership:'present'}),false);
 });
 test('normalization rejects group ids and deduplicates country prefix',()=>{
  assert.equal(normalizeIdentityPhone('1203630@g.us'),'');
@@ -57,6 +62,13 @@ test('publicador recebe orientação específica somente em ausência confirmada
  assert(!own[0].message.includes('Fixture'));
 });
 
+test('group membership lookup rejects substring or unrelated alert-group name',()=>{
+ assert.equal(matchesMembershipGroupQuery('Congregação Teste','CONGREGACAO TESTE'),true);
+ assert.equal(matchesMembershipGroupQuery('Congregação Teste','Congregação Teste - Anciãos'),false);
+ assert.equal(matchesMembershipGroupQuery('Grupo alertas','Congregação Teste'),false);
+ assert.equal(matchesMembershipGroupQuery('12345678901234567@g.us','Congregação Teste'),true);
+ assert.equal(matchesMembershipGroupQuery('','Congregação Teste'),false);
+});
 test('partial group metadata cannot prove absence; fresh exact presence wins',()=>{
  assert.equal(observeGroupMembership('27988770100',[]),'unknown');
  assert.equal(observeGroupMembership('27988770100',[{phone:'12345678901@lid'}]),'unknown');

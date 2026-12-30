@@ -1,10 +1,12 @@
 export type GroupMembership = 'present' | 'absent' | 'unknown';
+export type MembershipAuthority = 'hg' | 'rvm' | 'unknown';
 export interface HgIdentityCandidate {
   publisher_id: string;
   profile_id: string | null;
   hg_verified: boolean;
   inbound_verified: boolean;
   eligible: boolean;
+  membership_authority: MembershipAuthority;
 }
 export function normalizeIdentityPhone(raw: unknown): string {
   if (typeof raw !== 'string' || !raw.trim() || /@g\.us|@lid|-group/i.test(raw)) return '';
@@ -13,6 +15,15 @@ export function normalizeIdentityPhone(raw: unknown): string {
   return [10,11].includes(digits.length) ? digits : '';
 }
 // Exact phone presence is positive evidence even in a partially resolved group.
+export function matchesMembershipGroupQuery(query:string,returnedName:string):boolean {
+  const q=query.trim(),n=returnedName.trim();
+  if(!q||!n)return false;
+  // Direct WhatsApp group IDs are distinct from names. Otherwise require the
+  // exact returned group name, not the provider's fuzzy/substring search.
+  if(/^\d{8,}(?:-\d+)?(?:@g\.us|-group)$/i.test(q)||/^\d{15,}$/.test(q))return true;
+  const norm=(value:string)=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+  return norm(q)===norm(n);
+}
 export function observeGroupMembership(phone:string,participants:ReadonlyArray<{phone:string}>):GroupMembership {
   const target=normalizeIdentityPhone(phone);
   if(!target || participants.length===0)return 'unknown';
@@ -22,9 +33,11 @@ export function observeGroupMembership(phone:string,participants:ReadonlyArray<{
 }
 export function canSelectHgIdentity(row: {
   publisherId: string | null; hgVerified: boolean; inboundVerified: boolean; eligible: boolean;
+  membershipAuthority: MembershipAuthority; groupMembership: GroupMembership;
   matchType: string; hasPhoneMismatch: boolean; isVerified2FA: boolean;
 }): boolean {
-  return !!row.publisherId && row.hgVerified === true && row.inboundVerified === true && row.eligible === true &&
+  const authorityOk = row.membershipAuthority === 'hg' ? row.hgVerified === true : row.membershipAuthority === 'rvm' && row.groupMembership === 'present';
+  return !!row.publisherId && authorityOk && row.inboundVerified === true && row.eligible === true &&
     row.matchType === 'EXACT_PHONE' && !row.hasPhoneMismatch && !row.isVerified2FA;
 }
 type Publisher = {id:string; data?: {funcao?:string;phone?:string;contact_phone?:string;isServing?:boolean}};
