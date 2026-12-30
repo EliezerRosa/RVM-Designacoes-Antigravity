@@ -7,6 +7,8 @@ import { supabase } from '../lib/supabase';
 import { runGovernanceApproveWhatsAppIdentity } from '../core/actions/identityGovernanceHandlers';
 import type { ActionActorContext } from '../core/actions/types';
 import { createWhatsAppAutoServiceFromEnv } from './whatsappAutoService';
+import { canSelectHgIdentity, normalizeIdentityPhone, observeGroupMembership, type HgIdentityCandidate, type GroupMembership } from './hgIdentityMembership';
+import { notifyHgIdentityDiscrepancy } from './hgIdentityMembershipAlert';
 
 export interface WaGroupParticipant {
     phone: string;
@@ -36,6 +38,10 @@ export interface ReconciliationItem {
     hasRespondedLink: boolean;
     status: 'SYNCED' | 'PHONE_UPDATE_NEEDED' | 'PENDING_2FA' | 'UNMATCHED_WA';
     selected: boolean;
+    hgVerified: boolean;
+    inboundVerified: boolean;
+    eligible: boolean;
+    groupMembership: GroupMembership;
 }
 
 function normalizePhone(phone: string): string {
@@ -187,6 +193,13 @@ export const zapiGroupSyncService = {
     /**
      * Busca os membros do grupo do WhatsApp especificado no Z-API via Backend (Edge Function) ou cliente.
      */
+    async getConfiguredIdentityGroup(): Promise<string> {
+        const {data,error}=await supabase.from('app_settings').select('value').eq('key','zapi_group_id').maybeSingle();
+        const id=typeof data?.value==='string'?data.value.trim():'';
+        if(error || !id)throw new Error('Grupo WhatsApp oficial não configurado ou indisponível.');
+        return id;
+    },
+
     async fetchGroupParticipants(groupQuery: string = 'Congregação Parque Jacaraípe'): Promise<{ groupName: string; participants: WaGroupParticipant[] }> {
         // 1. Tentar primeiro via Backend Edge Function (send-whatsapp) ou provider padrão do ambiente
         let waService = createWhatsAppAutoServiceFromEnv();
@@ -215,15 +228,23 @@ export const zapiGroupSyncService = {
     /**
      * Reconcilia a lista de participantes do grupo WhatsApp com os publicadores e perfis do RVM.
      */
-    async reconcileWithRvm(participants: WaGroupParticipant[]): Promise<ReconciliationItem[]> {
+    async reconcileWithRvm(participants: WaGroupParticipant[], groupChecked = true): Promise<ReconciliationItem[]> {
         // 1. Carregar publicadores do RVM
         // Nota: rm.publishers (schema RM/Glide) NÃO possui coluna phone e seu id é
         // um uuid próprio (não o mesmo id text de public.publishers) — não serve
         // como fonte de telefone, por isso não é consultado aqui.
-        const { data: pubs } = await supabase.from('publishers').select('*');
+        const { data: pubs, error: publisherError } = await supabase.from('publishers').select('*');
+        if (publisherError) throw new Error(publisherError.message);
+        const { data: candidateData, error: candidateError } = await supabase.rpc('admin_list_whatsapp_identity_candidates');
+        if (candidateError || !Array.isArray(candidateData)) throw new Error(candidateError?.message || 'Consulta HG indisponível.');
+        const candidates = candidateData as HgIdentityCandidate[];
+        const byIdentity = new Map(candidates.map(c => [JSON.stringify([c.publisher_id,c.profile_id]), c]));
+        const candidateFor = (publisherId: string | null, profileId: string | null) =>
+            publisherId ? byIdentity.get(JSON.stringify([String(publisherId),profileId])) : undefined;
 
         // 2. Carregar perfis de acesso (profiles)
-        const { data: profiles } = await supabase.from('profiles').select('*');
+        const { data: profiles, error: profileError } = await supabase.from('profiles').select('*');
+        if (profileError) throw new Error(profileError.message);
 
         const pubMapByPhone = new Map<string, any>();
         const pubMapByName = new Map<string, any>();
@@ -281,13 +302,13 @@ export const zapiGroupSyncService = {
 
         // Pre-popula publicadores já casados por telefone exato
         participants.forEach(p => {
-            const cleanP = normalizePhone(p.phone);
+            const cleanP = normalizeIdentityPhone(p.phone);
             const matchedPub = pubMapByPhone.get(cleanP);
             if (matchedPub) assignedPubIds.add(String(matchedPub.id));
         });
 
         participants.forEach((p, idx) => {
-            const cleanP = normalizePhone(p.phone);
+            const cleanP = normalizeIdentityPhone(p.phone);
             const waDispPhone = formatPhoneDisplay(cleanP);
 
             const { displayName: rawWaName, pushName, isPushName } = cleanParticipantName(p);
@@ -344,6 +365,7 @@ export const zapiGroupSyncService = {
                 respondedPhones.has(cleanP) ||
                 (profileEmail ? respondedEmails.has(profileEmail.toLowerCase().trim()) : false);
 
+            const candidate = candidateFor(pubId, profileId);
             let status: ReconciliationItem['status'] = 'UNMATCHED_WA';
             let selected = false;
 
@@ -379,8 +401,38 @@ export const zapiGroupSyncService = {
                 hasRespondedLink,
                 status,
                 selected,
+                hgVerified: candidate?.hg_verified === true,
+                inboundVerified: candidate?.inbound_verified === true,
+                eligible: candidate?.eligible === true,
+                groupMembership: cleanP ? 'present' : 'unknown',
             });
         });
+
+        // HG é a autoridade de pertencimento. O grupo é observação complementar:
+        // não confundir um telefone aproximado do grupo com uma presença confirmada.
+        const exactGroupPhones = new Set(participants.map(p => normalizeIdentityPhone(p.phone)).filter(Boolean));
+        const existingExact = new Set(items.filter(i => i.matchType === 'EXACT_PHONE' && !i.hasPhoneMismatch).map(i=>i.publisherId));
+        for (const candidate of candidates) {
+            // A ampliação é restrita a perfis existentes, pendentes e com prova de entrada.
+            // Pré-aprovações antigas e cadastro de novos usuários não são ampliados.
+            if (!candidate.profile_id || !candidate.hg_verified || !candidate.inbound_verified || existingExact.has(candidate.publisher_id)) continue;
+            const pub = (pubs || []).find(p => String(p.id) === String(candidate.publisher_id));
+            const prof = (profiles || []).find(f => f.id === candidate.profile_id);
+            if (!pub || !prof || prof.whatsapp_verified === true) continue;
+            const rvmPhone = pub.data?.phone || pub.data?.contact_phone || '';
+            const cleanPhone = normalizeIdentityPhone(rvmPhone);
+            if (!cleanPhone || exactGroupPhones.has(cleanPhone)) continue;
+            items.push({
+                id: 'hg-' + candidate.publisher_id + '-' + candidate.profile_id,
+                waPhone: '', cleanPhone, waName: groupChecked ? 'Ausente do grupo atual' : 'Grupo não conferido',
+                isPushName:false, publisherId:candidate.publisher_id, publisherName:pub.data?.name || null,
+                rvmPhone, rvmDispPhone:formatPhoneDisplay(cleanPhone), hasPhoneMismatch:false,
+                matchType:'EXACT_PHONE', profileId:candidate.profile_id, profileEmail:prof.email || null,
+                isVerified2FA:false, hasRespondedLink:respondedPubIds.has(candidate.publisher_id),
+                status:'PENDING_2FA',selected:false,hgVerified:true,inboundVerified:true,
+                eligible:candidate.eligible === true,groupMembership:groupChecked ? 'absent' : 'unknown',
+            });
+        }
 
         // Ordena colocando pendências (2FA e telefone desatualizado) no topo
         items.sort((a, b) => {
@@ -402,20 +454,41 @@ export const zapiGroupSyncService = {
      * consumida automaticamente pelas RPCs `sync_profile_publisher_link()` /
      * `admin_link_profile_to_publisher()` assim que o profile vier a existir.
      */
-    async executeSync(selectedItems: ReconciliationItem[], actor: ActionActorContext, confirmed: boolean): Promise<{ updatedPublishers: number; updatedProfiles: number; preapproved: number; errors: string[] }> {
-        const result = { updatedPublishers: 0, updatedProfiles: 0, preapproved: 0, errors: [] as string[] };
+    async executeSync(selectedItems: ReconciliationItem[], actor: ActionActorContext, confirmed: boolean): Promise<{ updatedPublishers: number; updatedProfiles: number; preapproved: number; errors: string[]; alertWarnings: string[]; alertsSent: number }> {
+        const result = { updatedPublishers: 0, updatedProfiles: 0, preapproved: 0, errors: [] as string[], alertWarnings: [] as string[], alertsSent: 0 };
         if (selectedItems.length !== 1 || !confirmed || !actor.isAdmin) {
             result.errors.push('Selecione e confirme individualmente um contato como administrador técnico.');
             return result;
         }
         const item = selectedItems[0];
-        if (!item.publisherId || item.matchType !== 'EXACT_PHONE' || item.hasPhoneMismatch || ![10,11].includes(item.cleanPhone.length) || normalizePhone(item.rvmPhone || '') !== item.cleanPhone) {
+        if (!item.publisherId || !canSelectHgIdentity(item) || ![10,11].includes(item.cleanPhone.length) || normalizeIdentityPhone(item.rvmPhone || '') !== item.cleanPhone) {
             result.errors.push('Vínculo ou telefone não inequívoco. Revise o cadastro antes de aprovar.');
             return result;
         }
         const approved = await runGovernanceApproveWhatsAppIdentity({ publisherId: item.publisherId, profileId: item.profileId, phone: item.cleanPhone }, actor, { confirmed });
         if (!approved.ok || !approved.data) result.errors.push(approved.error || 'Aprovação rejeitada pelo banco.');
-        else if (approved.data.status === 'verified') result.updatedProfiles = 1;
+        else if (approved.data.status === 'verified') {
+            result.updatedProfiles = 1;
+            if (item.groupMembership !== 'present') {
+                // Only a new, confirmed server approval may generate a divergence alert.
+                // The RPC's already_verified result never re-sends.
+                try {
+                    // Refresh the official group immediately before a personal message.
+                    // A stale snapshot or unresolved LID cannot establish absence.
+                    let currentGroup: GroupMembership = 'unknown';
+                    try {
+                        const official = await this.getConfiguredIdentityGroup();
+                        const fresh = await this.fetchGroupParticipants(official);
+                        currentGroup = observeGroupMembership(item.cleanPhone, fresh.participants);
+                    } catch { /* unknown, not absent */ }
+                    const alert = await notifyHgIdentityDiscrepancy(item.publisherId, item.publisherName || 'Publicador', currentGroup, item.cleanPhone);
+                    result.alertWarnings = alert.warnings;
+                    result.alertsSent = alert.sent;
+                } catch {
+                    result.alertWarnings.push('2FA aprovado; alerta Z-API não confirmado. Conferir manualmente.');
+                }
+            }
+        }
         else if (approved.data.status === 'preapproved') result.preapproved = 1;
         return result;
     },

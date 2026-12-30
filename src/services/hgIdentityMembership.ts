@@ -1,0 +1,102 @@
+export type GroupMembership = 'present' | 'absent' | 'unknown';
+export interface HgIdentityCandidate {
+  publisher_id: string;
+  profile_id: string | null;
+  hg_verified: boolean;
+  inbound_verified: boolean;
+  eligible: boolean;
+}
+export function normalizeIdentityPhone(raw: unknown): string {
+  if (typeof raw !== 'string' || !raw.trim() || /@g\.us|@lid|-group/i.test(raw)) return '';
+  let digits = raw.replace(/\D/g, '');
+  if ([12,13].includes(digits.length) && digits.startsWith('55')) digits=digits.slice(2);
+  return [10,11].includes(digits.length) ? digits : '';
+}
+// Exact phone presence is positive evidence even in a partially resolved group.
+export function observeGroupMembership(phone:string,participants:ReadonlyArray<{phone:string}>):GroupMembership {
+  const target=normalizeIdentityPhone(phone);
+  if(!target || participants.length===0)return 'unknown';
+  const normalized=participants.map(p=>normalizeIdentityPhone(p.phone));
+  if(normalized.includes(target))return 'present';
+  return normalized.every(Boolean)?'absent':'unknown';
+}
+export function canSelectHgIdentity(row: {
+  publisherId: string | null; hgVerified: boolean; inboundVerified: boolean; eligible: boolean;
+  matchType: string; hasPhoneMismatch: boolean; isVerified2FA: boolean;
+}): boolean {
+  return !!row.publisherId && row.hgVerified === true && row.inboundVerified === true && row.eligible === true &&
+    row.matchType === 'EXACT_PHONE' && !row.hasPhoneMismatch && !row.isVerified2FA;
+}
+type Publisher = {id:string; data?: {funcao?:string;phone?:string;contact_phone?:string;isServing?:boolean}};
+type Admin = {publisher_id?:string|null;phone?:string|null};
+export type AlertRole = 'Admin'|'SRVM'|'Ajd'|'CS:CCA'|'CS:SEC'|'CS:SS';
+const normalizeRole=(s:string|undefined)=>(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
+const roles: Record<string,AlertRole> = {
+  'superintendente da reuniao vida e ministerio':'SRVM',
+  'ajudante do superintendente da reuniao vida e ministerio':'Ajd',
+  'coordenador do corpo de anciaos':'CS:CCA',
+  'secretario':'CS:SEC',
+  'superintendente de servico':'CS:SS',
+};
+export function resolveIdentityAlertRecipients(publishers:Publisher[], admins:Admin[], configuredAdminPhones:unknown[]=[]){
+  const phones=new Map<string, Set<AlertRole>>();
+  const covered=new Set<AlertRole>();
+  const add=(raw:unknown,role:AlertRole)=>{
+    const phone=normalizeIdentityPhone(raw);
+    if(!phone)return;
+    covered.add(role);
+    const existing=phones.get(phone)||new Set<AlertRole>(); existing.add(role); phones.set(phone,existing);
+  };
+  for(const p of publishers){
+    if(p.data?.isServing===false)continue;
+    const role=roles[normalizeRole(p.data?.funcao)];
+    if(role)add(p.data?.phone||p.data?.contact_phone,role);
+  }
+  for(const admin of admins){
+    const pub=publishers.find(p=>String(p.id)===String(admin.publisher_id));
+    add(pub?.data?.phone||pub?.data?.contact_phone||admin.phone,'Admin');
+  }
+  for(const raw of configuredAdminPhones)add(raw,'Admin');
+  const required:AlertRole[]=['Admin','SRVM','Ajd','CS:CCA','CS:SEC','CS:SS'];
+  return {recipients:[...phones].map(([phone,roleSet])=>({phone,roles:[...roleSet]})),missing:required.filter(r=>!covered.has(r))};
+}
+export async function dispatchHgIdentityAlert(
+  name:string, group:GroupMembership, recipients:ReturnType<typeof resolveIdentityAlertRecipients>,
+  send:(phone:string, message:string)=>Promise<{success:boolean;messageId?:string;error?:string}>,
+  log:(phone:string,status:string,messageId?:string,kind?:'leadership'|'publisher')=>Promise<void>,
+  publisherPhone?:string,
+): Promise<{sent:number;warnings:string[]}>{
+  if(group==='present')return {sent:0,warnings:[]};
+  const warnings=recipients.missing.map(r=>'Destinatário não localizado: '+r);
+  const msg='RVM | Governança de identidade\n'+name+': vínculo HG confirmado e aprovação individual 2FA efetuada com evidência de identidade e telefone. '+
+    (group==='absent'?'Não localizado no grupo WhatsApp consultado.':'Consulta ao grupo WhatsApp indisponível.')+
+    ' HG prevaleceu. Favor conferir a composição do grupo; nenhuma alteração no cadastro ou grupo foi realizada.';
+  let sent=0;
+  const ownPhone=group==='absent'?normalizeIdentityPhone(publisherPhone):'';
+  if(group==='absent'&&!ownPhone) warnings.push('Telefone do próprio publicador não confirmado para orientação.');
+  for(const recipient of recipients.recipients){
+    // If the target also holds a leadership role, send the personal guidance once.
+    if(ownPhone && recipient.phone===ownPhone)continue;
+    let state='INCERTO', messageId:string|undefined;
+    try{
+      const result=await send(recipient.phone,msg);
+      messageId=result.messageId;
+      if(result.success && messageId){state='SUCCESS';sent++;}
+      else if(!result.success){state='ERROR';}
+      if(state!=='SUCCESS') warnings.push('Entrega não confirmada para '+recipient.roles.join('/'));
+    }catch{warnings.push('Entrega não confirmada para '+recipient.roles.join('/'));}
+    try{await log(recipient.phone,state,messageId,'leadership');}catch{warnings.push('Registro Z-API não confirmado para '+recipient.roles.join('/'));}
+  }
+  if(ownPhone){
+    let status='INCERTO', messageId:string|undefined;
+    try{
+      const result=await send(ownPhone,'RVM | Orientação\nSeu vínculo com a congregação foi confirmado no Hourglass e o acesso 2FA foi aprovado. Não localizamos seu número no grupo WhatsApp da congregação consultado. Por favor, fale com o Secretário (SEC) ou Coordenador do Corpo de Anciãos (CCA) para conferirem sua inclusão. Obrigado!');
+      messageId=result.messageId;
+      if(result.success && messageId){status='SUCCESS';sent++;}
+      else if(!result.success)status='ERROR';
+      if(status!=='SUCCESS') warnings.push('Orientação ao próprio publicador não confirmada.');
+    }catch{warnings.push('Orientação ao próprio publicador não confirmada.');}
+    try{await log(ownPhone,status,messageId,'publisher');}catch{warnings.push('Registro da orientação ao publicador não confirmado.');}
+  }
+  return {sent,warnings};
+}

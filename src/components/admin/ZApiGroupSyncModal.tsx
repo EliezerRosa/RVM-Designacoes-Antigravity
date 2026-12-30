@@ -8,6 +8,7 @@ import { createPortal } from 'react-dom';
 import { useAuth } from '../../context/AuthContext';
 import type { ActionActorContext } from '../../core/actions/types';
 import { zapiGroupSyncService, type ReconciliationItem } from '../../services/zapiGroupSyncService';
+import { canSelectHgIdentity, normalizeIdentityPhone } from '../../services/hgIdentityMembership';
 
 interface ZApiGroupSyncModalProps {
     isOpen: boolean;
@@ -17,10 +18,11 @@ interface ZApiGroupSyncModalProps {
 export function ZApiGroupSyncModal({ isOpen, onClose }: ZApiGroupSyncModalProps) {
     const { guard } = useAdminGovernanceCommand();
     const { profile, isAdmin } = useAuth();
-    const [groupInput, setGroupInput] = useState('Congregação Parque Jacaraípe');
+    const [groupInput, setGroupInput] = useState('Grupo oficial configurado no RVM');
     const [loading, setLoading] = useState(false);
     const [syncing, setSyncing] = useState(false);
     const [items, setItems] = useState<ReconciliationItem[]>([]);
+    const [groupObservation, setGroupObservation] = useState('');
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
     const [resultMsg, setResultMsg] = useState<string | null>(null);
 
@@ -72,16 +74,29 @@ export function ZApiGroupSyncModal({ isOpen, onClose }: ZApiGroupSyncModalProps)
     });
 
     const handleFetchMembers = async () => {
-        if (!groupInput.trim()) return;
         setLoading(true);
         setErrorMsg(null);
         setResultMsg(null);
 
         try {
-            const { participants } = await zapiGroupSyncService.fetchGroupParticipants(groupInput.trim());
+            let participants: import('../../services/zapiGroupSyncService').WaGroupParticipant[] = [];
+            let groupChecked = false;
+            try {
+                const groupId=await zapiGroupSyncService.getConfiguredIdentityGroup();
+                const observation = await zapiGroupSyncService.fetchGroupParticipants(groupId);
+                setGroupInput(observation.groupName);
+                participants = observation.participants;
+                // A resposta vazia não é prova de ausência.
+                groupChecked = participants.length > 0 && participants.every(p=>!!normalizeIdentityPhone(p.phone));
+                setGroupObservation(groupChecked ? 'Grupo WhatsApp conferido: ' + observation.groupName :
+                    'Grupo WhatsApp consultado: ' + observation.groupName + '. Ausência inconclusiva se houver números não identificáveis.');
+            } catch {
+                setGroupInput('Grupo oficial não conferido');
+                setGroupObservation('Grupo WhatsApp não pôde ser conferido. HG continua prioritário.');
+            }
 
             const [reconciled, pubList] = await Promise.all([
-                zapiGroupSyncService.reconcileWithRvm(participants),
+                zapiGroupSyncService.reconcileWithRvm(participants, groupChecked),
                 zapiGroupSyncService.getAllPublishers()
             ]);
             setItems(reconciled);
@@ -113,6 +128,7 @@ export function ZApiGroupSyncModal({ isOpen, onClose }: ZApiGroupSyncModalProps)
                 hasPhoneMismatch: true,
                 status: 'PHONE_UPDATE_NEEDED',
                 profileId: null, profileEmail: null, isVerified2FA: false,
+                hgVerified: false, inboundVerified: false, eligible: false,
                 selected: false,
                 matchType: 'NAME_MATCH'
             };
@@ -121,7 +137,7 @@ export function ZApiGroupSyncModal({ isOpen, onClose }: ZApiGroupSyncModalProps)
 
     const toggleSelectItem = (id: string) => {
         if (syncing) return;
-        setItems(prev => prev.map(item => ({ ...item, selected: item.id === id && !item.selected && item.matchType === 'EXACT_PHONE' && !item.hasPhoneMismatch && !item.isVerified2FA })));
+        setItems(prev => prev.map(item => ({ ...item, selected: item.id === id && !item.selected && canSelectHgIdentity(item) })));
     };
 
     const toggleSelectAll = (select: boolean) => {
@@ -133,7 +149,10 @@ export function ZApiGroupSyncModal({ isOpen, onClose }: ZApiGroupSyncModalProps)
         const selectedItems = items.filter(i => i.selected);
         if (selectedItems.length !== 1 || !isAdmin || profile?.role !== 'admin') return;
 
-        if (!confirm('Confirma a aprovação individual de '+ selectedItems[0].publisherName+'? Confira identidade e telefone. O DAV e o banco validarão a evidência recebida.')) {
+        const target = selectedItems[0];
+        if (!canSelectHgIdentity(target)) return;
+        const warning = target.groupMembership === 'present' ? '' : ' A divergência do grupo será alertada por Z-API ao Admin, SRVM, Ajudante e CS após aprovação; se ausente, o publicador receberá orientação para procurar SEC/CCA.';
+        if (!confirm('Confirma a aprovação individual de '+ target.publisherName+'? Confira identidade e telefone. O DAV e o banco validarão HG e a evidência recebida.' + warning)) {
             return;
         }
 
@@ -144,7 +163,7 @@ export function ZApiGroupSyncModal({ isOpen, onClose }: ZApiGroupSyncModalProps)
         try {
             console.log(`[ZApiGroupSyncModal] Iniciando sincronização de ${selectedItems.length} contato(s) selecionado(s)...`);
             const actor: ActionActorContext = {isAdmin:true,actorPublisherId:profile.publisher_id ?? null,capabilities:new Set(['governance.permissions','governance.ui.classic_rvm'])};
-            const { updatedPublishers, updatedProfiles, preapproved, errors } = await zapiGroupSyncService.executeSync(selectedItems, actor, true);
+            const { updatedPublishers, updatedProfiles, preapproved, errors, alertWarnings, alertsSent } = await zapiGroupSyncService.executeSync(selectedItems, actor, true);
             if (errors.length) { setErrorMsg(errors.join('; ')); return; }
 
             let msg = `✅ Aprovação conferida pelo banco! ${updatedPublishers} telefones de publicadores atualizados, ${updatedProfiles} acessos 2FA liberados agora`;
@@ -152,6 +171,8 @@ export function ZApiGroupSyncModal({ isOpen, onClose }: ZApiGroupSyncModalProps)
                 msg += ` e ${preapproved} pré-aprovados (liberação somente após vínculo Google inequívoco)`;
             }
             msg += '.';
+            if (alertsSent) msg += ' Alertas Z-API confirmados: ' + alertsSent + '.';
+            if (alertWarnings.length) msg += ' Atenção: ' + alertWarnings.join('; ');
             if (errors.length > 0) {
                 msg += ` (${errors.length} avisos. Veja o console)`;
                 console.warn('[ZApiGroupSyncModal] Avisos na sincronização:', errors);
@@ -197,6 +218,7 @@ export function ZApiGroupSyncModal({ isOpen, onClose }: ZApiGroupSyncModalProps)
                     hasPhoneMismatch: true,
                     status: 'PHONE_UPDATE_NEEDED',
                     profileId: null, profileEmail: null, isVerified2FA: false,
+                    hgVerified: false, inboundVerified: false, eligible: false,
                     selected: false,
                     matchType: 'NAME_MATCH'
                 };
@@ -222,7 +244,7 @@ export function ZApiGroupSyncModal({ isOpen, onClose }: ZApiGroupSyncModalProps)
                                 Sincronizar Contatos via Grupo WhatsApp
                             </h2>
                             <p style={{ margin: 0, fontSize: '0.8rem', color: '#94a3b8' }}>
-                                Evidência WhatsApp e aprovação individual pelo DAV
+                                HG prioritário • Grupo WhatsApp complementar • Aprovação individual pelo DAV
                             </p>
                         </div>
                     </div>
@@ -268,14 +290,14 @@ export function ZApiGroupSyncModal({ isOpen, onClose }: ZApiGroupSyncModalProps)
                 {/* Input de Busca do Grupo */}
                 <div style={{ background: '#0f172a', padding: '14px', borderRadius: '8px', border: '1px solid #334155', marginBottom: '16px' }}>
                     <label style={{ display: 'block', fontSize: '0.85rem', color: '#cbd5e1', fontWeight: 600, marginBottom: '6px' }}>
-                        Nome do Grupo no WhatsApp ou ID:
+                        Grupo WhatsApp oficial (configuração Z-API):
                     </label>
                     <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
                         <input
                             type="text"
                             value={groupInput}
-                            onChange={e => setGroupInput(e.target.value)}
-                            placeholder="Ex: Congregação Parque Jacaraípe"
+                            readOnly
+                            aria-label="Grupo WhatsApp oficial"
                             style={{ ...inputStyle, flex: 1, minWidth: '220px' }}
                         />
                         <button
@@ -314,13 +336,14 @@ export function ZApiGroupSyncModal({ isOpen, onClose }: ZApiGroupSyncModalProps)
                             </div>
                         )}
 
+                        <p role="status" style={{color:'#a5b4fc',fontSize:'0.82rem'}}>{groupObservation} • Pertencimento confirmado no HG não substitui a prova de telefone, e-mail e interação recebida.</p>
                         {/* Campo de Pesquisa Interativa / Filtro por Nome ou Número (ex: 8889, Gerson) */}
                         <div style={{ marginBottom: '10px' }}>
                             <input
                                 type="text"
                                 value={searchFilter}
                                 onChange={e => setSearchFilter(e.target.value)}
-                                placeholder="🔍 Pesquisar por número ou nome no grupo (ex: 8889, Gerson, Jacaraípe)..."
+                                placeholder="Pesquisar por nome ou número no HG / grupo WhatsApp..."
                                 style={{
                                     width: '100%',
                                     padding: '8px 12px',
@@ -365,7 +388,7 @@ export function ZApiGroupSyncModal({ isOpen, onClose }: ZApiGroupSyncModalProps)
                                             const q = searchFilter.toLowerCase().trim();
                                             return (
                                                 (item.waName || '').toLowerCase().includes(q) ||
-                                                (item.waPhone || '').toLowerCase().includes(q) ||
+                                                (item.waPhone || '').toLowerCase().includes(q) || (item.rvmDispPhone || '').toLowerCase().includes(q) ||
                                                 (item.publisherName || '').toLowerCase().includes(q) ||
                                                 (item.profileEmail || '').toLowerCase().includes(q)
                                             );
@@ -377,7 +400,7 @@ export function ZApiGroupSyncModal({ isOpen, onClose }: ZApiGroupSyncModalProps)
                                                     type="checkbox"
                                                     checked={item.selected}
                                                     onChange={() => toggleSelectItem(item.id)}
-                                                    disabled={syncing || item.matchType !== 'EXACT_PHONE' || item.hasPhoneMismatch || item.isVerified2FA}
+                                                    disabled={syncing || !canSelectHgIdentity(item)}
                                                     style={{ cursor: 'pointer', width: '16px', height: '16px' }}
                                                 />
                                             </td>
@@ -401,7 +424,7 @@ export function ZApiGroupSyncModal({ isOpen, onClose }: ZApiGroupSyncModalProps)
                                                     )}
                                                 </div>
                                                 <div style={{ fontSize: '0.78rem', color: '#38bdf8', marginTop: '2px' }}>
-                                                    📱 Grupo: {item.waPhone}
+                                                    {item.groupMembership === 'present' ? '📱 Grupo: ' + item.waPhone : 'Sem número confirmado no grupo'}
                                                 </div>
                                                 {item.hasRespondedLink && (
                                                     <div
@@ -508,6 +531,11 @@ export function ZApiGroupSyncModal({ isOpen, onClose }: ZApiGroupSyncModalProps)
                                             </td>
                                             <td style={{ padding: '10px 12px' }}>
                                                 {renderStatusBadge(item.status)}
+                                                <div style={{fontSize:'0.75rem',marginTop:4,color:item.hgVerified?'#86efac':'#fbbf24'}}>
+                                                    HG: {item.hgVerified?'confirmado':'não confirmado / retido'}
+                                                </div>
+                                                <div style={{fontSize:'0.75rem',color:'#cbd5e1'}}>WhatsApp: {item.groupMembership==='present'?'grupo atual':item.groupMembership==='absent'?'fora do grupo':'não conferido'}</div>
+                                                {!item.isVerified2FA && !item.eligible && <div style={{fontSize:'0.75rem',color:'#fbbf24'}}>Sem evidência inequívoca para aprovar</div>}
                                             </td>
                                         </tr>
                                     ))}
