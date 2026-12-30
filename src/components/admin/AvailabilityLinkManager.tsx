@@ -1,3 +1,4 @@
+import { useAdminGovernanceCommand } from './useAdminGovernanceCommand';
 /**
  * AvailabilityLinkManager — Admin UI para gerenciar tokens de acesso individual
  * ao portal de disponibilidade de publicadores.
@@ -31,6 +32,7 @@ function buildAvailabilityUrl(token: string): string {
 
 // ── Component ─────────────────────────────────────────────────────────────────
 export function AvailabilityLinkManager({ adminEmail }: { adminEmail?: string }) {
+    const { guard } = useAdminGovernanceCommand();
     const [tokens, setTokens] = useState<AvailabilityToken[]>([]);
     const [publishers, setPublishers] = useState<Publisher[]>([]);
     const [loading, setLoading] = useState(true);
@@ -62,7 +64,7 @@ export function AvailabilityLinkManager({ adminEmail }: { adminEmail?: string })
     };
 
     // ── Generate new token ────────────────────────────────────────────────
-    const handleGenerate = async () => {
+    const handleGenerate = guard('governance.manageAvailabilityLink', 'Confirma gerar o link selecionado?', async () => {
         if (!selectedPublisherId) return;
         const pub = publishers.find(p => p.id === selectedPublisherId);
         if (!pub) return;
@@ -92,11 +94,10 @@ export function AvailabilityLinkManager({ adminEmail }: { adminEmail?: string })
         } finally {
             setSaving(false);
         }
-    };
+    });
 
     // ── Revoke ────────────────────────────────────────────────────────────
-    const handleRevoke = async (token: string) => {
-        if (!confirm('Revogar este link? O publicador não conseguirá mais acessar com este link.')) return;
+    const handleRevoke = guard('governance.manageAvailabilityLink', 'Confirma revogar este link?', async (token: string) => {
         try {
             const target = tokens.find(t => t.token === token);
             await persist(tokens.map(t => t.token === token ? { ...t, active: false } : t));
@@ -111,10 +112,10 @@ export function AvailabilityLinkManager({ adminEmail }: { adminEmail?: string })
         } catch (err) {
             console.error('[AvailabilityLinkManager] Revoke error:', err);
         }
-    };
+    });
 
     // ── Re-activate ───────────────────────────────────────────────────────
-    const handleReactivate = async (token: string) => {
+    const handleReactivate = guard('governance.manageAvailabilityLink', 'Confirma reativar este link?', async (token: string) => {
         try {
             const target = tokens.find(t => t.token === token);
             await persist(tokens.map(t => t.token === token ? { ...t, active: true } : t));
@@ -129,11 +130,10 @@ export function AvailabilityLinkManager({ adminEmail }: { adminEmail?: string })
         } catch (err) {
             console.error('[AvailabilityLinkManager] Reactivate error:', err);
         }
-    };
+    });
 
     // ── Delete (permanent) ────────────────────────────────────────────────
-    const handleDelete = async (token: string) => {
-        if (!confirm('Excluir permanentemente este link?')) return;
+    const handleDelete = guard('governance.manageAvailabilityLink', 'Confirma excluir permanentemente este link?', async (token: string) => {
         try {
             const target = tokens.find(t => t.token === token);
             await persist(tokens.filter(t => t.token !== token));
@@ -148,7 +148,7 @@ export function AvailabilityLinkManager({ adminEmail }: { adminEmail?: string })
         } catch (err) {
             console.error('[AvailabilityLinkManager] Delete error:', err);
         }
-    };
+    });
 
     // ── Copy URL ──────────────────────────────────────────────────────────
     const handleCopy = async (token: string) => {

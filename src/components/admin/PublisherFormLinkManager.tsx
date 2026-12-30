@@ -1,3 +1,4 @@
+import { useAdminGovernanceCommand } from './useAdminGovernanceCommand';
 /**
  * PublisherFormLinkManager — Admin UI para gerenciar tokens de acesso ao
  * formulário de atualização em lote de publicadores.
@@ -83,6 +84,7 @@ function rowToToken(r: DbRow): FormToken {
 
 // ── Component ─────────────────────────────────────────────────────────────────
 export function PublisherFormLinkManager({ adminEmail }: { adminEmail?: string }) {
+    const { guard } = useAdminGovernanceCommand();
     const [tokens, setTokens] = useState<FormToken[]>([]);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
@@ -200,7 +202,7 @@ export function PublisherFormLinkManager({ adminEmail }: { adminEmail?: string }
     };
 
     // ── Generate new token ────────────────────────────────────────────────
-    const handleGenerate = async () => {
+    const handleGenerate = guard('governance.managePublisherFormLink', 'Confirma gerar o link selecionado?', async () => {
         if (!newLabel.trim()) return;
         setSaving(true);
         try {
@@ -238,11 +240,10 @@ export function PublisherFormLinkManager({ adminEmail }: { adminEmail?: string }
         } finally {
             setSaving(false);
         }
-    };
+    });
 
     // ── Revoke token ──────────────────────────────────────────────────────
-    const handleRevoke = async (token: string) => {
-        if (!confirm('Revogar este link? Quem tiver o link não conseguirá mais acessar.')) return;
+    const handleRevoke = guard('governance.managePublisherFormLink', 'Confirma revogar este link?', async (token: string) => {
         try {
             const target = tokens.find(t => t.token === token);
             const { error } = await supabase
@@ -262,10 +263,10 @@ export function PublisherFormLinkManager({ adminEmail }: { adminEmail?: string }
         } catch (err) {
             console.error('[LinkManager] Revoke error:', err);
         }
-    };
+    });
 
     // ── Re-activate token ─────────────────────────────────────────────────
-    const handleReactivate = async (token: string) => {
+    const handleReactivate = guard('governance.managePublisherFormLink', 'Confirma reativar este link?', async (token: string) => {
         try {
             const target = tokens.find(t => t.token === token);
             const { error } = await supabase
@@ -285,11 +286,10 @@ export function PublisherFormLinkManager({ adminEmail }: { adminEmail?: string }
         } catch (err) {
             console.error('[LinkManager] Reactivate error:', err);
         }
-    };
+    });
 
     // ── Delete token (permanent) ──────────────────────────────────────────
-    const handleDelete = async (token: string) => {
-        if (!confirm('Excluir permanentemente este link?')) return;
+    const handleDelete = guard('governance.managePublisherFormLink', 'Confirma excluir permanentemente este link?', async (token: string) => {
         try {
             const target = tokens.find(t => t.token === token);
             const { error } = await supabase
@@ -309,7 +309,7 @@ export function PublisherFormLinkManager({ adminEmail }: { adminEmail?: string }
         } catch (err) {
             console.error('[LinkManager] Delete error:', err);
         }
-    };
+    });
 
     // ── Copy URL ──────────────────────────────────────────────────────────
     const handleCopy = async (token: string) => {

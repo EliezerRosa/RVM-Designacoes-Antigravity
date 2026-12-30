@@ -1,3 +1,4 @@
+import { useAdminGovernanceCommand } from './useAdminGovernanceCommand';
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../../lib/supabase';
 import { ProfileLinksPanel } from './ProfileLinksPanel';
@@ -48,6 +49,7 @@ interface HealthStats {
 type TabType = 'auth_logs' | 'transactions' | '2fa_requests' | 'links';
 
 export function AuthLogsPanel() {
+    const { guard } = useAdminGovernanceCommand();
   const [activeTab, setActiveTab] = useState<TabType>('auth_logs');
   const [authLogs, setAuthLogs] = useState<AuthLog[]>([]);
   const [transactions, setTransactions] = useState<TransactionLog[]>([]);
@@ -56,8 +58,8 @@ export function AuthLogsPanel() {
   const [isLoading, setIsLoading] = useState(false);
   const [sending2FA, setSending2FA] = useState<Record<string, boolean>>({});
 
-  const handleResend2FA = async (req: AuthRequest) => {
-    if (!req.phone || !req.code) return;
+  const handleResend2FA = guard('governance.resendAuthChallenge', 'Confirma reenviar este código ao WhatsApp do perfil?', async (req: AuthRequest) => {
+    if (!req.phone || !req.code || req.status !== 'pending' || !req.expires_at || new Date(req.expires_at).getTime() <= Date.now()) { alert('Solicitação ausente ou expirada. Peça ao usuário um novo código.'); return; }
     
     setSending2FA(prev => ({ ...prev, [req.id]: true }));
     try {
@@ -77,7 +79,7 @@ export function AuthLogsPanel() {
     } finally {
       setSending2FA(prev => ({ ...prev, [req.id]: false }));
     }
-  };
+  });
 
   const fetchData = useCallback(async () => {
     setIsLoading(true);

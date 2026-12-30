@@ -1,3 +1,4 @@
+import { useAdminGovernanceCommand } from './useAdminGovernanceCommand';
 import { useState, useEffect } from 'react';
 import { zapiGroupSyncService } from '../../services/zapiGroupSyncService';
 import { supabase } from '../../lib/supabase';
@@ -9,6 +10,7 @@ interface PublisherItem {
 }
 
 export function ZApiMemberSearchPanel() {
+    const { guard } = useAdminGovernanceCommand();
     const [searchQuery, setSearchQuery] = useState('');
     const groupName = 'Congregação Parque Jacaraípe';
     const [loading, setLoading] = useState(false);
@@ -143,7 +145,7 @@ export function ZApiMemberSearchPanel() {
         }
     };
 
-    const handleBindAndSave = async (waPhone: string, pubId: string) => {
+    const handleBindAndSave = guard('governance.correctPublisherPhone', 'Confirma corrigir somente o telefone cadastral, sem aprovar 2FA?', async (waPhone: string, pubId: string) => {
         const pub = publishers.find(p => p.id === pubId);
         if (!pub) return;
 
@@ -159,10 +161,12 @@ export function ZApiMemberSearchPanel() {
                 : waPhone;
 
             // 1. Atualiza o cadastro do publicador no Supabase
-            const { data: currentPub } = await supabase.from('publishers').select('data').eq('id', pub.id).single();
+            const { data: currentPub, error: readErr } = await supabase.from('publishers').select('data').eq('id', pub.id).single();
+            if (readErr || !currentPub) throw new Error(readErr?.message || 'Cadastro ausente.');
             const updatedData = { ...(currentPub?.data || {}), phone: formattedPhone, contact_phone: formattedPhone };
 
-            await supabase.from('publishers').update({ data: updatedData }).eq('id', pub.id);
+            const {data: saved, error: saveErr} = await supabase.from('publishers').update({ data: updatedData }).eq('id', pub.id).select('id').single();
+            if (saveErr || saved?.id !== pub.id) throw new Error(saveErr?.message || 'Cadastro não atualizado.');
 
             // Nota: rm.publishers (schema RM/Glide) não possui coluna phone e seu id
             // é um uuid próprio (não o mesmo id text de public.publishers), por isso
@@ -180,9 +184,9 @@ export function ZApiMemberSearchPanel() {
         } finally {
             setLoading(false);
         }
-    };
+    });
 
-    const handleRunBackendRobot = async () => {
+    const handleRunBackendRobot = guard('governance.runZApiRobot', 'Confirma consultar e preparar sugestões de cadastro? Nenhum vínculo será gravado automaticamente.', async () => {
         setLoading(true);
         setActionMsg(null);
         try {
@@ -206,7 +210,7 @@ export function ZApiMemberSearchPanel() {
         } finally {
             setLoading(false);
         }
-    };
+    });
 
     const copyWaWebScript = () => {
         const scriptCode = `(function(){const d=document.querySelector('div[role="dialog"]');if(!d){console.warn('Abra "Pesquisar membros" no WhatsApp Web');return}const items=d.querySelectorAll('div[role="listitem"]');items.forEach(i=>{const t=i.innerText;if(t.includes('~')){console.log('📌 Perfil WA:',t)}});})();`;

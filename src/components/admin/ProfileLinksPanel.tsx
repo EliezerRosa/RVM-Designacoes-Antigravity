@@ -1,3 +1,4 @@
+import { useAdminGovernanceCommand } from './useAdminGovernanceCommand';
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../../lib/supabase';
 import { api } from '../../services/api';
@@ -35,6 +36,7 @@ function formatError(e: unknown): string {
 }
 
 export function ProfileLinksPanel() {
+    const { run } = useAdminGovernanceCommand();
     const [links, setLinks] = useState<ProfileLink[]>([]);
     const [publishers, setPublishers] = useState<Publisher[]>([]);
     const [loading, setLoading] = useState(false);
@@ -112,10 +114,10 @@ export function ProfileLinksPanel() {
 
         setBusyProfile(profileId);
         try {
-            const { data, error } = await supabase.rpc('admin_link_profile_to_publisher', {
+            const { data, error } = await run('governance.linkProfile', () => supabase.rpc('admin_link_profile_to_publisher', {
                 p_profile_id: profileId,
                 p_publisher_id: target.id,
-            });
+            }), true);
             if (error) throw error;
             const result = (data || {}) as { success?: boolean; error?: string };
             if (!result.success) {
@@ -141,9 +143,9 @@ export function ProfileLinksPanel() {
         if (!confirm(`Desvincular ${profileEmail} do publicador?`)) return;
         setBusyProfile(profileId);
         try {
-            const { data, error } = await supabase.rpc('admin_unlink_profile', {
+            const { data, error } = await run('governance.unlinkProfile', () => supabase.rpc('admin_unlink_profile', {
                 p_profile_id: profileId,
-            });
+            }), true);
             if (error) throw error;
             const result = (data || {}) as { success?: boolean; error?: string };
             if (!result.success) {
@@ -163,9 +165,9 @@ export function ProfileLinksPanel() {
         if (!confirm(`Excluir permanentemente a conta de acesso de ${profileEmail}?\n\nIsso apagará o login da conta Google do sistema. Ele precisará fazer login novamente para criar um novo registro do zero.`)) return;
         setBusyProfile(profileId);
         try {
-            const { data, error } = await supabase.rpc('admin_delete_user_completely', {
+            const { data, error } = await run('governance.deleteProfile', () => supabase.rpc('admin_delete_user_completely', {
                 p_profile_id: profileId,
-            });
+            }), true);
             if (error) throw error;
             const result = (data || {}) as { success?: boolean; error?: string };
             if (!result.success) {
@@ -192,9 +194,9 @@ export function ProfileLinksPanel() {
 
         setBusyProfile(profileId);
         try {
-            const { data, error } = await supabase.rpc('admin_reset_user_security', {
+            const { data, error } = await run('governance.resetUserSecurity', () => supabase.rpc('admin_reset_user_security', {
                 target_user_id: profileId,
-            });
+            }), true);
             if (error) throw error;
             const result = (data || {}) as { success?: boolean; error?: string; target_email?: string; webauthn_keys_removed?: number; auth_requests_removed?: number };
             if (!result.success) {

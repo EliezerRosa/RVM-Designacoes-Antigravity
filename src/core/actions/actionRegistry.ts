@@ -15,6 +15,33 @@
 import type { AtomicActionSpec } from './types';
 
 export const ATOMIC_ACTIONS: readonly AtomicActionSpec[] = [
+    { actionId: 'governance.setAuthMode', title: 'Alterar modo global de autenticação', domain: 'governance', kind: 'command', requiredCapability: 'governance.permissions', scopeRule: 'technical_admin', risk: 'high', requiresConfirmation: true, uiExposure: { shells: ['classic_rvm'] } },
+    { actionId: 'governance.linkProfile', title: 'Vincular conta Google ao publicador', domain: 'governance', kind: 'command', requiredCapability: 'governance.permissions', scopeRule: 'technical_admin', risk: 'high', requiresConfirmation: true, rpcName: 'admin_link_profile_to_publisher', uiExposure: { shells: ['classic_rvm'] } },
+    { actionId: 'governance.unlinkProfile', title: 'Desvincular conta Google', domain: 'governance', kind: 'command', requiredCapability: 'governance.permissions', scopeRule: 'technical_admin', risk: 'high', requiresConfirmation: true, rpcName: 'admin_unlink_profile', uiExposure: { shells: ['classic_rvm'] } },
+    { actionId: 'governance.deleteProfile', title: 'Excluir conta de acesso sem vínculo', domain: 'governance', kind: 'command', requiredCapability: 'governance.permissions', scopeRule: 'technical_admin', risk: 'high', requiresConfirmation: true, rpcName: 'admin_delete_user_completely', uiExposure: { shells: ['classic_rvm'] } },
+    { actionId: 'governance.resetUserSecurity', title: 'Resetar segurança do perfil', domain: 'governance', kind: 'command', requiredCapability: 'governance.permissions', scopeRule: 'technical_admin', risk: 'high', requiresConfirmation: true, rpcName: 'admin_reset_user_security', uiExposure: { shells: ['classic_rvm'] } },
+    { actionId: 'governance.resendAuthChallenge', title: 'Reenviar código 2FA pendente', domain: 'governance', kind: 'command', requiredCapability: 'governance.permissions', scopeRule: 'technical_admin', risk: 'high', requiresConfirmation: true, uiExposure: { shells: ['classic_rvm'] } },
+    { actionId: 'governance.changePermissionPolicy', title: 'Alterar política de permissão', domain: 'governance', kind: 'command', requiredCapability: 'governance.permissions', scopeRule: 'technical_admin', risk: 'high', requiresConfirmation: true, uiExposure: { shells: ['classic_rvm'] } },
+    { actionId: 'governance.changePermissionOverride', title: 'Alterar exceção de permissão', domain: 'governance', kind: 'command', requiredCapability: 'governance.permissions', scopeRule: 'technical_admin', risk: 'high', requiresConfirmation: true, uiExposure: { shells: ['classic_rvm'] } },
+    { actionId: 'governance.configureZApi', title: 'Configurar automação e credenciais Z-API', domain: 'governance', kind: 'command', requiredCapability: 'governance.integrations', scopeRule: 'technical_admin', risk: 'high', requiresConfirmation: true, uiExposure: { shells: ['classic_rvm'] } },
+    { actionId: 'governance.runZApiRobot', title: 'Executar enriquecimento de cadastros Z-API', domain: 'governance', kind: 'command', requiredCapability: 'governance.integrations', scopeRule: 'technical_admin', risk: 'high', requiresConfirmation: true, uiExposure: { shells: ['classic_rvm'] } },
+    { actionId: 'governance.correctPublisherPhone', title: 'Corrigir telefone cadastral', domain: 'governance', kind: 'command', requiredCapability: 'governance.permissions', scopeRule: 'technical_admin', risk: 'high', requiresConfirmation: true, uiExposure: { shells: ['classic_rvm'] } },
+    { actionId: 'governance.triggerReminders', title: 'Acionar fila de lembretes existente', domain: 'governance', kind: 'command', requiredCapability: 'governance.integrations', scopeRule: 'technical_admin', risk: 'high', requiresConfirmation: true, uiExposure: { shells: ['classic_rvm'] } },
+    { actionId: 'governance.dispatchOnboarding', title: 'Enviar convite VIP existente', domain: 'governance', kind: 'command', requiredCapability: 'governance.integrations', scopeRule: 'technical_admin', risk: 'high', requiresConfirmation: true, uiExposure: { shells: ['classic_rvm'] } },
+    { actionId: 'governance.managePublisherFormLink', title: 'Gerenciar link de formulário', domain: 'governance', kind: 'command', requiredCapability: 'governance.permissions', scopeRule: 'technical_admin', risk: 'high', requiresConfirmation: true, uiExposure: { shells: ['classic_rvm'] } },
+    { actionId: 'governance.manageAvailabilityLink', title: 'Gerenciar link de disponibilidade', domain: 'governance', kind: 'command', requiredCapability: 'governance.permissions', scopeRule: 'technical_admin', risk: 'high', requiresConfirmation: true, uiExposure: { shells: ['classic_rvm'] } },
+    { actionId: 'governance.manageAssignmentsPortal', title: 'Gerenciar token ou bloqueio do portal', domain: 'governance', kind: 'command', requiredCapability: 'governance.permissions', scopeRule: 'technical_admin', risk: 'high', requiresConfirmation: true, uiExposure: { shells: ['classic_rvm'] } },
+
+    {
+        actionId: 'governance.approveWhatsAppIdentity',
+        title: 'Aprovar individualmente identidade WhatsApp com evidência verificável',
+        domain: 'governance', kind: 'command',
+        requiredCapability: 'governance.permissions', scopeRule: 'technical_admin',
+        risk: 'high', requiresConfirmation: true,
+        rpcName: 'admin_reconcile_whatsapp_identity',
+        uiExposure: { shells: ['classic_rvm'] },
+    },
+
     // =========================================================================
     // 1. DIRETÓRIO SOBERANO (M0–M2 — RPCs transacionais já ativas em produção)
     // =========================================================================

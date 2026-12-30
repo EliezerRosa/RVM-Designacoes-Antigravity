@@ -1,3 +1,4 @@
+import { useAdminGovernanceCommand } from './useAdminGovernanceCommand';
 /**
  * MyAssignmentsPortalManager — Admin panel to manage publisher portal tokens.
  *
@@ -83,6 +84,7 @@ interface Props {
 }
 
 export function MyAssignmentsPortalManager({ adminEmail: _adminEmail }: Props) {
+    const { guard, run } = useAdminGovernanceCommand();
     const [rows,            setRows]            = useState<PublisherPortalTokenRow[]>([]);
     const [loading,         setLoading]         = useState(false);
     const [bulkRunning,     setBulkRunning]      = useState(false);
@@ -131,7 +133,7 @@ export function MyAssignmentsPortalManager({ adminEmail: _adminEmail }: Props) {
 
     // ── Global block ──────────────────────────────────────────────────────────
 
-    const handleToggleGlobalBlock = async () => {
+    const handleToggleGlobalBlock = guard('governance.manageAssignmentsPortal', 'Confirma alterar o bloqueio global do portal?', async () => {
         setGlobalSaving(true);
         const next = !globalBlocked;
         const ok = await setGlobalPortalBlock(next);
@@ -142,17 +144,17 @@ export function MyAssignmentsPortalManager({ adminEmail: _adminEmail }: Props) {
             showToast('Falha ao alterar bloqueio global.');
         }
         setGlobalSaving(false);
-    };
+    });
 
     // ── Bulk generate ─────────────────────────────────────────────────────────
 
-    const handleBulkGenerate = async () => {
+    const handleBulkGenerate = guard('governance.manageAssignmentsPortal', 'Confirma gerar tokens faltantes para todos os publicadores elegíveis?', async () => {
         setBulkRunning(true);
         const count = await bulkGeneratePortalTokens();
         showToast(`${count} token(s) gerado(s).`);
         await loadData();
         setBulkRunning(false);
-    };
+    });
 
     // ── Copy link ─────────────────────────────────────────────────────────────
 
@@ -161,7 +163,8 @@ export function MyAssignmentsPortalManager({ adminEmail: _adminEmail }: Props) {
         try {
             let tok = row.token;
             if (!tok) {
-                const result = await getOrCreatePortalToken(row.publisher_id);
+                if (!confirm('Este publicador ainda não tem link. Confirma gerar um token?')) return;
+                const result = await run('governance.manageAssignmentsPortal',()=>getOrCreatePortalToken(row.publisher_id),true);
                 if (!result) throw new Error('token not created');
                 tok = result.token;
                 await loadData();
@@ -179,7 +182,7 @@ export function MyAssignmentsPortalManager({ adminEmail: _adminEmail }: Props) {
 
     // ── Regenerate token ──────────────────────────────────────────────────────
 
-    const handleRegenerate = async (row: PublisherPortalTokenRow) => {
+    const handleRegenerate = guard('governance.manageAssignmentsPortal', 'Confirma regenerar o token do publicador, invalidando o anterior?', async (row: PublisherPortalTokenRow) => {
         if (!confirm(`Regenerar token de ${row.publisher_name}? O link anterior será invalidado e o email vinculado será desfeito.`)) return;
         setRegenId(row.publisher_id);
         try {
@@ -193,7 +196,7 @@ export function MyAssignmentsPortalManager({ adminEmail: _adminEmail }: Props) {
         } finally {
             setRegenId(null);
         }
-    };
+    });
 
     // ── Block / unblock ───────────────────────────────────────────────────────
 
@@ -201,7 +204,9 @@ export function MyAssignmentsPortalManager({ adminEmail: _adminEmail }: Props) {
         if (row.is_blocked) {
             // Unblock directly (no reason needed)
             (async () => {
-                const ok = await setPublisherPortalBlock(row.publisher_id, false);
+                if (!confirm('Confirma desbloquear este portal individual?')) return;
+                let ok = false;
+                try { ok = await run('governance.manageAssignmentsPortal',()=>setPublisherPortalBlock(row.publisher_id, false),true); } catch(e) { showToast(String(e)); return; }
                 if (ok) showToast(`${row.publisher_name} desbloqueado(a).`);
                 else showToast('Falha ao desbloquear.');
                 await loadData();
@@ -212,7 +217,7 @@ export function MyAssignmentsPortalManager({ adminEmail: _adminEmail }: Props) {
         }
     };
 
-    const confirmBlock = async () => {
+    const confirmBlock = guard('governance.manageAssignmentsPortal', 'Confirma bloquear este portal individual?', async () => {
         if (!blockDialog) return;
         setBlockSaving(true);
         const ok = await setPublisherPortalBlock(blockDialog.publisherId, true, blockReason || undefined);
@@ -221,7 +226,7 @@ export function MyAssignmentsPortalManager({ adminEmail: _adminEmail }: Props) {
         setBlockDialog(null);
         setBlockSaving(false);
         await loadData();
-    };
+    });
 
     // ── Filter ────────────────────────────────────────────────────────────────
 

@@ -61,7 +61,6 @@ export const UiAccessManager: React.FC = () => {
   const [grantMode, setGrantMode] = useState<'grant' | 'revoke'>('grant');
   const [pending, setPending] = useState<PendingChange | null>(null);
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
-  const [syncCfg, setSyncCfg] = useState<SyncGovernanceConfig | null>(null);
 
   const actor = useMemo<ActionActorContext>(() => {
     const caps = new Set<CanonicalCapabilityKey>();
@@ -86,10 +85,9 @@ export const UiAccessManager: React.FC = () => {
     if (!actor.isAdmin) return;
     setLoading(true);
     try {
-      const [dirRes, uiRes, syncRes] = await Promise.all([
+      const [dirRes, uiRes] = await Promise.all([
         runDirectoryListUnified(actor, { shell: 'classic_rvm' }),
         runGovernanceListUiAccess(actor, { shell: 'classic_rvm' }),
-        runGovernanceGetSyncConfig({}, actor, { shell: 'classic_rvm' }),
       ]);
       if (dirRes.ok && dirRes.data) {
         setPublishers(dirRes.data);
@@ -98,9 +96,6 @@ export const UiAccessManager: React.FC = () => {
         setGrants(uiRes.data);
       } else if (!uiRes.ok) {
         setFeedback({ kind: 'err', text: uiRes.error || 'Falha ao consultar concessões de UI.' });
-      }
-      if (syncRes.ok && syncRes.data) {
-        setSyncCfg(syncRes.data);
       }
     } finally {
       setLoading(false);
@@ -189,48 +184,6 @@ export const UiAccessManager: React.FC = () => {
         <code>governance.ui.*</code>) <strong>não</strong> amplia as permissões internas do usuário —
         dentro da UI, cada aba/botão continua filtrado pelas suas capabilities de domínio (Nível 2) sob
         trava dura SQL V-6.
-      </div>
-
-      <div
-        style={{
-          background: '#0f172a',
-          border: '1px solid rgba(56,189,248,0.45)',
-          borderRadius: '10px',
-          padding: '12px 16px',
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '12px',
-        }}
-      >
-        <div style={{ fontSize: '0.84rem', color: '#e2e8f0', lineHeight: 1.45 }}>
-          <strong style={{ color: '#7dd3fc' }}>Console Sync Local (Exclusivo Admin Técnico)</strong>
-          <div style={{ color: '#94a3b8', fontSize: '0.78rem', marginTop: '2px' }}>
-            Status bidirecional:{' '}
-            <strong style={{ color: syncCfg?.enabled ? '#4ade80' : '#fbbf24' }}>
-              {syncCfg?.enabled ? 'ATIVO' : 'PAUSADO'}
-            </strong>{' '}
-            · Modo: <code>{syncCfg?.mode ?? 'dry_run'}</code> · Gestão completa da chave na aba Governança da UI 4.
-          </div>
-        </div>
-        <a
-          href={syncCfg?.localConsoleUrl || 'http://localhost:4610'}
-          target="_blank"
-          rel="noopener noreferrer"
-          style={{
-            padding: '7px 14px',
-            borderRadius: '8px',
-            background: '#0284c7',
-            color: '#ffffff',
-            fontWeight: 600,
-            fontSize: '0.82rem',
-            textDecoration: 'none',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {syncCfg?.localConsoleLabel || 'Console Sync Local'} ↗
-        </a>
       </div>
 
       {feedback && (
@@ -505,3 +458,59 @@ export const UiAccessManager: React.FC = () => {
     </div>
   );
 };
+
+export function SyncGovernanceSummary() {
+  const { profile, isAdmin } = useAuth();
+  const [syncCfg, setSyncCfg] = useState<SyncGovernanceConfig | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let active=true;
+    if (!isAdmin || profile?.role !== 'admin') { setError('Acesso restrito ao Administrador Técnico.'); return; }
+    const actor: ActionActorContext = {isAdmin:true,actorPublisherId:profile.publisher_id ?? null,capabilities:new Set(['governance.integrations','governance.ui.classic_rvm'])};
+    void runGovernanceGetSyncConfig({}, actor, {shell:'classic_rvm'}).then(res=>{if(active){if(res.ok && res.data)setSyncCfg(res.data);else setError(res.error || 'Falha ao consultar Sync.');}});
+    return ()=>{active=false;};
+  },[isAdmin,profile?.role,profile?.publisher_id]);
+  if(error) return <p role="alert" style={{padding:16}}>{error}</p>;
+  if(!syncCfg) return <p style={{padding:16}}>Consultando estado DAV do Sync...</p>;
+  return <div style={{padding:16}}><div
+        style={{
+          background: '#0f172a',
+          border: '1px solid rgba(56,189,248,0.45)',
+          borderRadius: '10px',
+          padding: '12px 16px',
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '12px',
+        }}
+      >
+        <div style={{ fontSize: '0.84rem', color: '#e2e8f0', lineHeight: 1.45 }}>
+          <strong style={{ color: '#7dd3fc' }}>Console Sync Local (Exclusivo Admin Técnico)</strong>
+          <div style={{ color: '#94a3b8', fontSize: '0.78rem', marginTop: '2px' }}>
+            Status bidirecional:{' '}
+            <strong style={{ color: syncCfg?.enabled ? '#4ade80' : '#fbbf24' }}>
+              {syncCfg?.enabled ? 'ATIVO' : 'PAUSADO'}
+            </strong>{' '}
+            · Modo: <code>{syncCfg?.mode ?? 'dry_run'}</code> · Gestão completa da chave na aba Governança da UI 4.
+          </div>
+        </div>
+        <a
+          href={syncCfg?.localConsoleUrl || 'http://localhost:4610'}
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{
+            padding: '7px 14px',
+            borderRadius: '8px',
+            background: '#0284c7',
+            color: '#ffffff',
+            fontWeight: 600,
+            fontSize: '0.82rem',
+            textDecoration: 'none',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {syncCfg?.localConsoleLabel || 'Console Sync Local'} ↗
+        </a>
+      </div></div>;
+}

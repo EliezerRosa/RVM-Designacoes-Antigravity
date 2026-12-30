@@ -1,3 +1,4 @@
+import { useAdminGovernanceCommand } from './useAdminGovernanceCommand';
 /**
  * PermissionManager — Admin UI for permission_policies & user_permission_overrides
  * 
@@ -165,6 +166,7 @@ const chipStyle = (active: boolean): React.CSSProperties => ({
 // ===== Component =====
 
 export function PermissionManager() {
+    const { guard } = useAdminGovernanceCommand();
     const [policies, setPolicies] = useState<PermissionPolicy[]>([]);
     const [overrides, setOverrides] = useState<UserOverride[]>([]);
     const [roles, setRoles] = useState<CongregationRole[]>([]);
@@ -224,7 +226,7 @@ export function PermissionManager() {
 
     // ===== Policy CRUD =====
 
-    const savePolicy = async (policy: Partial<PermissionPolicy> & { id?: string }) => {
+    const savePolicy = guard('governance.changePermissionPolicy', 'Confirma salvar a política de permissão?', async (policy: Partial<PermissionPolicy> & { id?: string }) => {
         const isNew = !policy.id;
         const payload = {
             target_condition: policy.target_condition || null,
@@ -246,34 +248,33 @@ export function PermissionManager() {
             const { error } = await supabase.from('permission_policies').insert(payload);
             if (error) { setMsg({ text: `Erro: ${error.message}`, type: 'error' }); return; }
         } else {
-            const { error } = await supabase.from('permission_policies').update(payload).eq('id', policy.id);
+            const { error } = await supabase.from('permission_policies').update(payload).eq('id', policy.id).select('id').single();
             if (error) { setMsg({ text: `Erro: ${error.message}`, type: 'error' }); return; }
         }
         setMsg({ text: isNew ? 'Política criada!' : 'Política atualizada!', type: 'success' });
         setEditingPolicy(null);
         await loadPolicies();
-    };
+    });
 
-    const deletePolicy = async (id: string) => {
-        if (!window.confirm('Tem certeza que deseja excluir esta política?')) return;
-        const { error } = await supabase.from('permission_policies').delete().eq('id', id);
+    const deletePolicy = guard('governance.changePermissionPolicy', 'Confirma excluir a política de permissão?', async (id: string) => {
+        const { error } = await supabase.from('permission_policies').delete().eq('id', id).select('id').single();
         if (error) { setMsg({ text: `Erro: ${error.message}`, type: 'error' }); return; }
         setMsg({ text: 'Política excluída.', type: 'success' });
         await loadPolicies();
-    };
+    });
 
-    const togglePolicyActive = async (id: string, currentActive: boolean) => {
+    const togglePolicyActive = guard('governance.changePermissionPolicy', 'Confirma alterar a ativação da política?', async (id: string, currentActive: boolean) => {
         const { error } = await supabase
             .from('permission_policies')
             .update({ is_active: !currentActive, updated_at: new Date().toISOString() })
-            .eq('id', id);
+            .eq('id', id).select('id').single();
         if (error) { setMsg({ text: `Erro: ${error.message}`, type: 'error' }); return; }
         await loadPolicies();
-    };
+    });
 
     // ===== Override CRUD =====
 
-    const saveOverride = async (override: Partial<UserOverride> & { profile_id: string; id?: string }) => {
+    const saveOverride = guard('governance.changePermissionOverride', 'Confirma salvar a exceção de permissão individual?', async (override: Partial<UserOverride> & { profile_id: string; id?: string }) => {
         const isNew = !override.id;
         const payload = {
             profile_id: override.profile_id,
@@ -293,21 +294,20 @@ export function PermissionManager() {
             const { error } = await supabase.from('user_permission_overrides').insert(payload);
             if (error) { setMsg({ text: `Erro: ${error.message}`, type: 'error' }); return; }
         } else {
-            const { error } = await supabase.from('user_permission_overrides').update(payload).eq('id', override.id);
+            const { error } = await supabase.from('user_permission_overrides').update(payload).eq('id', override.id).select('id').single();
             if (error) { setMsg({ text: `Erro: ${error.message}`, type: 'error' }); return; }
         }
         setMsg({ text: isNew ? 'Override criado!' : 'Override atualizado!', type: 'success' });
         setEditingOverride(null);
         await loadOverrides();
-    };
+    });
 
-    const deleteOverride = async (id: string) => {
-        if (!window.confirm('Tem certeza que deseja excluir este override?')) return;
-        const { error } = await supabase.from('user_permission_overrides').delete().eq('id', id);
+    const deleteOverride = guard('governance.changePermissionOverride', 'Confirma excluir a exceção individual?', async (id: string) => {
+        const { error } = await supabase.from('user_permission_overrides').delete().eq('id', id).select('id').single();
         if (error) { setMsg({ text: `Erro: ${error.message}`, type: 'error' }); return; }
         setMsg({ text: 'Override excluído.', type: 'success' });
         await loadOverrides();
-    };
+    });
 
     // ===== Render =====
 

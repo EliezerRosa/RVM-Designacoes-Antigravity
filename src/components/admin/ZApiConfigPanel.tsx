@@ -1,3 +1,4 @@
+import { useAdminGovernanceCommand } from './useAdminGovernanceCommand';
 import { useEffect, useState } from 'react';
 import { api } from '../../services/api';
 import { supabase } from '../../lib/supabase';
@@ -8,6 +9,7 @@ import { AutomationScheduleModal } from './AutomationScheduleModal';
 import { PushSubscribeButton } from '../PushSubscribeButton';
 
 export function ZApiConfigPanel() {
+    const { guard } = useAdminGovernanceCommand();
     const [isActive, setIsActive] = useState(false);
     const [groupId, setGroupId] = useState('');
     const [loading, setLoading] = useState(true);
@@ -16,7 +18,6 @@ export function ZApiConfigPanel() {
     const [message, setMessage] = useState('');
     
     const [isModalOpen, setIsModalOpen] = useState(false);
-    const [isSyncGroupModalOpen, setIsSyncGroupModalOpen] = useState(false);
     const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
 
     useEffect(() => {
@@ -37,7 +38,7 @@ export function ZApiConfigPanel() {
         }
     };
 
-    const handleSave = async () => {
+    const handleSave = guard('governance.configureZApi', 'Confirma salvar a configuração da Z-API?', async () => {
         try {
             setSaving(true);
             setMessage('');
@@ -51,10 +52,9 @@ export function ZApiConfigPanel() {
         } finally {
             setSaving(false);
         }
-    };
+    });
 
-    const handleTriggerCron = async () => {
-        if (!confirm('Deseja forçar o motor de lembretes diários agora? Ele calculará pendências D-9, D-7, D-2 e encherá a fila do WhatsApp.')) return;
+    const handleTriggerCron = guard('governance.triggerReminders', 'Confirma acionar a fila de lembretes reais agora?', async () => {
         try {
             setTriggeringCron(true);
             const { error } = await supabase.functions.invoke('cron-whatsapp-reminders');
@@ -67,7 +67,7 @@ export function ZApiConfigPanel() {
         } finally {
             setTriggeringCron(false);
         }
-    };
+    });
 
     if (loading) return <div>Carregando configurações...</div>;
 
@@ -118,23 +118,6 @@ export function ZApiConfigPanel() {
             <hr style={{ borderColor: '#334155', margin: '40px 0' }} />
             
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '20px' }}>
-                {/* Sincronização por Grupo WhatsApp */}
-                <div style={{ padding: '20px', background: '#1e293b', borderRadius: '8px', border: '1px solid #334155' }}>
-                    <h3 style={{ margin: '0 0 10px 0', color: '#25d366', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        💬 Sincronização via Grupo do WhatsApp
-                    </h3>
-                    <p style={{ color: '#94a3b8', marginBottom: '20px', lineHeight: 1.5, fontSize: '0.9rem' }}>
-                        Conecta ao grupo <strong>"Congregação Parque Jacaraípe"</strong> via Z-API, lê os telefones de todos os membros e sincroniza em lote com os publicadores no RVM, pré-aprovando o 2FA.
-                    </p>
-                    
-                    <button 
-                        onClick={() => setIsSyncGroupModalOpen(true)}
-                        style={{ padding: '12px 20px', background: '#25d366', color: '#000', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold', fontSize: '0.9rem' }}
-                    >
-                        👥 Abrir Sincronizador de Grupo Z-API
-                    </button>
-                </div>
-
                 {/* Carga Inicial Convite VIP */}
                 <div style={{ padding: '20px', background: '#1e293b', borderRadius: '8px', border: '1px solid #334155' }}>
                     <h3 style={{ margin: '0 0 10px 0', color: '#f59e0b', display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -189,15 +172,32 @@ export function ZApiConfigPanel() {
                 isOpen={isModalOpen} 
                 onClose={() => setIsModalOpen(false)} 
             />
-
-            <ZApiGroupSyncModal
-                isOpen={isSyncGroupModalOpen}
-                onClose={() => setIsSyncGroupModalOpen(false)}
-            />
             
             {isScheduleModalOpen && (
                 <AutomationScheduleModal onClose={() => setIsScheduleModalOpen(false)} />
             )}
         </div>
     );
+}
+
+export function ZApiApprovalPanel() {
+ const [isSyncGroupModalOpen, setIsSyncGroupModalOpen] = useState(false);
+ return <div style={{padding:16}}>                {/* Sincronização por Grupo WhatsApp */}
+                <div style={{ padding: '20px', background: '#1e293b', borderRadius: '8px', border: '1px solid #334155' }}>
+                    <h3 style={{ margin: '0 0 10px 0', color: '#25d366', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        💬 Sincronização via Grupo do WhatsApp
+                    </h3>
+                    <p style={{ color: '#94a3b8', marginBottom: '20px', lineHeight: 1.5, fontSize: '0.9rem' }}>
+                        Conecta ao grupo <strong>"Congregação Parque Jacaraípe"</strong> via Z-API, lê os telefones de todos os membros e confere o vínculo com os publicadores no RVM. A aprovação é individual e exige evidência de interação e identidade inequívoca.
+                    </p>
+
+                    <button
+                        onClick={() => setIsSyncGroupModalOpen(true)}
+                        style={{ padding: '12px 20px', background: '#25d366', color: '#000', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold', fontSize: '0.9rem' }}
+                    >
+                        👥 Abrir Sincronizador de Grupo Z-API
+                    </button>
+                </div>
+
+<ZApiGroupSyncModal isOpen={isSyncGroupModalOpen} onClose={()=>setIsSyncGroupModalOpen(false)} /></div>;
 }

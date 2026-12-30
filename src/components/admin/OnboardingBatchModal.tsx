@@ -1,3 +1,4 @@
+import { useAdminGovernanceCommand } from './useAdminGovernanceCommand';
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { supabase } from '../../lib/supabase';
@@ -15,6 +16,7 @@ interface OnboardingBatchModalProps {
 }
 
 export function OnboardingBatchModal({ isOpen, onClose }: OnboardingBatchModalProps) {
+    const { guard } = useAdminGovernanceCommand();
     const [targets, setTargets] = useState<PublisherTarget[]>([]);
     const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
     const [loading, setLoading] = useState(false);
@@ -68,7 +70,7 @@ export function OnboardingBatchModal({ isOpen, onClose }: OnboardingBatchModalPr
             
             setTargets(eligible);
             // Auto-select all by default
-            setSelectedIds(new Set(eligible.map(e => e.id)));
+            setSelectedIds(new Set());
         } catch (error) {
             console.error('Erro ao carregar publicadores elegíveis:', error);
             setLogs(['❌ Falha ao buscar lista do servidor.']);
@@ -95,7 +97,7 @@ export function OnboardingBatchModal({ isOpen, onClose }: OnboardingBatchModalPr
         setSelectedIds(new Set());
     };
 
-    const handleDispatch = async () => {
+    const handleDispatch = guard('governance.dispatchOnboarding', 'Convites VIP são mensagens reais e só devem ser enviados aos destinatários selecionados. Confirma?', async () => {
         if (selectedIds.size === 0) return;
         if (!confirm(`Deseja disparar ${selectedIds.size} convites Z-API agora?`)) return;
 
@@ -147,7 +149,7 @@ export function OnboardingBatchModal({ isOpen, onClose }: OnboardingBatchModalPr
         
         setLogs(prev => ['🎉 Lote finalizado!', ...prev]);
         setStatus('done');
-    };
+    });
 
     if (!isOpen) return null;
 

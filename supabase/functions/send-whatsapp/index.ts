@@ -1222,6 +1222,18 @@ serve(async (req: Request) => {
 
     // ── Executar Robô de Varredura/Captura Z-API (Backend 2-Pass Deep Resolution) ──
     if (body.action === 'run-zapi-robot') {
+      const caller = await verifyCallerIsEditor(req);
+      let canScan = caller.authorized && (caller.userId === 'service-role' || caller.userId === 'headless-automation-bot');
+      if (caller.authorized && caller.userId && !canScan) {
+        const url = Deno.env.get('SUPABASE_URL') || '';
+        const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
+        if (url && key) {
+          const { data, error } = await createClient(url,key).from('profiles').select('role').eq('id',caller.userId).single();
+          canScan = !error && data?.role === 'admin';
+        }
+      }
+      if (!canScan) return new Response(JSON.stringify({success:false,error:'not_admin'}),{status:403,headers:{...getCorsHeaders(req),'Content-Type':'application/json'}});
+
       const groupQuery = body.groupQuery || body.group || 'Congregação Parque Jacaraípe';
       console.log(`[robot] Executando varredura automatizada backend (Passo 1 + Passo 2 Deep Resolution) para grupo: "${groupQuery}"`);
       
@@ -1280,58 +1292,31 @@ serve(async (req: Request) => {
         }
       }
 
-      // ── Passo 3: Auto-Binding e Gravacao automatica no Supabase Postgres ──
-      let autoBoundCount = 0;
+      // Passo 3: apenas proposta de correspondência. Não modificar cadastro por nome
+      // aproximado (nem aprovar identidade). A revisão individual ocorre pelo Admin/DAV.
+      const autoBoundCount = 0;
       try {
-        // @ts-ignore Deno.env
         const supabaseUrl = Deno.env.get('SUPABASE_URL');
-        // @ts-ignore Deno.env
-        const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_ANON_KEY');
-
+        const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
         if (supabaseUrl && supabaseKey) {
           const supabaseClient = createClient(supabaseUrl, supabaseKey);
-          const { data: pubs } = await supabaseClient.from('publishers').select('id, data');
-          
-          if (pubs && Array.isArray(pubs)) {
-            for (const p of participants) {
-              const pName = (p.name || p.pushName || p.notifyName || '').replace(/^~/, '').trim();
-              const pPhone = (p.phone || p.id || '').replace(/\D/g, '');
-              
-              if (pName && pPhone && !isPhoneString(pName)) {
-                const normName = removeAccents(pName);
-                
-                // Procura publicador por nome correspondente no RVM
-                const matchPub = pubs.find(pub => {
-                  const pubName = removeAccents(pub.data?.name || '');
-                  return pubName && (pubName.includes(normName) || normName.includes(pubName));
-                });
-
-                if (matchPub) {
-                  const currentPhone = (matchPub.data?.phone || matchPub.data?.contact_phone || '').replace(/\D/g, '');
-                  if (!currentPhone || currentPhone !== pPhone) {
-                    const rawPhone = pPhone.startsWith('55') && pPhone.length > 11 ? pPhone.slice(2) : pPhone;
-                    const formattedPhone = rawPhone.length === 11 
-                      ? `(${rawPhone.slice(0,2)}) ${rawPhone.slice(2,7)}-${rawPhone.slice(7)}`
-                      : pPhone;
-
-                    const updatedData = { ...(matchPub.data || {}), phone: formattedPhone, contact_phone: formattedPhone };
-
-                    await supabaseClient.from('publishers').update({ data: updatedData }).eq('id', matchPub.id);
-                    await supabaseClient.from('rm.publishers').update({ phone: formattedPhone }).eq('id', matchPub.id);
-                    
-                    p.matchedPubId = matchPub.id;
-                    p.matchedPubName = matchPub.data?.name;
-                    p.autoBound = true;
-                    autoBoundCount++;
-                    console.log(`[robot] Passo 3 Auto-Bound: Vinculado ${pName} (${formattedPhone}) a ${matchPub.data?.name}`);
-                  }
-                }
-              }
+          const { data: pubs } = await supabaseClient.from('publishers').select('id,data');
+          for (const p of participants) {
+            const name = removeAccents((p.name || p.pushName || p.notifyName || '').replace(/^~/, '').trim());
+            if (!name || isPhoneString(name)) continue;
+            const matches = (pubs || []).filter(pub => {
+              const pubName = removeAccents(pub.data?.name || '');
+              return pubName && (pubName.includes(name) || name.includes(pubName));
+            });
+            if (matches.length === 1) {
+              p.matchedPubId = matches[0].id;
+              p.matchedPubName = matches[0].data?.name;
+              p.autoBound = false;
             }
           }
         }
       } catch (bindErr) {
-        console.warn('[robot] Erro no Passo 3 Auto-Binding:', bindErr);
+        console.warn('[robot] Falha ao preparar sugestões de cadastro:', bindErr);
       }
 
       const finalUnresolved = participants.filter((p: any) => !p.name && !p.pushName);

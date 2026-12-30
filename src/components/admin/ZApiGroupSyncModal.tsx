@@ -1,9 +1,12 @@
+import { useAdminGovernanceCommand } from './useAdminGovernanceCommand';
 /**
  * ZApiGroupSyncModal.tsx — Modal de Sincronização de Telefones & Liberação 2FA por Grupo WhatsApp (Z-API).
  */
 
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { useAuth } from '../../context/AuthContext';
+import type { ActionActorContext } from '../../core/actions/types';
 import { zapiGroupSyncService, type ReconciliationItem } from '../../services/zapiGroupSyncService';
 
 interface ZApiGroupSyncModalProps {
@@ -12,6 +15,8 @@ interface ZApiGroupSyncModalProps {
 }
 
 export function ZApiGroupSyncModal({ isOpen, onClose }: ZApiGroupSyncModalProps) {
+    const { guard } = useAdminGovernanceCommand();
+    const { profile, isAdmin } = useAuth();
     const [groupInput, setGroupInput] = useState('Congregação Parque Jacaraípe');
     const [loading, setLoading] = useState(false);
     const [syncing, setSyncing] = useState(false);
@@ -43,7 +48,7 @@ export function ZApiGroupSyncModal({ isOpen, onClose }: ZApiGroupSyncModalProps)
     const [searchFilter, setSearchFilter] = useState('');
     const [allPublishers, setAllPublishers] = useState<Array<{ id: string; name: string; phone?: string }>>([]);
 
-    const handleSaveCreds = async () => {
+    const handleSaveCreds = guard('governance.configureZApi', 'Confirma atualizar as credenciais da integração Z-API?', async () => {
         if (!instanceId.trim() || !instanceToken.trim() || !clientToken.trim()) {
             setErrorMsg('Preencha todos os campos do Z-API: Instance ID, Instance Token e Client Token.');
             return;
@@ -64,7 +69,7 @@ export function ZApiGroupSyncModal({ isOpen, onClose }: ZApiGroupSyncModalProps)
         } finally {
             setSavingCreds(false);
         }
-    };
+    });
 
     const handleFetchMembers = async () => {
         if (!groupInput.trim()) return;
@@ -107,7 +112,8 @@ export function ZApiGroupSyncModal({ isOpen, onClose }: ZApiGroupSyncModalProps)
                 rvmDispPhone: pub.phone ? pub.phone : '(Sem telefone)',
                 hasPhoneMismatch: true,
                 status: 'PHONE_UPDATE_NEEDED',
-                selected: true,
+                profileId: null, profileEmail: null, isVerified2FA: false,
+                selected: false,
                 matchType: 'NAME_MATCH'
             };
         }));
@@ -115,7 +121,7 @@ export function ZApiGroupSyncModal({ isOpen, onClose }: ZApiGroupSyncModalProps)
 
     const toggleSelectItem = (id: string) => {
         if (syncing) return;
-        setItems(prev => prev.map(item => item.id === id ? { ...item, selected: !item.selected } : item));
+        setItems(prev => prev.map(item => ({ ...item, selected: item.id === id && !item.selected && item.matchType === 'EXACT_PHONE' && !item.hasPhoneMismatch && !item.isVerified2FA })));
     };
 
     const toggleSelectAll = (select: boolean) => {
@@ -125,9 +131,9 @@ export function ZApiGroupSyncModal({ isOpen, onClose }: ZApiGroupSyncModalProps)
 
     const handleExecuteSync = async () => {
         const selectedItems = items.filter(i => i.selected);
-        if (selectedItems.length === 0) return;
+        if (selectedItems.length !== 1 || !isAdmin || profile?.role !== 'admin') return;
 
-        if (!confirm(`Deseja sincronizar ${selectedItems.length} contatos e aprovar 2FA dos perfis vinculados?`)) {
+        if (!confirm('Confirma a aprovação individual de '+ selectedItems[0].publisherName+'? Confira identidade e telefone. O DAV e o banco validarão a evidência recebida.')) {
             return;
         }
 
@@ -137,11 +143,13 @@ export function ZApiGroupSyncModal({ isOpen, onClose }: ZApiGroupSyncModalProps)
 
         try {
             console.log(`[ZApiGroupSyncModal] Iniciando sincronização de ${selectedItems.length} contato(s) selecionado(s)...`);
-            const { updatedPublishers, updatedProfiles, preapproved, errors } = await zapiGroupSyncService.executeSync(selectedItems);
+            const actor: ActionActorContext = {isAdmin:true,actorPublisherId:profile.publisher_id ?? null,capabilities:new Set(['governance.permissions','governance.ui.classic_rvm'])};
+            const { updatedPublishers, updatedProfiles, preapproved, errors } = await zapiGroupSyncService.executeSync(selectedItems, actor, true);
+            if (errors.length) { setErrorMsg(errors.join('; ')); return; }
 
-            let msg = `✅ Sincronização concluída! ${updatedPublishers} telefones de publicadores atualizados, ${updatedProfiles} acessos 2FA liberados agora`;
+            let msg = `✅ Aprovação conferida pelo banco! ${updatedPublishers} telefones de publicadores atualizados, ${updatedProfiles} acessos 2FA liberados agora`;
             if (preapproved > 0) {
-                msg += ` e ${preapproved} pré-aprovados (serão liberados automaticamente no 1º login, pois ainda não têm perfil)`;
+                msg += ` e ${preapproved} pré-aprovados (liberação somente após vínculo Google inequívoco)`;
             }
             msg += '.';
             if (errors.length > 0) {
@@ -149,10 +157,8 @@ export function ZApiGroupSyncModal({ isOpen, onClose }: ZApiGroupSyncModalProps)
                 console.warn('[ZApiGroupSyncModal] Avisos na sincronização:', errors);
             }
             console.log(`[ZApiGroupSyncModal] Resultado: publicadores=${updatedPublishers}, perfis2FA=${updatedProfiles}, preAprovados=${preapproved}, erros=${errors.length}`);
+            await handleFetchMembers();
             setResultMsg(msg);
-
-            // Recarrega reconciliação
-            handleFetchMembers();
         } catch (err: any) {
             console.error('[ZApiGroupSyncModal] Falha ao sincronizar contatos:', err);
             setErrorMsg(err.message || 'Erro ao sincronizar contatos.');
@@ -190,44 +196,17 @@ export function ZApiGroupSyncModal({ isOpen, onClose }: ZApiGroupSyncModalProps)
                     rvmDispPhone: match.phone || '(Sem telefone)',
                     hasPhoneMismatch: true,
                     status: 'PHONE_UPDATE_NEEDED',
-                    selected: true,
+                    profileId: null, profileEmail: null, isVerified2FA: false,
+                    selected: false,
                     matchType: 'NAME_MATCH'
                 };
             }
             return item;
         }));
 
-        setResultMsg(`⚡ Auto-Resolução ativada! Clique em "Sincronizar Telefones e Aprovar 2FA" para gravar os vínculos no banco.`);
+        setResultMsg('Sugestões apenas para revisão de cadastro; não aprovam 2FA.');
     };
 
-    const handleRunRobotInModal = async () => {
-        setLoading(true);
-        setErrorMsg(null);
-        setResultMsg(null);
-
-        try {
-            setResultMsg('🤖 Robô acionado no Backend! Analisando participantes e enriquecendo perfis "Sem Nome" (ex: 8889)...');
-            const data = await zapiGroupSyncService.runBackendZApiRobot(groupInput.trim());
-            
-            if (data.participants && Array.isArray(data.participants)) {
-                const [reconciled, pubList] = await Promise.all([
-                    zapiGroupSyncService.reconcileWithRvm(data.participants),
-                    zapiGroupSyncService.getAllPublishers()
-                ]);
-                setItems(reconciled);
-                setAllPublishers(pubList);
-                const autoBoundText = data.autoBoundCount > 0 ? ` 🎉 ${data.autoBoundCount} publicador(es) vinculado(s) e gravado(s) automaticamente no banco de dados!` : '';
-                const domNotice = data.unresolvedCount > 0 ? ` 💡 (${data.unresolvedCount} contato(s) "Sem Nome" restantes. Use a barra de busca "8889" ou o seletor abaixo para vincular em 1 clique).` : '';
-                setResultMsg(`✅ Robô Backend concluído com sucesso! ${data.totalParticipants || reconciled.length} membros analisados no grupo "${data.groupName || groupInput}".${autoBoundText}${domNotice}`);
-            } else {
-                handleFetchMembers();
-            }
-        } catch (err: any) {
-            setErrorMsg('Erro ao executar robô no backend: ' + (err.message || String(err)));
-        } finally {
-            setLoading(false);
-        }
-    };
 
     return createPortal(
         <div style={modalOverlayStyle}>
@@ -243,7 +222,7 @@ export function ZApiGroupSyncModal({ isOpen, onClose }: ZApiGroupSyncModalProps)
                                 Sincronizar Contatos via Grupo WhatsApp
                             </h2>
                             <p style={{ margin: 0, fontSize: '0.8rem', color: '#94a3b8' }}>
-                                Z-API Automation & Resolução de Telefones e 2FA em Lote
+                                Evidência WhatsApp e aprovação individual pelo DAV
                             </p>
                         </div>
                     </div>
@@ -306,14 +285,6 @@ export function ZApiGroupSyncModal({ isOpen, onClose }: ZApiGroupSyncModalProps)
                         >
                             {loading ? '🔍 Buscando...' : '🔍 Buscar Membros'}
                         </button>
-                        <button
-                            onClick={handleRunRobotInModal}
-                            disabled={loading || syncing}
-                            style={{ ...btnPrimaryStyle, background: '#25d366', color: '#000' }}
-                            title="Executa a varredura e enriquecimento automatizado dos membros no Backend Z-API"
-                        >
-                            {loading ? '🤖 Robô Rodando...' : '🤖 Executar Robô Z-API (Backend)'}
-                        </button>
                     </div>
                 </div>
 
@@ -365,7 +336,7 @@ export function ZApiGroupSyncModal({ isOpen, onClose }: ZApiGroupSyncModalProps)
 
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', fontSize: '0.85rem' }}>
                             <div style={{ display: 'flex', gap: '8px' }}>
-                                <button onClick={() => toggleSelectAll(true)} style={btnSmallStyle}>Selecionar Todos</button>
+
                                 <button onClick={() => toggleSelectAll(false)} style={btnSmallStyle}>Desmarcar Todos</button>
                             </div>
                             <div style={{ display: 'flex', gap: '12px', color: '#94a3b8' }}>
@@ -406,7 +377,7 @@ export function ZApiGroupSyncModal({ isOpen, onClose }: ZApiGroupSyncModalProps)
                                                     type="checkbox"
                                                     checked={item.selected}
                                                     onChange={() => toggleSelectItem(item.id)}
-                                                    disabled={syncing}
+                                                    disabled={syncing || item.matchType !== 'EXACT_PHONE' || item.hasPhoneMismatch || item.isVerified2FA}
                                                     style={{ cursor: 'pointer', width: '16px', height: '16px' }}
                                                 />
                                             </td>
@@ -549,7 +520,7 @@ export function ZApiGroupSyncModal({ isOpen, onClose }: ZApiGroupSyncModalProps)
                 {/* Footer Action Bar */}
                 <div style={{ marginTop: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <span style={{ fontSize: '0.85rem', color: '#94a3b8' }}>
-                        {selectedCount} item(ns) selecionado(s) para sincronização.
+                        {selectedCount} contato selecionado para aprovação individual.
                     </span>
 
                     <div style={{ display: 'flex', gap: '10px' }}>
@@ -558,14 +529,14 @@ export function ZApiGroupSyncModal({ isOpen, onClose }: ZApiGroupSyncModalProps)
                         </button>
                         <button
                             onClick={handleExecuteSync}
-                            disabled={syncing || selectedCount === 0}
+                            disabled={syncing || selectedCount !== 1}
                             style={{
                                 ...btnPrimaryStyle,
                                 opacity: selectedCount === 0 || syncing ? 0.5 : 1,
                                 cursor: selectedCount === 0 || syncing ? 'not-allowed' : 'pointer',
                             }}
                         >
-                            {syncing ? 'Sincronizando...' : `⚡ Sincronizar Telefones e Aprovar 2FA (${selectedCount})`}
+                            {syncing ? 'Sincronizando...' : `⚡ Aprovar 2FA individual (${selectedCount})`}
                         </button>
                     </div>
                 </div>

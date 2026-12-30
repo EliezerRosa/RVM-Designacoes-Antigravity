@@ -4,6 +4,8 @@
  */
 
 import { supabase } from '../lib/supabase';
+import { runGovernanceApproveWhatsAppIdentity } from '../core/actions/identityGovernanceHandlers';
+import type { ActionActorContext } from '../core/actions/types';
 import { createWhatsAppAutoServiceFromEnv } from './whatsappAutoService';
 
 export interface WaGroupParticipant {
@@ -174,11 +176,12 @@ export const zapiGroupSyncService = {
      * Nota: A partir do Security Hotfix 1, apenas a Edge Function deve usar isso.
      */
     async saveZApiCredentials(creds: ZApiCredentials): Promise<void> {
-        await supabase.from('app_settings').upsert([
+        const { error } = await supabase.from('app_settings').upsert([
             { key: 'zapi_instance_id', value: creds.instanceId.trim(), updated_at: new Date().toISOString() },
             { key: 'zapi_instance_token', value: creds.instanceToken.trim(), updated_at: new Date().toISOString() },
             { key: 'zapi_client_token', value: creds.clientToken.trim(), updated_at: new Date().toISOString() },
         ], { onConflict: 'key' });
+        if (error) throw new Error(error.message);
     },
 
     /**
@@ -331,9 +334,7 @@ export const zapiGroupSyncService = {
 
             // Busca perfil de usuário associado
             let matchedProfile = pubId ? profileMapByPubId.get(String(pubId)) : null;
-            if (!matchedProfile && cleanP) {
-                matchedProfile = profileMapByPhone.get(cleanP);
-            }
+            // A phone-only match is evidence for review, not a profile link.
 
             const profileId = matchedProfile?.id || null;
             const profileEmail = matchedProfile?.email || null;
@@ -347,12 +348,12 @@ export const zapiGroupSyncService = {
             let selected = false;
 
             if (matchedPub) {
-                if (matchedProfile && !isVerified2FA) {
+                if (!isVerified2FA && matchType === 'EXACT_PHONE' && !hasPhoneMismatch) {
                     status = 'PENDING_2FA';
-                    selected = true;
+                    selected = false;
                 } else if (hasPhoneMismatch) {
                     status = 'PHONE_UPDATE_NEEDED';
-                    selected = true;
+                    selected = false;
                 } else {
                     status = 'SYNCED';
                     selected = false;
@@ -401,83 +402,22 @@ export const zapiGroupSyncService = {
      * consumida automaticamente pelas RPCs `sync_profile_publisher_link()` /
      * `admin_link_profile_to_publisher()` assim que o profile vier a existir.
      */
-    async executeSync(selectedItems: ReconciliationItem[]): Promise<{ updatedPublishers: number; updatedProfiles: number; preapproved: number; errors: string[] }> {
-        let updatedPublishers = 0;
-        let updatedProfiles = 0;
-        let preapproved = 0;
-        const errors: string[] = [];
-
-        const { data: userData } = await supabase.auth.getUser();
-        const adminId = userData?.user?.id || null;
-
-        for (const item of selectedItems) {
-            try {
-                // 1. Atualiza no publicadores RVM principais
-                if (item.publisherId) {
-                    const { data: existingPub } = await supabase.from('publishers').select('*').eq('id', item.publisherId).single();
-                    if (existingPub) {
-                        const updatedData = { ...existingPub.data, phone: item.cleanPhone };
-                        const { error: pubErr } = await supabase.from('publishers').update({ data: updatedData }).eq('id', item.publisherId);
-                        if (pubErr) errors.push(`Erro publicador ${item.publisherName}: ${pubErr.message}`);
-                        else updatedPublishers++;
-                    }
-
-                    // Nota: rm.publishers (schema RM/Glide) não possui coluna phone
-                    // e seu id é um uuid próprio (não o mesmo id text de public.publishers),
-                    // por isso não há espelhamento de telefone nessa tabela.
-                }
-
-                // 2. Resolve o profile existente (se houver)
-                let targetProfileId = item.profileId;
-                if (!targetProfileId && item.publisherId) {
-                    const { data: pData } = await supabase.from('profiles').select('id').eq('publisher_id', item.publisherId).maybeSingle();
-                    targetProfileId = pData?.id || null;
-                }
-
-                if (targetProfileId) {
-                    // Caso A: profile já existe → aprova 2FA agora
-                    const { error: profErr } = await supabase
-                        .from('profiles')
-                        .update({
-                            phone: item.cleanPhone,
-                            whatsapp_verified: true,
-                        })
-                        .eq('id', targetProfileId);
-
-                    if (profErr) {
-                        errors.push(`Erro perfil ${item.profileEmail || item.publisherName}: ${profErr.message}`);
-                    } else {
-                        updatedProfiles++;
-                        console.log(`[zapiGroupSyncService] 2FA aprovado imediatamente para profile ${targetProfileId} (publicador ${item.publisherName})`);
-                    }
-                } else if (item.publisherId) {
-                    // Caso B: publicador identificado no grupo, mas sem profile (nunca logou) →
-                    // registra pré-aprovação para ser consumida automaticamente no 1º vínculo.
-                    const { error: preErr } = await supabase
-                        .from('whatsapp_2fa_preapprovals')
-                        .upsert({
-                            publisher_id: item.publisherId,
-                            phone: item.cleanPhone,
-                            preapproved_by: adminId,
-                            reason: 'whatsapp_group_verified',
-                        }, { onConflict: 'publisher_id' });
-
-                    if (preErr) {
-                        errors.push(`Erro pré-aprovação ${item.publisherName}: ${preErr.message}`);
-                    } else {
-                        preapproved++;
-                        console.log(`[zapiGroupSyncService] Pré-aprovação de 2FA registrada para publicador ${item.publisherName} (aguardando 1º login)`);
-                    }
-                }
-            } catch (err: any) {
-                console.error(`[zapiGroupSyncService] Falha ao processar item ${item.waName}:`, err);
-                errors.push(`Falha no item ${item.waName}: ${err.message}`);
-            }
+    async executeSync(selectedItems: ReconciliationItem[], actor: ActionActorContext, confirmed: boolean): Promise<{ updatedPublishers: number; updatedProfiles: number; preapproved: number; errors: string[] }> {
+        const result = { updatedPublishers: 0, updatedProfiles: 0, preapproved: 0, errors: [] as string[] };
+        if (selectedItems.length !== 1 || !confirmed || !actor.isAdmin) {
+            result.errors.push('Selecione e confirme individualmente um contato como administrador técnico.');
+            return result;
         }
-
-        console.log(`[zapiGroupSyncService] executeSync concluído: ${updatedPublishers} publicadores, ${updatedProfiles} perfis (2FA aprovado agora), ${preapproved} pré-aprovações registradas, ${errors.length} erros.`);
-
-        return { updatedPublishers, updatedProfiles, preapproved, errors };
+        const item = selectedItems[0];
+        if (!item.publisherId || item.matchType !== 'EXACT_PHONE' || item.hasPhoneMismatch || ![10,11].includes(item.cleanPhone.length) || normalizePhone(item.rvmPhone || '') !== item.cleanPhone) {
+            result.errors.push('Vínculo ou telefone não inequívoco. Revise o cadastro antes de aprovar.');
+            return result;
+        }
+        const approved = await runGovernanceApproveWhatsAppIdentity({ publisherId: item.publisherId, profileId: item.profileId, phone: item.cleanPhone }, actor, { confirmed });
+        if (!approved.ok || !approved.data) result.errors.push(approved.error || 'Aprovação rejeitada pelo banco.');
+        else if (approved.data.status === 'verified') result.updatedProfiles = 1;
+        else if (approved.data.status === 'preapproved') result.preapproved = 1;
+        return result;
     },
 
     /**

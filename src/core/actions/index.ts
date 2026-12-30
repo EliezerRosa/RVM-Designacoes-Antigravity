@@ -8,3 +8,5 @@ export * from './schedulesHandlers';
 export * from './calendarSubscriptionHandlers';
 export * from './territoriesHandlers';
 export * from './lifecycleMessagingHandlers';
+
+export * from './identityGovernanceHandlers';

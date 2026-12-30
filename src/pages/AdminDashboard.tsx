@@ -23,33 +23,37 @@ import { PublisherFormLinkManager } from '../components/admin/PublisherFormLinkM
 import { AvailabilityLinkManager } from '../components/admin/AvailabilityLinkManager';
 import { OrphanAuditPanel } from '../components/admin/OrphanAuditPanel';
 import { MyAssignmentsPortalManager } from '../components/admin/MyAssignmentsPortalManager';
-import { ZApiConfigPanel } from '../components/admin/ZApiConfigPanel';
+import { ZApiConfigPanel, ZApiApprovalPanel } from '../components/admin/ZApiConfigPanel';
 import { CommunicationLogPanel } from '../components/admin/CommunicationLogPanel';
-import { UiAccessManager } from '../components/admin/UiAccessManager';
+import { UiAccessManager, SyncGovernanceSummary } from '../components/admin/UiAccessManager';
 import { useAuth } from '../context/AuthContext';
 import { fetchCanonicalAdmin5WLog } from '../services/canonicalAdminLogService';
 
-type AdminSubTab = 'overview' | 'auth' | 'permissions' | 'ui-access' | 'engine' | 'links' | 'availability' | 'orphans' | 'my-assignments-portal' | 'zapi' | 'comms-log';
+type AdminSubTab = 'overview' | 'governance' | 'engine' | 'orphans';
 
 const ADMIN_SUB_TABS: Array<{ id: AdminSubTab; label: string; eyebrow: string }> = [
     { id: 'overview', label: 'Visão Geral', eyebrow: 'Core' },
-    { id: 'auth', label: 'Autenticação', eyebrow: 'Segurança' },
-    { id: 'permissions', label: 'Permissões', eyebrow: 'Controle' },
-    { id: 'ui-access', label: 'Acesso 4 UIs', eyebrow: 'V-7' },
+    { id: 'governance', label: 'Governança', eyebrow: 'Segurança e Integrações' },
     { id: 'engine', label: 'Motor de Rotação', eyebrow: 'Regras' },
-    { id: 'links', label: 'Links de Form', eyebrow: 'Publicadores' },
-    { id: 'availability', label: 'Disponibilidade', eyebrow: 'Links' },
     { id: 'orphans', label: 'Auditoria de Órfãs', eyebrow: 'Importação' },
-    { id: 'my-assignments-portal', label: 'Portal Designações', eyebrow: 'Publicadores' },
-    { id: 'zapi', label: 'Config. Z-API', eyebrow: 'Automação' },
-    { id: 'comms-log', label: 'Log Canônico 5 W\'s', eyebrow: 'Auditoria' },
 ];
+
+const GOVERNANCE_SECTIONS = [
+    { id: 'identity', label: 'Identidade e autenticação' },
+    { id: 'access', label: 'Permissões e acesso às UIs' },
+    { id: 'messaging', label: 'WhatsApp e automações' },
+    { id: 'portals', label: 'Links, portais e acessos temporários' },
+    { id: 'integrations', label: 'Integrações e Sync' },
+    { id: 'audit', label: 'Auditoria 5 W’s' },
+] as const;
+type GovernanceSection = typeof GOVERNANCE_SECTIONS[number]['id'];
 
 export function AdminDashboard() {
     const [cacheItems, setCacheItems] = useState<CacheItem[]>([]);
     const [canonicalPulse, setCanonicalPulse] = useState<{ total7d: number; alerts7d: number } | null>(null);
     const [loading, setLoading] = useState(true);
     const [activeSubTab, setActiveSubTab] = useState<AdminSubTab>('overview');
+    const [governanceSection, setGovernanceSection] = useState<GovernanceSection>('identity');
     const [stats, setStats] = useState({
         total: 0,
         byModel: [] as { name: string; value: number }[],
@@ -242,7 +246,7 @@ export function AdminDashboard() {
                                     </div>
 
                                     <div className="stats-grid">
-                                        <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => setActiveSubTab('comms-log')}>
+                                        <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => { setGovernanceSection('audit'); setActiveSubTab('governance'); }}>
                                             <h3 className="stat-title">Log Canônico 5 W&apos;s (7d)</h3>
                                             <div className="stat-value-container">
                                                 <p className="stat-value">{canonicalPulse ? canonicalPulse.total7d : '—'}</p>
@@ -388,7 +392,20 @@ export function AdminDashboard() {
                                 </div>
                             </section>
 
-                            <section className="admin-carousel-panel" role="tabpanel" aria-label="Autenticação">
+
+<section className="admin-carousel-panel" role="tabpanel" aria-label="Governança">
+  <div className="admin-panel-stack">
+    <div className="table-card admin-panel-card">
+      <div className="table-header"><h3>Governança — identidade, acesso, comunicação e integrações</h3></div>
+      <div style={{padding:16}}>
+        <p>Identidade verificada, concessões de entrada e permissões internas são decisões distintas. O WhatsApp fornece evidências; não concede acesso às UIs.</p>
+        <div role="tablist" aria-label="Seções de Governança" style={{display:'flex',flexWrap:'wrap',gap:8}}>
+          {GOVERNANCE_SECTIONS.map(section => <button key={section.id} type="button" role="tab" aria-selected={governanceSection === section.id} className={`admin-subtab-pill ${governanceSection === section.id ? 'active' : ''}`} onClick={() => setGovernanceSection(section.id)}>{section.label}</button>)}
+        </div>
+      </div>
+    </div>
+    {activeSubTab === 'governance' && <div role="tabpanel" aria-label={GOVERNANCE_SECTIONS.find(x=>x.id===governanceSection)?.label} className="admin-panel-stack">
+{governanceSection === 'identity' && <>
                                 <div className="table-card admin-panel-card" style={{ marginBottom: '20px' }}>
                                     <div className="table-header">
                                         <h3>⚙️ Modo Global de Autenticação</h3>
@@ -404,9 +421,9 @@ export function AdminDashboard() {
                                     </div>
                                     <AuthLogsPanel />
                                 </div>
-                            </section>
 
-                            <section className="admin-carousel-panel" role="tabpanel" aria-label="Permissões">
+<div className="table-card admin-panel-card"><div className="table-header"><h3>Aprovação individual por evidência WhatsApp</h3></div><ZApiApprovalPanel /></div></>}
+{governanceSection === 'access' && <>
                                 <div className="table-card admin-panel-card">
                                     <div className="table-header">
                                         <h3>🛡️ Gerenciamento de Permissões</h3>
@@ -415,27 +432,23 @@ export function AdminDashboard() {
                                         <PermissionManager />
                                     </div>
                                 </div>
-                            </section>
 
-                            <section className="admin-carousel-panel" role="tabpanel" aria-label="Acesso 4 UIs">
                                 <div className="table-card admin-panel-card">
                                     <div className="table-header">
                                         <h3>🌐 Governança de Entrada nas 4 UIs (V-6 / V-7)</h3>
                                     </div>
                                     <UiAccessManager />
                                 </div>
-                            </section>
-
-                            <section className="admin-carousel-panel" role="tabpanel" aria-label="Motor de Rotação">
+                            </>}
+{governanceSection === 'messaging' && <>
                                 <div className="table-card admin-panel-card">
                                     <div className="table-header">
-                                        <h3>⚙️ Regras do Motor de Rotação</h3>
+                                        <h3>🤖 Automação WhatsApp (Z-API)</h3>
                                     </div>
-                                    <EngineRulesPanel />
+                                    <ZApiConfigPanel />
                                 </div>
-                            </section>
-
-                            <section className="admin-carousel-panel" role="tabpanel" aria-label="Links de Form">
+                            </>}
+{governanceSection === 'portals' && <>
                                 <div className="table-card admin-panel-card">
                                     <div className="table-header">
                                         <h3>🔗 Links de Atualização de Publicadores</h3>
@@ -444,9 +457,7 @@ export function AdminDashboard() {
                                         <PublisherFormLinkManager adminEmail={profile?.email ?? undefined} />
                                     </div>
                                 </div>
-                            </section>
 
-                            <section className="admin-carousel-panel" role="tabpanel" aria-label="Links de Disponibilidade">
                                 <div className="table-card admin-panel-card">
                                     <div className="table-header">
                                         <h3>📅 Links de Disponibilidade Individual</h3>
@@ -455,18 +466,7 @@ export function AdminDashboard() {
                                         <AvailabilityLinkManager adminEmail={profile?.email ?? undefined} />
                                     </div>
                                 </div>
-                            </section>
 
-                            <section className="admin-carousel-panel" role="tabpanel" aria-label="Auditoria de Órfãs">
-                                <div className="table-card admin-panel-card">
-                                    <div className="table-header">
-                                        <h3>🔍 Auditoria de Designações Órfãs</h3>
-                                    </div>
-                                    <OrphanAuditPanel />
-                                </div>
-                            </section>
-
-                            <section className="admin-carousel-panel" role="tabpanel" aria-label="Portal Minhas Designações">
                                 <div className="table-card admin-panel-card">
                                     <div className="table-header">
                                         <h3>📋 Portal Minhas Designações</h3>
@@ -475,25 +475,36 @@ export function AdminDashboard() {
                                         <MyAssignmentsPortalManager adminEmail={profile?.email ?? undefined} />
                                     </div>
                                 </div>
-                            </section>
 
-                            <section className="admin-carousel-panel" role="tabpanel" aria-label="Configuração Z-API">
-                                <div className="table-card admin-panel-card">
-                                    <div className="table-header">
-                                        <h3>🤖 Automação WhatsApp (Z-API)</h3>
-                                    </div>
-                                    <ZApiConfigPanel />
-                                </div>
-                            </section>
-
-                            <section className="admin-carousel-panel" role="tabpanel" aria-label="Log Canônico 5 W's">
+<div className="table-card admin-panel-card"><div className="table-header"><h3>Acesso temporário SC</h3></div><p style={{padding:16}}>A emissão e revogação de códigos de acesso somente leitura continuam no painel Configurações da UI 4, pelo DAV. Não há uma segunda autoridade de emissão.</p></div></>}
+{governanceSection === 'integrations' && <><div className="table-card admin-panel-card"><div className="table-header"><h3>Governança do Sync bidirecional</h3></div><SyncGovernanceSummary /></div></>}
+{governanceSection === 'audit' && <>
                                 <div className="table-card admin-panel-card">
                                     <div className="table-header">
                                         <h3>📜 Log Canônico 5 W&apos;s (Interações, Mensageria &amp; Ocorrências Técnicas)</h3>
                                     </div>
                                     <CommunicationLogPanel />
                                 </div>
+                            </>}
+</div>}
+</div></section>
+<section className="admin-carousel-panel" role="tabpanel" aria-label="Motor de Rotação">
+                                <div className="table-card admin-panel-card">
+                                    <div className="table-header">
+                                        <h3>⚙️ Regras do Motor de Rotação</h3>
+                                    </div>
+                                    <EngineRulesPanel />
+                                </div>
                             </section>
+<section className="admin-carousel-panel" role="tabpanel" aria-label="Auditoria de Órfãs">
+                                <div className="table-card admin-panel-card">
+                                    <div className="table-header">
+                                        <h3>🔍 Auditoria de Designações Órfãs</h3>
+                                    </div>
+                                    <OrphanAuditPanel />
+                                </div>
+                            </section>
+
                         </div>
                     </div>
                 </section>

@@ -1,3 +1,4 @@
+import { useAdminGovernanceCommand } from './useAdminGovernanceCommand';
 /**
  * AuthSystemConfigPanel — Painel de Configuração do Modo Global de Autenticação na aba Admin
  *
@@ -26,7 +27,6 @@ const MODES: ModeOption[] = [
         title: 'Google OAuth + 2FA WhatsApp',
         description: 'Exige login pelo Google e verificação de 6 dígitos enviada no WhatsApp do publicador.',
         icon: '🟢',
-        badge: 'Atual',
     },
     {
         id: 'google_oauth',
@@ -50,6 +50,7 @@ const MODES: ModeOption[] = [
 ];
 
 export function AuthSystemConfigPanel() {
+    const { guard } = useAdminGovernanceCommand();
     const [currentMode, setCurrentMode] = useState<AuthSystemMode>('flexible');
     const [saving, setSaving] = useState(false);
     const [loading, setLoading] = useState(true);
@@ -69,7 +70,9 @@ export function AuthSystemConfigPanel() {
                 .maybeSingle();
 
             if (!error && data?.value) {
-                const val = typeof data.value === 'string' ? data.value : (data.value as any)?.mode;
+                const raw = data.value;
+                const parsed = typeof raw === 'string' && raw.trim().startsWith('{') ? JSON.parse(raw) : raw;
+                const val = typeof parsed === 'object' ? parsed?.mode : parsed;
                 if (val && MODES.some(m => m.id === val)) {
                     setCurrentMode(val as AuthSystemMode);
                 }
@@ -81,7 +84,7 @@ export function AuthSystemConfigPanel() {
         }
     };
 
-    const handleSaveMode = async (mode: AuthSystemMode) => {
+    const handleSaveMode = guard('governance.setAuthMode', 'Confirma alterar a modalidade de login de toda a congregação?', async (mode: AuthSystemMode) => {
         setSaving(true);
         setMsg(null);
         try {
@@ -102,7 +105,7 @@ export function AuthSystemConfigPanel() {
         } finally {
             setSaving(false);
         }
-    };
+    });
 
     if (loading) {
         return <div style={{ color: '#94a3b8', padding: '16px' }}>Carregando configurações de login...</div>;
