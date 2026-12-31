@@ -1023,67 +1023,11 @@ export const agentActionService = {
 
                 case 'SEND_S89': {
                     const { weekId } = action.params;
-                    if (!weekId) return { success: false, message: 'Semana não especificada.' };
-
-                    try {
-                        const weekParts = parts.filter(p => p.weekId === weekId && (p.resolvedPublisherName || p.rawPublisherName));
-
-                        let count = 0;
-                        for (const part of weekParts) {
-                            // Parte derivada do presidente: auto-atribuída ao mesmo publicador.
-                            // Nenhum cartão S-89 deve ser emitido para essas partes — o
-                            // presidente já recebe o cartão da designação "Presidente" (seq=1).
-                            if (part.isChairmanDerived === true) continue;
-
-                            const pType = (part.tipoParte || '').toLowerCase();
-                            const pSection = (part.section || '').toLowerCase();
-
-                            // Pular partes automáticas (cânticos, comentários) — mas NÃO presidente
-                            const isAutoAdminPart =
-                                pType.includes('cântico') ||
-                                pType.includes('cantico') ||
-                                pType.includes('comentários') ||
-                                pType.includes('comentarios');
-
-                            const isFinalPrayer = pType.includes('oração final') || pType.includes('oracao final');
-
-                            if (isAutoAdminPart && !isFinalPrayer) continue;
-
-                            const isStudent = pSection.includes('ministério') ||
-                                pSection.includes('ministerio') ||
-                                pType.includes('leitura') ||
-                                pType.includes('conversa') ||
-                                pType.includes('revisita') ||
-                                pType.includes('estudo');
-
-                            const { content, phone } = await communicationService.prepareS89Message(part, publishers, weekParts);
-
-                            await communicationService.logNotification({
-                                type: 'S89',
-                                recipient_name: part.resolvedPublisherName || part.rawPublisherName,
-                                recipient_phone: phone,
-                                title: `S-89: ${part.tipoParte}`,
-                                content: content,
-                                status: 'PREPARED',
-                                metadata: {
-                                    weekId,
-                                    partId: part.id,
-                                    isStudent: isStudent
-                                },
-                                action_url: phone ? communicationService.generateWhatsAppUrl(phone, content) : undefined
-                            });
-                            count++;
-                        }
-
-                        return {
-                            success: true,
-                            message: `**Designações da Semana ${weekId}**: Abrindo ferramenta de cartões...`,
-                            data: { weekId, openModal: true },
-                            actionType: 'SEND_S89'
-                        };
-                    } catch (e) {
-                        return { success: false, message: `Erro ao preparar S-89: ${e instanceof Error ? e.message : 'Desconhecido'}` };
-                    }
+                    if (!weekId || !parts.some(p => p.weekId === weekId)) return { success: false, message: 'Semana não especificada ou não encontrada.' };
+                    return {
+                        success: true, message: 'Abrindo ferramenta S-89. Nenhuma mensagem enviada.',
+                        data: { weekId, openModal: true }, actionType: 'SEND_S89'
+                    };
                 }
 
                 case 'FETCH_DATA': {

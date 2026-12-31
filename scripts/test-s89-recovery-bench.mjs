@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {pathToFileURL} from 'node:url';
+const {PGlite}=await import(pathToFileURL(process.argv[2]).href);
+const db=new PGlite(), exec=s=>db.exec(s),q=(s,v=[])=>db.query(s,v);
+let count=0; const check=(name,ok)=>{assert.ok(ok,name);console.log('PASS '+name);count++};
+const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+const ph='000000000001', ph2='000000000002', lead='000000000003';
+try{
+ await exec("CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role; CREATE SCHEMA auth; CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $$ SELECT nullif(current_setting('fixture.actor',true),'')::uuid $$; CREATE FUNCTION public.is_editor() RETURNS boolean LANGUAGE sql AS $$ SELECT coalesce(current_setting('fixture.editor',true),'')='yes' $$; CREATE TABLE public.workbook_parts(id uuid primary key,week_id text,seq int,funcao text,modalidade text,titulo_parte text,tipo_parte text,resolved_publisher_id text,status text,updated_at timestamptz,needs_reassignment bool,is_substitution bool); CREATE TABLE public.publishers(id text primary key,data jsonb); CREATE TABLE public.profiles(id uuid,role text,email text); CREATE TABLE public.zapi_dispatch_log(part_id text,recipient_phone text,dispatched_at timestamptz,status text,dispatch_type text);");
+ await exec(await readFile(new URL('../supabase/migrations/20261231123000_replacement_notice_recovery.sql',import.meta.url),'utf8'));
+ await q("insert into publishers values('a',jsonb_build_object('phone',$1::text)),('b',jsonb_build_object('phone',$2::text)),('leader',jsonb_build_object('phone',$3::text,'funcao','Superintendente da Reunião Vida e Ministério'))",[ph,ph2,lead]);
+ const pair=async(n)=>q("insert into workbook_parts values($1,'2027-01-11',15,'Titular','Demonstração','6. Fixture','6. Fixture','a','DESIGNADA','2026-12-31T12:00:00Z',false,true),($2,'2027-01-11',16,'Ajudante','Demonstração','6. Fixture - Ajudante','6. Fixture','b','PROPOSTA','2026-12-31T12:00:00Z',false,true)",[id(n),id(n+1)]);
+ await exec("select set_config('fixture.editor','yes',false),set_config('fixture.actor','00000000-0000-4000-8000-000000000999',false)");
+ const record=async(n,stage='partner',phone=ph2)=>(await q("select public.rvm_record_replacement_notice_failure($1,$2,'a',$3,$4,$5,false,'2026-12-31T12:00:00Z','2026-12-31T12:00:00Z','ready') as id",[id(n),id(stage==='partner'?n+1:n),stage==='partner'?'b':'a',stage,phone])).rows[0].id;
+ const claim=async(k)=>(await q("select public.rvm_claim_replacement_notice($1) as ok",[k])).rows[0].ok;
+ const finish=async(k,state)=>(await q("select public.rvm_finish_replacement_notice($1,$2) as ok",[k,state])).rows[0].ok;
+ const state=async(k)=>(await q("select state from replacement_notice_recovery where id=$1",[k])).rows[0]?.state;
+ await pair(1);const k=await record(1);check('dupla seq adjacente registrada',!!k);check('mesma falha não cria segunda fila',!(await record(1)));
+ check('reserva exclusiva',await claim(k));check('duplo clique bloqueado',!(await claim(k)));check('finaliza entregue',await finish(k,'sent'));check('sent não reserva novamente',!(await claim(k)));
+ check('designações intactas',(await q("select count(*)::int as n from workbook_parts where status in ('DESIGNADA','PROPOSTA')")).rows[0].n===2);
+ await pair(3);const k2=await record(3);await q("insert into zapi_dispatch_log values($1,$2,clock_timestamp()+interval '1 second','SUCCESS','PUBLICACAO_S89')",[id(4)+'-ajudante',ph2]);check('sucesso virtual posterior bloqueia',!(await claim(k2)) && await state(k2)==='review');
+ await pair(5);const k3=await record(5);await q("update workbook_parts set resolved_publisher_id='new' where id=$1",[id(5)]);check('nova troca invalida aviso antigo',!(await claim(k3)) && await state(k3)==='review');
+ await pair(7);const k4=await record(7);await q("update publishers set data=jsonb_build_object('phone','000000000004') where id='b'");check('telefone alterado bloqueia',!(await claim(k4)));await q("update publishers set data=jsonb_build_object('phone',$1::text) where id='b'",[ph2]);
+ await pair(9);const k5=await record(9,'leadership',lead);check('liderança atual reserva',await claim(k5));check('incerteza bloqueia repetição',await finish(k5,'review') && !(await claim(k5)));
+ await pair(11);const k6=await record(11,'new',ph);check('falha pré-provedor pode retornar pronta',await claim(k6)&&await finish(k6,'ready')&&await claim(k6));await finish(k6,'sent');
+ await pair(15);const ind=(await q("select public.rvm_record_replacement_notice_failure($1,$2,'a','b','partner',$3,false,'2026-12-31T12:00:00Z','2026-12-31T12:00:00Z','review') as id",[id(15),id(16),ph2])).rows[0].id;check('falha parcial ou ambígua não é recuperável',!!ind && !(await claim(ind)) && await state(ind)==='review');
+ await pair(13);const k7=await record(13,'partner',ph2);await q("insert into publishers values('shared',jsonb_build_object('phone',$1::text))",[ph2]);check('telefone compartilhado bloqueia',!(await claim(k7)));
+ await exec("select set_config('fixture.editor','no',false)");await assert.rejects(()=>claim(k7),/Acesso negado/);check('DAV nega editor não autorizado',true);
+ const acl=(await q("select has_function_privilege('anon','public.rvm_claim_replacement_notice(uuid)','EXECUTE') as anon_exec,has_table_privilege('authenticated','public.replacement_notice_recovery','INSERT') as direct_insert")).rows[0];check('anon sem execute e autenticado sem insert direto',!acl.anon_exec&&!acl.direct_insert);
+ console.log('TOTAL '+count);
+}finally{await db.close();}

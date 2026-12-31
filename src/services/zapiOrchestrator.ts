@@ -13,6 +13,17 @@ import type { WorkbookPart, Publisher } from '../types';
 
 export type DispatchType = 'RECIBO_S89' | 'LEMBRETE_D7' | 'LEMBRETE_D2' | 'LEMBRETE_D1' | 'RECUSA_ALERTA' | 'PUBLICACAO_S89' | 'COBRANCA_D9' | 'RESUMO_DESIGNAGOES_FUTURAS';
 
+export type DirectDeliveryResult = { success: boolean; messageId?: string; error?: string; definitelyNotSent?: boolean };
+
+export async function isPreProviderAuthorizationRejection(error: unknown): Promise<boolean> {
+    const response = (error as { context?: Response } | null)?.context;
+    if (!response || ![401, 403].includes(response.status)) return false;
+    try {
+        const body = await response.clone().json();
+        return body?.success === false && body?.error === 'Unauthorized';
+    } catch { return false; }
+}
+
 class ZApiOrchestrator {
     private waService = createWhatsAppAutoServiceFromEnv();
     private originLabelsCache: { value: NotificationOriginLabels; expiresAt: number } | null = null;
@@ -280,7 +291,7 @@ class ZApiOrchestrator {
      * ou group id) via Edge Function `send-whatsapp` (action `send-image`).
      * Base de `dispatchGroupImage` e dos envios em lote.
      */
-    async sendImageDirect(phone: string, imageBase64: string, caption?: string): Promise<{ success: boolean; messageId?: string; error?: string }> {
+    async sendImageDirect(phone: string, imageBase64: string, caption?: string): Promise<DirectDeliveryResult> {
         if (!phone) {
             return { success: false, error: 'Destinatário vazio.' };
         }
@@ -300,7 +311,7 @@ class ZApiOrchestrator {
             });
 
             if (error) {
-                return { success: false, error: error.message };
+                return { success: false, error: error.message, definitelyNotSent: await isPreProviderAuthorizationRejection(error) };
             }
             return { success: data?.success ?? true, messageId: data?.messageId, error: data?.error };
         } catch (err) {
@@ -345,7 +356,7 @@ class ZApiOrchestrator {
      * Envia texto para um destino arbitrário via Edge Function `send-whatsapp`
      * (action `send-text`). Desacoplado (aceita group ids).
      */
-    async sendTextDirect(phone: string, text: string): Promise<{ success: boolean; messageId?: string; error?: string }> {
+    async sendTextDirect(phone: string, text: string): Promise<DirectDeliveryResult> {
         if (!phone) {
             return { success: false, error: 'Destinatário vazio.' };
         }
@@ -354,7 +365,7 @@ class ZApiOrchestrator {
                 body: { action: 'send-text', phone, message: text },
             });
             if (error) {
-                return { success: false, error: error.message };
+                return { success: false, error: error.message, definitelyNotSent: await isPreProviderAuthorizationRejection(error) };
             }
             return { success: data?.success ?? true, messageId: data?.messageId, error: data?.error };
         } catch (err) {
@@ -532,7 +543,7 @@ class ZApiOrchestrator {
         phone: string,
         message: string,
         buttons: { id: string; label: string }[]
-    ): Promise<{ success: boolean; messageId?: string; error?: string }> {
+    ): Promise<DirectDeliveryResult> {
         if (!phone) {
             return { success: false, error: 'Destinatário vazio.' };
         }
@@ -547,7 +558,7 @@ class ZApiOrchestrator {
             });
 
             if (error) {
-                return { success: false, error: error.message };
+                return { success: false, error: error.message, definitelyNotSent: await isPreProviderAuthorizationRejection(error) };
             }
             return { success: data?.success ?? true, messageId: data?.messageId, error: data?.error };
         } catch (err) {
@@ -562,7 +573,7 @@ class ZApiOrchestrator {
         phone: string,
         message: string,
         buttonActions: Array<{ id: string; type: 'REPLY' | 'URL' | 'CALL'; label: string; url?: string; phone?: string }>
-    ): Promise<{ success: boolean; messageId?: string; error?: string }> {
+    ): Promise<DirectDeliveryResult> {
         if (!phone) {
             return { success: false, error: 'Destinatário vazio.' };
         }
@@ -577,7 +588,7 @@ class ZApiOrchestrator {
             });
 
             if (error) {
-                return { success: false, error: error.message };
+                return { success: false, error: error.message, definitelyNotSent: await isPreProviderAuthorizationRejection(error) };
             }
             return { success: data?.success ?? true, messageId: data?.messageId, error: data?.error };
         } catch (err) {
@@ -754,8 +765,8 @@ class ZApiOrchestrator {
         idempotencyType?: DispatchType,
         availabilityUrl?: string,
         publisherId?: string,
-        options?: { canInvertTitularToHelper?: boolean }
-    ): Promise<{ success: boolean; skipped?: boolean; messageId?: string; error?: string; completeDelivery?: boolean }> {
+        options?: { canInvertTitularToHelper?: boolean; strictRecovery?: boolean; alreadyConfirmed?: boolean }
+    ): Promise<{ success: boolean; skipped?: boolean; messageId?: string; error?: string; completeDelivery?: boolean; definitelyNotSent?: boolean }> {
         if (idempotencyType && await this.hasBeenDispatched(partId, idempotencyType)) {
             return { success: true, skipped: true };
         }
@@ -763,6 +774,9 @@ class ZApiOrchestrator {
         // 1. Envia a imagem do Cartão S-89 primeiro (sem texto longo na legenda)
         const imgRes = await this.sendImageDirect(phone, imageBase64, '');
         console.log('[zapiOrchestrator.sendS89Direct] Resultado do envio da imagem S-89:', imgRes);
+        if (options?.strictRecovery && (!imgRes.success || !imgRes.messageId)) {
+            return { success: false, completeDelivery: false, definitelyNotSent: !imgRes.success && imgRes.definitelyNotSent === true, error: imgRes.error };
+        }
 
         // Registra o ID da imagem separadamente para que o "Despublicar" consiga apagar a imagem também
         if (imgRes.success && imgRes.messageId) {
@@ -784,6 +798,7 @@ class ZApiOrchestrator {
             { id: `RECUSAR:${partId}`, type: 'REPLY', label: '❌ Não Poderei' },
         ];
 
+        if (options?.alreadyConfirmed) buttonActions.shift();
         if (canInvert) {
             buttonActions.push({
                 id: `INVERTER_TITULAR_AJUDANTE:${cleanPartId}`,
@@ -845,7 +860,8 @@ class ZApiOrchestrator {
         let msgRes = await this.sendButtonActionsDirect(phone, content, buttonActions);
 
         // Fallback: se botões falharem por qualquer motivo, tenta send-button-list ou texto padrão
-        if (!msgRes.success) {
+        let messageDefinitelyNotSent = msgRes.definitelyNotSent === true;
+        if (!msgRes.success && !messageDefinitelyNotSent && !options?.strictRecovery) {
             console.warn('[zapiOrchestrator] Falha em send-button-actions, tentando send-button-list:', msgRes.error);
             const fallbackButtons = canInvert
                 ? [
@@ -858,7 +874,8 @@ class ZApiOrchestrator {
                     { id: `RECUSAR:${partId}`, label: '❌ Não Poderei' },
                     { id: `DISPONIBILIDADE:${partId}`, label: '📅 Disponibilidade' },
                 ];
-            msgRes = await this.sendButtonListDirect(phone, content, fallbackButtons);
+            msgRes = await this.sendButtonListDirect(phone, content, options?.alreadyConfirmed ? fallbackButtons.filter(b => !b.id.startsWith("CONFIRMAR:")) : fallbackButtons);
+            messageDefinitelyNotSent = messageDefinitelyNotSent && msgRes.definitelyNotSent === true;
             if (!msgRes.success) {
                 console.warn('[zapiOrchestrator] Falha em send-button-list, enviando texto puro:', msgRes.error);
                 msgRes = await this.sendTextDirect(phone, content);
@@ -878,7 +895,7 @@ class ZApiOrchestrator {
             mainMessageId,
             publisherId
         );
-        return { success: effectiveSuccess, completeDelivery: imgRes.success && msgRes.success, messageId: mainMessageId, error: msgRes.error || imgRes.error };
+        return { success: effectiveSuccess, completeDelivery: imgRes.success && msgRes.success && (!options?.strictRecovery || (!!imgRes.messageId && !!msgRes.messageId)), definitelyNotSent: imgRes.definitelyNotSent === true && messageDefinitelyNotSent, messageId: mainMessageId, error: msgRes.error || imgRes.error };
     }
 
     /**

@@ -30,12 +30,13 @@ export interface DispatchS89Params {
   idempotencyType?: DispatchType;
   availabilityUrl?: string;
   publisherId?: string;
-  options?: { canInvertTitularToHelper?: boolean };
+  options?: { canInvertTitularToHelper?: boolean; strictRecovery?: boolean; alreadyConfirmed?: boolean };
 }
 
 export interface DispatchS89Result {
   success: boolean;
   completeDelivery?: boolean;
+  definitelyNotSent?: boolean;
   skipped?: boolean;
   flow: AssignmentDispatchFlow;
   messageId?: string;
@@ -129,6 +130,7 @@ export class ZapiSimplifiedDispatchService {
       return {
         success: res.success,
         completeDelivery: res.completeDelivery,
+        definitelyNotSent: res.definitelyNotSent,
         skipped: res.skipped,
         flow: 'CLASSIC_FULL',
         messageId: res.messageId,
@@ -154,6 +156,9 @@ export class ZapiSimplifiedDispatchService {
     // 1. Envia a imagem do S-89
     const imgRes = await zapiOrchestrator.sendImageDirect(params.phone, params.imageBase64, '');
     console.log('[ZapiSimplifiedDispatchService] Resultado envio imagem S-89 simplificado:', imgRes);
+    if (params.options?.strictRecovery && (!imgRes.success || !imgRes.messageId)) {
+      return { success: false, completeDelivery: false, definitelyNotSent: !imgRes.success && imgRes.definitelyNotSent === true, flow: 'SIMPLIFIED_EXTERNAL_APP', error: imgRes.error };
+    }
 
     if (imgRes.success && imgRes.messageId) {
       await zapiOrchestrator.logDispatch(
@@ -183,7 +188,8 @@ export class ZapiSimplifiedDispatchService {
     const guidedContent = appendNativeAppTabHint(params.content);
     let msgRes = await zapiOrchestrator.sendButtonActionsDirect(params.phone, guidedContent, singleButton);
 
-    if (!msgRes.success) {
+    const messageDefinitelyNotSent = msgRes.definitelyNotSent === true;
+    if (!msgRes.success && !messageDefinitelyNotSent && !params.options?.strictRecovery) {
       console.warn('[ZapiSimplifiedDispatchService] Falha em sendButtonActionsDirect simplificado, tentando texto com link:', msgRes.error);
       const textWithLink = `${guidedContent}\n\n👉 *${appConfig.buttonText}:*\n${resolvedUrl}`;
       msgRes = await zapiOrchestrator.sendTextDirect(params.phone, textWithLink);
@@ -203,7 +209,8 @@ export class ZapiSimplifiedDispatchService {
 
     return {
       success: effectiveSuccess,
-      completeDelivery: imgRes.success && msgRes.success,
+      completeDelivery: imgRes.success && msgRes.success && (!params.options?.strictRecovery || (!!imgRes.messageId && !!msgRes.messageId)),
+      definitelyNotSent: imgRes.definitelyNotSent === true && messageDefinitelyNotSent,
       flow: 'SIMPLIFIED_EXTERNAL_APP',
       messageId: mainMessageId,
       error: effectiveSuccess ? undefined : (msgRes.error || imgRes.error)

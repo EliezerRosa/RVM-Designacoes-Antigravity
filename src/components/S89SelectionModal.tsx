@@ -14,6 +14,8 @@ import {
 import { zapiOrchestrator } from '../services/zapiOrchestrator';
 import { zapiSimplifiedDispatchService } from '../services/zapiSimplifiedDispatchService';
 import { buildDesignatableCards, resolveS89CardParams } from '../services/weekPublishService';
+import { replacementOrchestratorService } from '../services/replacementOrchestratorService';
+import { listReplacementNotices, canonicalPartId, type ReplacementNoticeRecovery, verifyRecoverySelection } from '../services/replacementRecoveryService';
 import { api } from '../services/api';
 import { supabase } from '../lib/supabase';
 import { AvailabilityChangesBanner } from './admin/AvailabilityChangesBanner';
@@ -58,15 +60,17 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
     const [isPostingS140Group, setIsPostingS140Group] = useState(false);
     const [isPostingStatusGroup, setIsPostingStatusGroup] = useState(false);
     const [s140HTML, setS140HTML] = useState<string>('');
-    const [editingMessages, setEditingMessages] = useState<Record<string, string>>({});
+    const [previewMessages, setPreviewMessages] = useState<Record<string, string>>({});
     const [lastMessages, setLastMessages] = useState<Record<string, any>>({});
     /** Item 1: full per-part send history (most recent first). */
     const [sendHistory, setSendHistory] = useState<Record<string, SendEntry[]>>({});
     /** Item 4: confirmation statuses by part_id. */
     const [confirmationStatuses, setConfirmationStatuses] = useState<Record<string, PartConfirmationStatus>>({});
-    const [insertingAvailability, setInsertingAvailability] = useState<Set<string>>(new Set());
-    /** Per-card flag: when true, message is rendered as substitution request. */
-    const [substitutionIds, setSubstitutionIds] = useState<Set<string>>(new Set());
+    const [recoveryMode, setRecoveryMode] = useState(false);
+    const [recoveryRows, setRecoveryRows] = useState<ReplacementNoticeRecovery[]>([]);
+    const [recoveryError, setRecoveryError] = useState("");
+    const [recoveryLoading, setRecoveryLoading] = useState(false);
+    const [recovering, setRecovering] = useState<string | null>(null);
     /** Override do dia da reunião (apenas para a mensagem). 0=dom..6=sáb. Default=4 (qui). */
     const [meetingDayOfWeek, setMeetingDayOfWeek] = useState<number>(DEFAULT_MEETING_DAY_OF_WEEK);
     const [defaultWeekMeetingDow, setDefaultWeekMeetingDow] = useState<number>(DEFAULT_MEETING_DAY_OF_WEEK);
@@ -79,7 +83,8 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
 
 
     // Partes designáveis unificadas (compartilhado com weekPublishService)
-    const [validParts, setValidParts] = useState<any[]>([]);
+    const [validParts, setValidParts] = useState<WorkbookPart[]>([]);
+    const substitutionIds = new Set(validParts.filter(p => p.isSubstitution).map(p => p.id));
     useEffect(() => {
         let mounted = true;
         async function prepareParts() {
@@ -90,13 +95,6 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
             const cards = await buildDesignatableCards(weekParts, publishers);
             if (mounted) {
                 setValidParts(cards);
-                setSubstitutionIds(prev => {
-                    const next = new Set(prev);
-                    cards.forEach(c => {
-                        if (c.isSubstitution) next.add(c.id);
-                    });
-                    return next;
-                });
             }
         }
         prepareParts();
@@ -187,13 +185,13 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
             const edits: Record<string, string> = {};
             for (const p of validParts) {
                 try {
-                    const { content } = await communicationService.prepareS89Message(p, publishers, weekParts, { isSubstitution: substitutionIds.has(p.id), meetingDayOfWeek });
+                    const { content } = await communicationService.prepareS89Message(p, publishers, weekParts, { isSubstitution: false, meetingDayOfWeek, isZApiFlow: true });
                     edits[p.id] = content;
                 } catch (err) {
                     console.warn('[S89Modal] Falha ao gerar mensagem para', p.id, err);
                 }
             }
-            if (mounted) setEditingMessages(prev => ({ ...prev, ...edits }));
+            if (mounted) setPreviewMessages(edits);
         }
         generateMessages();
         return () => { mounted = false; };
@@ -204,17 +202,19 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
             const history = await communicationService.getHistory(500);
             const mapping: Record<string, any> = {};
             const allEntries: Record<string, SendEntry[]> = {};
-            // Rehydrate substitution flag from persisted notifications metadata.
-            // Rule: most-recent send for the part wins; if it was a substitution, the part
-            // is currently in substitution mode (the publisher being asked is a stand-in).
-            const recentSubst = new Set<string>();
             // history is ordered by created_at DESC
             history.forEach(h => {
-                const partId = h.metadata?.partId;
-                if (!partId) return;
+                if (!["SENT", "SUCCESS"].includes(String(h.status))) return;
+                const rawId = h.metadata?.partId;
+                if (!rawId) return;
+                const current = weekParts.find(p => p.id === canonicalPartId(String(rawId)));
+                if (!current) return;
+                const recipient = publishers.find(p => String(p.id) === String(current.resolvedPublisherId));
+                if (h.metadata?.publisherId ? String(h.metadata.publisherId) !== String(current.resolvedPublisherId)
+                    : h.recipient_name !== (recipient?.name || current.resolvedPublisherName || current.rawPublisherName)) return;
+                const partId = current.id + (current.funcao === 'Ajudante' ? '-ajudante' : '-titular');
                 if (!mapping[partId]) {
                     mapping[partId] = h;
-                    if (h.metadata?.isSubstitution) recentSubst.add(partId);
                 }
                 let kind: SendKind = 'inicial';
                 if (h.metadata?.isReconfirmation) kind = 'reconf';
@@ -224,12 +224,7 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
             });
             setLastMessages(mapping);
             setSendHistory(allEntries);
-            // Merge rehydrated substitution flags with any flags toggled in the current session.
-            setSubstitutionIds(prev => {
-                const merged = new Set(prev);
-                recentSubst.forEach(id => merged.add(id));
-                return merged;
-            });
+
         } catch (err) {
             console.error('Erro ao carregar histórico no modal:', err);
         }
@@ -263,37 +258,7 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
     };
 
 
-    // Gera ou recupera token de disponibilidade para um publicador e insere o link na mensagem
-    const handleInsertAvailabilityLink = async (part: WorkbookPart) => {
-        const publisherName = (part as any).resolvedPublisherName || part.rawPublisherName;
-        const pub = publishers.find(p => p.name === publisherName);
-        if (!pub) { alert('Publicador não encontrado.'); return; }
 
-        setInsertingAvailability(prev => new Set(prev).add(part.id));
-        try {
-            const { data: token, error } = await supabase.rpc('rvm_get_or_create_availability_token', { p_publisher_id: pub.id });
-            if (error || typeof token !== 'string') throw error ?? new Error('Token unavailable');
-
-            const base = window.location.origin + window.location.pathname;
-            const url = `${base}?portal=availability&token=${token}`;
-            const line = `\n\n📅 Atualize sua disponibilidade:\n${url}`;
-
-            setEditingMessages(prev => {
-                const current = prev[part.id] || '';
-                // Evita duplicar se o link já estiver na mensagem
-                if (current.includes(token)) return prev;
-                return { ...prev, [part.id]: current + line };
-            });
-        } catch (err) {
-            console.error('[S89Modal] Erro ao inserir link de disponibilidade:', err);
-            alert('Erro ao gerar link de disponibilidade.');
-        } finally {
-            setInsertingAvailability(prev => { const n = new Set(prev); n.delete(part.id); return n; });
-        }
-    };
-
-    // Async Generation of S-140 HTML for Sharing
-    // IMPORTANT: Dependencies must be consistent.
     useEffect(() => {
         if (!isOpen) return; // Don't generate if closed
         if (weekParts.length === 0) return;
@@ -321,112 +286,59 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
     }, [weekParts, publishers, isOpen]);
 
     // Helper to find publisher phone
-    const getPublisher = (name?: string) => publishers.find(p => p.name === name);
-    const hasConfirmationLink = (message: string) => /portal=confirm/i.test(message) && /token=/i.test(message);
+    const getPublisher = (name?: string, id?: string) => {
+        if (id) return publishers.find(p => String(p.id) === String(id));
+        const matches = publishers.filter(p => p.name === name);
+        return matches.length === 1 ? matches[0] : undefined;
+    };
+    const confirmIndividualSend = async (part: WorkbookPart): Promise<boolean> => {
+        if (!weekParts.some(p => p.isSubstitution)) return true;
+        try {
+            const rows = await listReplacementNotices(weekParts);
+            if (rows.some(r => r.stage !== 'leadership' && r.target_part_id === canonicalPartId(part.id) && ['ready','claimed','review'].includes(r.state))) {
+                alert('Existe aviso de substituição pendente. Use Recuperar avisos; não envie um cartão genérico.');
+                return false;
+            }
+        } catch { alert('Não foi possível verificar avisos pendentes. Envio bloqueado por segurança.'); return false; }
+        return !part.isSubstitution || window.confirm('Este é o cartão atual, não o aviso de substituição. Continuar com envio individual?');
+    };
 
     const handleSend = async (part: WorkbookPart) => {
         setProcessingIds(prev => new Set(prev).add(part.id));
         try {
+            if (!await confirmIndividualSend(part)) return;
             const publisherName = part.resolvedPublisherName || part.rawPublisherName;
-            const foundPublisher = getPublisher(publisherName);
+            const foundPublisher = getPublisher(publisherName, part.resolvedPublisherId);
             const phone = foundPublisher?.phone;
 
-            const { partForPdf, assistantName, isStudent } = resolveS89CardParams(part, weekParts);
+            const { partForPdf, assistantName, isStudent } = resolveS89CardParams(part, weekParts, publishers);
 
-            // Obter mensagem (pode estar undefined se validParts acabou de ser populado)
-            let message = editingMessages[part.id];
-
-            // Gerar on-demand se ainda não estiver pronta (método clássico com link explícito de confirmação)
-            if (!message) {
-                try {
-                    const { content } = await communicationService.prepareS89Message(part as any, publishers, weekParts, {
-                        isSubstitution: substitutionIds.has(part.id),
-                        meetingDayOfWeek,
-                        isZApiFlow: false,
-                    });
-                    message = content;
-                    setEditingMessages(prev => ({ ...prev, [part.id]: content }));
-                } catch (err) {
-                    console.warn('[S89Modal] Mensagem gerada on-demand falhou:', err);
-                }
-            }
-
-            const canHaveConfirmationLink = Boolean(part.resolvedPublisherId || foundPublisher?.id);
-            if (message && canHaveConfirmationLink && !hasConfirmationLink(message)) {
-                try {
-                    const { content } = await communicationService.prepareS89Message(part as any, publishers, weekParts, {
-                        isSubstitution: substitutionIds.has(part.id),
-                        meetingDayOfWeek,
-                        isZApiFlow: false,
-                    });
-                    if (hasConfirmationLink(content)) {
-                        message = content;
-                        setEditingMessages(prev => ({ ...prev, [part.id]: content }));
-                    }
-                } catch (err) {
-                    console.warn('[S89Modal] Regeração da mensagem com link falhou:', err);
-                }
-            }
-
-            if (!message) {
-                alert('Mensagem ainda não carregada. Aguarde um instante e tente novamente.');
-                return;
-            }
+            if (!phone) { alert('Publicador sem telefone cadastrado.'); return; }
+            const { content: message } = await communicationService.prepareS89Message(part, publishers, weekParts, {
+                isSubstitution: false, meetingDayOfWeek, isZApiFlow: false
+            });
+            if (!message) { alert('Não foi possível preparar a mensagem.'); return; }
 
             // 1. Gerar e copiar imagem do cartão S-89 para TODAS as partes.
             //    `forStudent` controla a oclusão visual dos elementos de estudante.
             {
                 const success = await copyS89ToClipboard(partForPdf, assistantName, meetingDayOfWeek, isStudent);
                 if (!success) {
-                    console.warn('Falha ao gerar imagem do cartão S-89. Continuando apenas com texto.');
+                    alert('Não foi possível preparar o cartão completo. Nenhum envio aberto.'); return;
                 }
             }
 
-            // 2. Registrar no histórico de notificações
+            // Abrir WhatsApp Web não comprova envio nem entrega.
+            const url = communicationService.generateWhatsAppUrl(phone, message);
+            const opened = window.open(url, '_blank');
+            if (!opened) { alert('O navegador bloqueou a abertura do WhatsApp.'); return; }
             await communicationService.logNotification({
-                type: 'S89',
-                recipient_name: publisherName,
-                recipient_phone: phone,
-                title: `S-89: ${part.tipoParte}`,
-                content: message,
-                status: "SENT" as any,
-                metadata: {
-                    weekId,
-                    partId: part.id,
-                    isStudent: isStudent,
-                    isSubstitution: substitutionIds.has(part.id)
-                }
+                type: 'S89', recipient_name: publisherName, recipient_phone: phone,
+                title: 'S-89 preparado para WhatsApp Web', content: message, status: 'PREPARED',
+                metadata: { weekId, partId: part.id, isStudent, channel: 'whatsapp-web' }
             });
-
-            // 4. Abrir WhatsApp
-            const url = communicationService.generateWhatsAppUrl(phone || '', message);
-            window.open(url, '_blank');
-
-            // 5. Registrar disparo sintético no log canônico (Z-API bypass)
-            try {
-                await zapiOrchestrator.logDispatch(
-                    part.id,
-                    'PUBLICACAO_S89',
-                    phone || '',
-                    'SUCCESS_MANUAL',
-                    'MANUAL_WHATSAPP', // Flag explícita no messageId
-                    part.resolvedPublisherId || undefined
-                );
-            } catch (err) {
-                console.warn('[S89Modal] Erro ao registrar log canônico manual:', err);
-            }
-
-            // Atualizar histórico local para o UI
-            const nowIso = new Date().toISOString();
-            setLastMessages(prev => ({
-                ...prev,
-                [part.id]: { content: message, created_at: nowIso }
-            }));
-            setSendHistory(prev => {
-                const arr = prev[part.id] ? [...prev[part.id]] : [];
-                arr.unshift({ sentAt: nowIso, kind: substitutionIds.has(part.id) ? 'substituicao' : 'inicial' });
-                return { ...prev, [part.id]: arr };
-            });
+            await zapiOrchestrator.logDispatch(part.id, 'PUBLICACAO_S89', phone, 'PREPARED_MANUAL', undefined, part.resolvedPublisherId);
+            alert('Cartão preparado. O envio deve ser concluído no WhatsApp Web; o RVM não o contabiliza como entregue.');
 
         } catch (error) {
             console.error('Erro ao enviar S-89:', error);
@@ -454,7 +366,7 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
             // Copiar imagem do cartão S-89 para a área de transferência —
             // mesmo comportamento do envio inicial.
             {
-                const { partForPdf, assistantName, isStudent } = resolveS89CardParams(part, weekParts);
+                const { partForPdf, assistantName, isStudent } = resolveS89CardParams(part, weekParts, publishers);
                 const success = await copyS89ToClipboard(partForPdf, assistantName, meetingDayOfWeek, isStudent);
                 if (!success) {
                     console.warn('[Reconfirmação] Falha ao gerar imagem do cartão S-89. Continuando apenas com texto.');
@@ -467,7 +379,7 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
                 recipient_phone: phone,
                 title: `S-89 Reconfirmação: ${part.tipoParte}`,
                 content,
-                status: "SENT" as any,
+                status: "PREPARED",
                 metadata: {
                     weekId,
                     partId: part.id,
@@ -478,30 +390,8 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
             const url = communicationService.generateWhatsAppUrl(phone || '', content);
             window.open(url, '_blank');
 
-            // Registrar disparo sintético no log canônico (Z-API bypass)
-            try {
-                await zapiOrchestrator.logDispatch(
-                    part.id,
-                    'S89',
-                    phone || '',
-                    'SUCCESS',
-                    'MANUAL_WHATSAPP', // Flag explícita
-                    part.resolvedPublisherId || undefined
-                );
-            } catch (err) {
-                console.warn('[S89Modal] Erro ao registrar log canônico manual (reconfirmação):', err);
-            }
-
-            const nowIso = new Date().toISOString();
-            setLastMessages(prev => ({
-                ...prev,
-                [part.id]: { content, created_at: nowIso }
-            }));
-            setSendHistory(prev => {
-                const arr = prev[part.id] ? [...prev[part.id]] : [];
-                arr.unshift({ sentAt: nowIso, kind: 'reconf' });
-                return { ...prev, [part.id]: arr };
-            });
+            await zapiOrchestrator.logDispatch(part.id, 'S89', phone || '', 'PREPARED_MANUAL', undefined, part.resolvedPublisherId);
+            alert('Reconfirmação preparada no WhatsApp Web; o envio permanece manual.');
         } catch (error) {
             console.error('Erro ao enviar reconfirmação S-89:', error);
             alert('Erro ao processar reconfirmação.');
@@ -518,40 +408,24 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
     const handleSendS89ViaZApi = async (part: WorkbookPart) => {
         setProcessingZapiIds(prev => new Set(prev).add(part.id));
         try {
+            if (!await confirmIndividualSend(part)) return;
             const publisherName = part.resolvedPublisherName || part.rawPublisherName;
-            const foundPublisher = getPublisher(publisherName);
-            const phone = foundPublisher?.phone || (part as any).phone;
+            const foundPublisher = getPublisher(publisherName, part.resolvedPublisherId);
+            const phone = foundPublisher?.phone;
 
             if (!phone || !String(phone).trim()) {
                 alert('Publicador sem telefone cadastrado — não é possível enviar via Z-API.');
                 return;
             }
 
-            const { partForPdf, assistantName, isStudent } = resolveS89CardParams(part, weekParts);
+            const { partForPdf, assistantName, isStudent } = resolveS89CardParams(part, weekParts, publishers);
 
-            // Texto e link de disponibilidade pessoal (mesma fonte da verdade)
-            let rawMessage = editingMessages[part.id];
-            let availabilityUrl: string | undefined = undefined;
-            let canInvertTitularToHelper = false;
-            try {
-                const prep = await communicationService.prepareS89Message(
-                    part as any, publishers, weekParts,
-                    { isSubstitution: substitutionIds.has(part.id), meetingDayOfWeek, isZApiFlow: true }
-                );
-                if (!rawMessage) {
-                    rawMessage = prep.content;
-                    setEditingMessages(prev => ({ ...prev, [part.id]: prep.content }));
-                }
-                availabilityUrl = prep.availabilityUrl;
-                canInvertTitularToHelper = Boolean(prep.canInvertTitularToHelper);
-            } catch (err) {
-                console.warn('[S89Modal/zapi] Falha ao gerar mensagem/link:', err);
-            }
-
-            if (!rawMessage) {
-                alert('Mensagem ainda não carregada. Aguarde um instante e tente novamente.');
-                return;
-            }
+            const prep = await communicationService.prepareS89Message(part, publishers, weekParts,
+                { isSubstitution: false, meetingDayOfWeek, isZApiFlow: true });
+            const rawMessage = prep.content;
+            const availabilityUrl = prep.availabilityUrl;
+            const canInvertTitularToHelper = Boolean(prep.canInvertTitularToHelper);
+            if (!rawMessage) { alert('Não foi possível preparar mensagem.'); return; }
 
             // Sanitiza para garantir que não haja URLs cruas nem pseudo-botões de texto no envio Z-API
             const cleanMessage = communicationService.sanitizeMessageForZApi(rawMessage);
@@ -581,33 +455,35 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
                 },
                 availabilityUrl,
                 publisherId: foundPublisher?.id || foundPub?.id,
-                options: { canInvertTitularToHelper },
+                options: { canInvertTitularToHelper, alreadyConfirmed: part.status === "DESIGNADA" },
             });
 
+            const complete = result.success && result.completeDelivery === true;
             await communicationService.logNotification({
                 type: 'S89',
                 recipient_name: publisherName,
                 recipient_phone: String(phone),
                 title: `S-89 (Z-API): ${part.tipoParte}`,
                 content: cleanMessage,
-                status: result.success ? 'SENT' : 'FAILED',
+                status: complete ? 'SENT' : 'FAILED',
                 metadata: {
                     weekId,
                     partId: part.id,
                     isStudent,
                     channel: 'z-api',
-                    isSubstitution: substitutionIds.has(part.id),
+                    isSubstitution: false,
                     messageId: result.messageId,
+                    publisherId: foundPublisher?.id || foundPub?.id,
                     flow: result.flow,
                 }
             });
 
-            if (result.success) {
+            if (complete) {
                 const nowIso = new Date().toISOString();
                 setLastMessages(prev => ({ ...prev, [part.id]: { content: cleanMessage, created_at: nowIso } }));
                 setSendHistory(prev => {
                     const arr = prev[part.id] ? [...prev[part.id]] : [];
-                    arr.unshift({ sentAt: nowIso, kind: substitutionIds.has(part.id) ? 'substituicao' : 'inicial' });
+                    arr.unshift({ sentAt: nowIso, kind: 'inicial' });
                     return { ...prev, [part.id]: arr };
                 });
 
@@ -632,7 +508,7 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
                 }
                 alert(`✅ S-89 enviado via Z-API para ${publisherName}.${summaryNotice}`);
             } else {
-                alert('❌ Falha no envio via Z-API: ' + (result.error || 'erro desconhecido'));
+                alert('⚠️ Envio incompleto ou inconclusivo. Confira o log antes de tentar novamente.');
             }
         } catch (error) {
             console.error('Erro ao enviar S-89 via Z-API:', error);
@@ -865,7 +741,60 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
         }
     };
 
+    const openRecovery = async () => {
+        setRecoveryMode(true);
+        setRecoveryError('');
+        setRecoveryRows([]);
+        setRecoveryLoading(true);
+        try { setRecoveryRows(await listReplacementNotices(weekParts)); }
+        catch { setRecoveryError('Não foi possível consultar falhas. Nenhum envio liberado.'); }
+        finally { setRecoveryLoading(false); }
+    };
+
+    const recoverNotice = async (notice: ReplacementNoticeRecovery) => {
+        if (recovering || notice.state !== 'ready') return;
+        const stage = notice.stage === 'new' ? 'substituto' : notice.stage === 'partner' ? 'parceiro' : 'liderança';
+        if (!window.confirm('Recuperar somente o aviso para ' + stage + '? Não haverá nova troca nem reenvio dos demais avisos.')) return;
+        setRecovering(notice.id);
+        try {
+            const result = await replacementOrchestratorService.recoverNotice(notice, weekId, publishers,
+                async (_p, pubs, isStudent, titular, assistant) => generateS89PngBase64(titular, assistant, meetingDayOfWeek, isStudent, pubs));
+            alert(result.message);
+            await openRecovery();
+        } catch {
+            setRecoveryError('Resultado não confirmado. Não repita a operação sem conferência do log.');
+        } finally { setRecovering(null); }
+    };
+
+    useEffect(() => { if (!isOpen) { setRecoveryMode(false); setRecoveryRows([]); setRecoveryError(''); } }, [isOpen]);
+
     if (!isOpen) return null;
+
+    if (recoveryMode) return (
+        <div role="dialog" aria-modal="true" aria-label="Recuperação seletiva de avisos" style={{position:'fixed',inset:0,background:'rgba(0,0,0,.54)',display:'flex',alignItems:'center',justifyContent:'center',zIndex:10000,padding:16}}>
+            <section style={{background:'#fff',color:'#111827',width:520,maxWidth:'95vw',maxHeight:'85vh',overflow:'auto',padding:20,borderRadius:12,fontFamily:'system-ui, sans-serif',lineHeight:1.45}}>
+                <h3>Recuperar avisos de substituição</h3>
+                <p>Recupere apenas avisos comprovadamente não enviados e vinculados à designação vigente. Não há nova troca. Resultado incerto exige conferência; abrir o WhatsApp Web não confirma entrega.</p>
+                {recoveryError && <p role="alert">{recoveryError}</p>}
+                {recoveryLoading && <p role="status">Consultando registros…</p>}
+                {!recoveryLoading && !recoveryRows.length && !recoveryError && <p>Nenhum aviso recuperável comprovado nesta semana. Ocorrências legadas ou ambíguas requerem análise do log.</p>}
+                {recoveryRows.map(row => {
+                    const source = weekParts.find(p => canonicalPartId(p.id) === row.source_part_id);
+                    const target = weekParts.find(p => canonicalPartId(p.id) === row.target_part_id);
+                    const role = row.stage === 'new' ? 'Substituto' : row.stage === 'partner' ? 'Parceiro' : 'Liderança';
+                    const validCurrent = Boolean(verifyRecoverySelection(row, weekParts));
+                    const stateLabel = !validCurrent && row.state==='ready' ? 'Designação alterada; revisão necessária' : {ready:'Não enviado (recuperável)',claimed:'Em operação / verificar',sent:'Recuperado',review:'Revisão necessária'}[row.state];
+                    return <article key={row.id} style={{border:'1px solid #CBD5E1',padding:12,borderRadius:8,margin:'8px 0'}}>
+                        <strong>{role} — {source?.tituloParte || source?.tipoParte || 'Designação'}</strong>
+                        <div>{row.stage === 'leadership' ? 'Destino original •••• ' + row.recipient_phone.slice(-4) : target?.resolvedPublisherName || 'Vínculo atual não identificado'}</div>
+                        <div><strong>{stateLabel}</strong> · Falha registrada: {new Date(row.failed_at).toLocaleString('pt-BR')}</div>
+                        <button disabled={row.state !== 'ready' || !validCurrent || !!recovering} onClick={() => recoverNotice(row)} style={{marginTop:8,padding:"8px 12px",borderRadius:6,border:0,color:row.state==="ready"&&validCurrent?"white":"#475569",background:row.state==="ready"&&validCurrent?"#166534":"#E2E8F0",fontWeight:600}}>{recovering === row.id ? 'Recuperando…' : 'Recuperar somente este aviso'}</button>
+                    </article>;
+                })}
+                <button disabled={!!recovering} onClick={()=>setRecoveryMode(false)} style={{padding:"8px 12px",border:"1px solid #94A3B8",background:"white",color:"#1E293B",borderRadius:6,fontWeight:600}}>Voltar aos cartões individuais</button>
+            </section>
+        </div>
+    );
 
     return (
         <div style={{
@@ -873,15 +802,16 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
             background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999
         }} onClick={onClose}>
             <div style={{
-                background: 'white', borderRadius: '12px', width: '500px', maxWidth: '95vw',
+                background: 'white', borderRadius: '12px', width: '680px', maxWidth: '95vw',
                 maxHeight: '80vh', display: 'flex', flexDirection: 'column', overflow: 'hidden',
                 boxShadow: '0 10px 25px rgba(0,0,0,0.2)'
             }} onClick={e => e.stopPropagation()}>
 
                 {/* Header */}
                 <div style={{ padding: '16px 20px', borderBottom: '1px solid #E5E7EB', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#F9FAFB' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap:'wrap' }}>
                         <h3 style={{ margin: 0, fontSize: '1.1em', color: '#111827' }}>📤 Enviar Cartões (Semana {weekId})</h3>
+                        <button disabled={!!processingIds.size || !!processingZapiIds.size || !!processingReconfirmIds.size} onClick={openRecovery} type="button" style={{background:"#1E40AF",color:"#fff",border:0,borderRadius:6,padding:"8px 12px",fontWeight:600,cursor:"pointer"}} title="Recuperação seletiva, sem executar nova troca">Recuperar avisos</button>
                     </div>
                     <button onClick={onClose} style={{ background: 'none', border: 'none', fontSize: '20px', cursor: 'pointer', color: '#6B7280' }}>&times;</button>
                 </div>
@@ -1163,8 +1093,8 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
                                     display: 'flex', flexDirection: 'column', gap: '8px',
                                     padding: '12px', borderRadius: '8px', border: '1px solid #E5E7EB', background: '#fff'
                                 }}>
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                        <div>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap:'wrap', gap:8 }}>
+                                        <div style={{flex:'1 1 220px'}}>
                                             <div style={{ fontWeight: '600', color: '#374151', fontSize: '0.9em', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                                                 {part.modalidade} {part.tituloParte ? `- ${part.tituloParte}` : ''}
                                                 {part.status && (
@@ -1266,63 +1196,7 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
                                                 );
                                             })()}
                                         </div>
-                                        <div style={{ display: 'flex', gap: '8px' }}>
-                                            <button
-                                                onClick={async () => {
-                                                    const willEnable = !substitutionIds.has(part.id);
-                                                    setSubstitutionIds(prev => {
-                                                        const next = new Set(prev);
-                                                        if (willEnable) next.add(part.id); else next.delete(part.id);
-                                                        return next;
-                                                    });
-                                                    
-                                                    // 1. Gravar de forma persistente no banco para os painéis de S-140/Status
-                                                    try {
-                                                        const { supabase } = await import('../lib/supabase');
-                                                        await supabase.from('workbook_parts')
-                                                            .update({ is_substitution: willEnable })
-                                                            .eq('id', part.id);
-                                                    } catch (dbErr) {
-                                                        console.warn('[S89Modal] Falha ao persistir flag de substituição:', dbErr);
-                                                    }
-
-                                                    // Regenerar mensagem refletindo o novo estado
-                                                    try {
-                                                        const { content } = await communicationService.prepareS89Message(part as any, publishers, weekParts, { isSubstitution: willEnable, meetingDayOfWeek });
-                                                        setEditingMessages(prev => ({ ...prev, [part.id]: content }));
-                                                    } catch (err) {
-                                                        console.warn('[S89Modal] Falha ao regerar mensagem com flag substituição:', err);
-                                                    }
-                                                }}
-                                                style={{
-                                                    background: substitutionIds.has(part.id) ? '#F59E0B' : '#FFFBEB',
-                                                    color: substitutionIds.has(part.id) ? 'white' : '#92400E',
-                                                    border: '1px solid #F59E0B',
-                                                    padding: '8px 10px', borderRadius: '6px', cursor: 'pointer',
-                                                    fontWeight: '600', fontSize: '0.85em',
-                                                    whiteSpace: 'nowrap',
-                                                }}
-                                                title={substitutionIds.has(part.id)
-                                                    ? 'Marcado como pedido de substituição (clique para desmarcar)'
-                                                    : 'Marcar como pedido de substituição (mensagem incluirá aviso)'}
-                                            >
-                                                {substitutionIds.has(part.id) ? '🔄 Substituição' : '🔄'}
-                                            </button>
-                                            <button
-                                                onClick={() => handleInsertAvailabilityLink(part)}
-                                                disabled={insertingAvailability.has(part.id)}
-                                                style={{
-                                                    background: '#7C3AED', color: 'white', border: 'none',
-                                                    padding: '8px 10px', borderRadius: '6px',
-                                                    cursor: insertingAvailability.has(part.id) ? 'wait' : 'pointer',
-                                                    fontWeight: '500', fontSize: '0.85em',
-                                                    opacity: insertingAvailability.has(part.id) ? 0.7 : 1,
-                                                    whiteSpace: 'nowrap',
-                                                }}
-                                                title="Gera/recupera link de disponibilidade do publicador e insere na mensagem"
-                                            >
-                                                {insertingAvailability.has(part.id) ? '⏳' : '📅'}
-                                            </button>
+                                        <div style={{ display: 'flex', gap: '8px', flexWrap:'wrap' }}>
                                             <button
                                                 onClick={() => handleSendReconfirmation(part)}
                                                 disabled={isProcessingReconfirm}
@@ -1346,7 +1220,7 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
                                                     opacity: isProcessing ? 0.7 : 1
                                                 }}
                                             >
-                                                {isProcessing ? '⏳...' : 'Zap 📤'}
+                                                {isProcessing ? '⏳...' : 'WhatsApp Web'}
                                             </button>
                                             <button
                                                 onClick={() => handleSendS89ViaZApi(part)}
@@ -1357,12 +1231,13 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
                                                     fontWeight: '500', fontSize: '0.9em', display: 'flex', alignItems: 'center', gap: '4px',
                                                     opacity: isProcessingZapi ? 0.7 : 1
                                                 }}
-                                                title="Envia o cartão S-89 (imagem + botões interativos) direto ao publicador via Z-API"
+                                                title="Envia cartão atual (não é aviso de substituição); recuperação possui protocolo próprio"
                                             >
                                                 {isProcessingZapi ? '⏳...' : 'S-89 z-api 📤'}
                                             </button>
                                             <button
                                                 onClick={() => handleRevokePartMessage(part)}
+                                                aria-label="Revogar mensagem enviada"
                                                 disabled={isProcessingZapi}
                                                 style={{
                                                     background: '#DC2626', color: 'white', border: 'none',
@@ -1377,9 +1252,11 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
                                             </button>
                                         </div>
                                     </div>
+                                    <label style={{fontSize:12,fontWeight:600,color:"#475569"}}>Prévia do cartão atual (somente leitura)</label>
                                     <textarea
-                                        value={editingMessages[part.id] || ''}
-                                        onChange={(e) => setEditingMessages(prev => ({ ...prev, [part.id]: e.target.value }))}
+                                        value={previewMessages[part.id] || ''}
+                                        readOnly
+                                        aria-label="Prévia canônica da mensagem S-89 (somente leitura)"
                                         style={{
                                             width: '100%',
                                             fontSize: '11px',
@@ -1389,7 +1266,7 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
                                             fontFamily: 'inherit',
                                             resize: 'vertical',
                                             minHeight: '60px',
-                                            background: '#F9FAFB'
+                                            background: '#F9FAFB',lineHeight:1.45
                                         }}
                                         placeholder="Carregando mensagem..."
                                     />

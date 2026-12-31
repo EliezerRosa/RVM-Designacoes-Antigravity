@@ -4,6 +4,9 @@ import { zapiOrchestrator } from './zapiOrchestrator';
 import { zapiSimplifiedDispatchService } from './zapiSimplifiedDispatchService';
 import { communicationService } from './communicationService';
 import { supabase } from '../lib/supabase';
+import { replacementNoticeContent, recordKnownUnsentReplacement, verifyRecoverySelection, normalizeRecoveryPhone, claimReplacementNotice, finishReplacementNotice, type ReplacementNoticeRecovery } from './replacementRecoveryService';
+import { workbookQueryService } from './workbookQueryService';
+import { findCanonicalS89Partner } from './s89NoticeProtocol';
 import {
     loadLastRefusedNameForPart,
     loadLastRefusalEntryForPart,
@@ -245,11 +248,32 @@ export interface NotificationDeliveryReport {
     partnerNotified: boolean;
     errors: string[];
     summaryFailed?: boolean;
+    newDefinitelyNotSent?: boolean;
+    partnerDefinitelyNotSent?: boolean;
 }
 
 export function replacementDeliveryComplete(report: NotificationDeliveryReport): boolean {
     return !report.errors.length && (!report.oldAttempted || report.oldNotified)
         && (!report.newAttempted || report.newNotified) && (!report.partnerAttempted || report.partnerNotified);
+}
+
+async function logReplacementCard(part: WorkbookPart, publisher: Publisher, content: string, stage: 'new'|'partner', messageId: string, isStudent: boolean): Promise<void> {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(part.id)) return;
+    try {
+        await communicationService.logNotification({
+            type: 'S89', recipient_name: publisher.name, recipient_phone: publisher.phone, title: 'S-89: ' + part.tipoParte,
+            content, status: 'SENT', metadata: { weekId: part.weekId, partId: part.id, publisherId: publisher.id, isStudent, channel: 'z-api', isSubstitution: stage==='new', replacementStage: stage, messageId }
+        });
+    } catch { console.warn('[ReplacementOrchestrator] Entrega concluída; histórico visual não confirmado.'); }
+}
+
+async function readReplacementSnapshot(part: WorkbookPart): Promise<WorkbookPart | undefined> {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(part.id)) return;
+    try {
+        const fresh = await workbookQueryService.getPart(part.id);
+        if (!fresh || String(fresh.resolvedPublisherId) !== String(part.resolvedPublisherId) || !fresh.updatedAt) return;
+        return fresh;
+    } catch { return undefined; }
 }
 
 export const replacementOrchestratorService = {
@@ -449,7 +473,7 @@ export const replacementOrchestratorService = {
             if (oldPub) {
                 console.log(`[ReplacementOrchestrator] Pausando publicador antigo ${oldPub.name}...`);
                 const pauseReasonToSave = options.pauseReason || options.replacementReason || 'Substituição Manual RVM (Ausência reportada)';
-                
+
                 const { data: dbPub } = await supabase.from('publishers').select('data').eq('id', oldPub.id).single();
                 if (dbPub && dbPub.data) {
                     const newData = { ...dbPub.data, isIndefinitelyPaused: true, indefinitePauseReason: pauseReasonToSave };
@@ -482,7 +506,8 @@ export const replacementOrchestratorService = {
             parts,
             options,
             s89Provider,
-            oldPublisherId
+            oldPublisherId,
+            { isManual: true }
         );
 
         const manualWhyParts: string[] = [];
@@ -497,7 +522,7 @@ export const replacementOrchestratorService = {
         ].filter(Boolean).join(' ') || undefined;
 
         // Alertar liderança sobre o resultado real da substituição manual
-        await this.alertLeadershipAboutReplacement(
+        const leadershipComplete = await this.alertLeadershipAboutReplacement(
             updatedPart,
             oldPublisherName,
             newPublisherName,
@@ -524,7 +549,7 @@ export const replacementOrchestratorService = {
             console.warn('[ReplacementOrchestrator] Falha ao importar s140PackageService:', s140Err);
         }
 
-        return { success: true, pauseSaved };
+        return { success: true, pauseSaved, deliveryComplete: replacementDeliveryComplete(deliveryReport), leadershipComplete };
     },
 
     async assertManualReplacementStillEligible(part: WorkbookPart, candidateId: string | undefined) {
@@ -1002,26 +1027,31 @@ export const replacementOrchestratorService = {
         delivery?: NotificationDeliveryReport,
         triggerReason?: string,
         highVisibilityAlert?: HighVisibilityRelaxationAlert,
-        samePartProximityAlert?: SamePartProximityAlert
+        samePartProximityAlert?: SamePartProximityAlert,
+        recovery?: { phone: string; failedAt: string }
     ): Promise<boolean> {
         try {
             const targetPhones = new Set<string>(await zapiOrchestrator.getAdminPhones());
-            
+
             for (const pub of publishers) {
                 const funcao = pub.funcao || '';
                 const funcaoLower = funcao.toLowerCase();
                 const phone = pub.phone;
                 if (!phone) continue;
-                
+
                 // Invariante Estrito de Notificação (apenas SRVM, seus Ajudantes e Admin):
                 const isSrvm = funcao.includes("Superintendente da Reunião Vida e Ministério") && !funcaoLower.includes("ajudante");
                 const isAjdSrvm = funcaoLower.includes("ajudante") && funcao.includes("Superintendente da Reunião Vida e Ministério");
-                
+
                 if (isSrvm || isAjdSrvm) {
                     targetPhones.add(phone);
                 }
             }
 
+            if (recovery) {
+                for (const phone of [...targetPhones]) if (normalizeRecoveryPhone(phone) !== normalizeRecoveryPhone(recovery.phone)) targetPhones.delete(phone);
+                if (targetPhones.size !== 1) return false;
+            }
             const hasFailures = Boolean(delivery && !replacementDeliveryComplete(delivery));
 
             const header = hasFailures
@@ -1046,9 +1076,9 @@ export const replacementOrchestratorService = {
                     notificationSummary = 'Todos os envolvidos (anterior, novo e parceiro) já foram avisados pelo WhatsApp.';
                 }
             }
-            
+
             const cleanReason = sanitizeHumanReason(triggerReason);
-            const whenLabel = formatRefusalTimestampPtBr(new Date().toISOString());
+            const whenLabel = formatRefusalTimestampPtBr(recovery?.failedAt || new Date().toISOString());
             const originLabel = isManual ? 'Troca manual no Painel' : 'Substituição automática (motor RVM)';
             const reasonLine = cleanReason ? `\n• Motivo: ${cleanReason}` : '';
             const contextBlock = `\n• Quando: ${whenLabel}\n• Onde/Como: ${originLabel}${reasonLine}`;
@@ -1080,19 +1110,22 @@ export const replacementOrchestratorService = {
                 proximityBlock = `\n\n⚠️ *Proximidade no rodízio* — o novo designado tem parte(s) semelhante(s) dentro da janela do motor:\n${occurrences.join('\n')}`;
             }
 
+            if (recovery) notificationSummary = "Recuperação seletiva do alerta que não chegou à liderança. A designação permanece vigente; este aviso não confirma a entrega dos demais avisos.";
             const dateLabel = await resolveHumanMeetingDateLabel(part.weekId, part.date);
             const originAppName = await resolveInternalOriginAppName();
             const successMsg = appendNotificationOrigin(
-                `${header}\n\nA parte *${part.tituloParte || part.tipoParte}* (${dateLabel}) foi ${adv} transferida de *${oldPublisherName}* para *${newPublisherName}*.${contextBlock}${hvBlock}${proximityBlock}\n\n${notificationSummary}`,
+                `${recovery ? "🔄 *RVM — Recuperação de aviso de substituição*" : header}\n\nA parte *${part.tituloParte || part.tipoParte}* (${dateLabel}) foi ${adv} transferida de *${oldPublisherName}* para *${newPublisherName}*.${contextBlock}${hvBlock}${proximityBlock}\n\n${notificationSummary}`,
                 `${originAppName} (${isManual ? 'Painel' : 'Motor Automático'})`
             );
-            
+
+            const recoverySource = !recovery ? await readReplacementSnapshot(part) : undefined;
             let allDelivered = targetPhones.size > 0;
             for (const phone of targetPhones) {
                 const sendRes = await zapiOrchestrator.sendTextDirect(phone, successMsg);
                 // Registra no Log Técnico (incluindo eventual erro bruto de entrega — nunca enviado no WhatsApp)
                 const techError = delivery?.errors?.length ? ` | delivery_err=${delivery.errors[0].slice(0, 140)}` : '';
                 if (!sendRes.success) allDelivered = false;
+                if (!sendRes.success && recoverySource) await recordKnownUnsentReplacement(recoverySource, recoverySource, "leadership", phone, isManual, sendRes.definitelyNotSent === true);
                 const statusLog = sendRes.success
                     ? (hasFailures ? `SUCCESS_WITH_DELIVERY_WARNINGS${techError}` : 'SUCCESS')
                     : `ERROR: ${sendRes.error || 'send_failed'}${techError}`;
@@ -1116,35 +1149,7 @@ export const replacementOrchestratorService = {
     },
 
     findPartnerPart(part: WorkbookPart, parts: WorkbookPart[]): WorkbookPart | undefined {
-        const partNumMatch = (part.tituloParte || part.tipoParte || '').match(/^(\d+)/);
-        const partNum = partNumMatch ? partNumMatch[1] : null;
-        const partIsSalaB = part.modalidade?.toLowerCase().includes('b') || false;
-
-        const isLeitorEBC = part.tipoParte?.toLowerCase().includes('leitor') && part.tipoParte?.toLowerCase().includes('ebc');
-        const isDirigenteEBC = part.tipoParte?.toLowerCase().includes('dirigente') && part.tipoParte?.toLowerCase().includes('ebc');
-
-        return parts.find(p => {
-            if (p.weekId !== part.weekId || p.id === part.id) return false;
-            if (!p.resolvedPublisherName && !p.rawPublisherName && !p.resolvedPublisherId) return false;
-
-            const otherNumMatch = (p.tituloParte || p.tipoParte || '').match(/^(\d+)/);
-            const otherNum = otherNumMatch ? otherNumMatch[1] : null;
-            const pIsSalaB = p.modalidade?.toLowerCase().includes('b') || false;
-
-            if (partNum && otherNum) {
-                if (partNum === otherNum) {
-                    return p.funcao !== part.funcao && pIsSalaB === partIsSalaB;
-                }
-                return false;
-            }
-
-            const pIsLeitorEBC = p.tipoParte?.toLowerCase().includes('leitor') && p.tipoParte?.toLowerCase().includes('ebc');
-            const pIsDirigenteEBC = p.tipoParte?.toLowerCase().includes('dirigente') && p.tipoParte?.toLowerCase().includes('ebc');
-            if (isLeitorEBC && pIsDirigenteEBC) return true;
-            if (isDirigenteEBC && pIsLeitorEBC) return true;
-
-            return p.tipoParte === part.tipoParte && p.funcao !== part.funcao && pIsSalaB === partIsSalaB;
-        });
+        return findCanonicalS89Partner(part, parts);
     },
 
     findPartner(part: WorkbookPart, parts: WorkbookPart[], publishers: Publisher[]) {
@@ -1157,6 +1162,51 @@ export const replacementOrchestratorService = {
         );
     },
 
+    async recoverNotice(
+        notice: ReplacementNoticeRecovery,
+        weekId: string,
+        publishers: Publisher[],
+        s89Provider: S89Provider
+    ): Promise<{ success: boolean; message: string }> {
+        const fresh = await workbookQueryService.getWeekParts(weekId);
+        const selected = verifyRecoverySelection(notice, fresh);
+        if (!selected) return { success: false, message: 'Designação ou vínculo mudou; recuperação bloqueada.' };
+        const { target } = selected;
+        if (notice.stage !== 'leadership') {
+            const pub = publishers.find(p => String(p.id) === notice.target_publisher_id);
+            if (!pub || normalizeRecoveryPhone(pub.phone) !== notice.recipient_phone) return { success: false, message: 'Telefone atual não corresponde ao registro; revisão necessária.' };
+        }
+        if (!await claimReplacementNotice(notice.id)) return { success: false, message: 'Aviso já reservado, entregue, alterado ou inconclusivo; não houve reenvio.' };
+        let state: 'sent' | 'review' | 'ready' = 'review';
+        try {
+            const now = await workbookQueryService.getWeekParts(weekId);
+            const current = verifyRecoverySelection(notice, now);
+            if (!current) return { success: false, message: 'Designação mudou; recuperação bloqueada.' };
+            if (notice.stage === 'leadership') {
+                const ok = await this.alertLeadershipAboutReplacement(
+                    current.source, current.source.substitutedPublisherName || 'publicador anterior',
+                    current.source.resolvedPublisherName || '', publishers, notice.is_manual,
+                    undefined, undefined, undefined, undefined, { phone: notice.recipient_phone, failedAt: notice.failed_at }
+                );
+                state = ok ? 'sent' : 'review';
+            } else {
+                const report = await this.executeNotificationPipeline(
+                    current.source, current.source.substitutedPublisherName || '', publishers, now,
+                    { notifyOld: false, notifyNew: notice.stage === 'new', notifyPartner: notice.stage === 'partner' },
+                    s89Provider, undefined, { isManual: notice.is_manual, recovery: true, expectedPartnerId: target.id, expectedPhone: notice.recipient_phone, expectedPublisherId: notice.target_publisher_id, revalidate: async () => Boolean(verifyRecoverySelection(notice, await workbookQueryService.getWeekParts(weekId))) }
+                );
+                const delivered = notice.stage === 'new' ? report.newNotified : report.partnerNotified;
+                const notSent = notice.stage === 'new' ? report.newDefinitelyNotSent : report.partnerDefinitelyNotSent;
+                state = delivered ? 'sent' : notSent ? 'ready' : 'review';
+            }
+        } catch {
+            state = 'review';
+        } finally {
+            if (!await finishReplacementNotice(notice.id, state)) state = 'review';
+        }
+        return { success: state === 'sent', message: state === 'sent' ? 'Aviso recuperado; nenhuma designação modificada.' : state === 'ready' ? 'Envio recusado antes do provedor; nova tentativa pode ser autorizada.' : 'Resultado inconclusivo; não repetir automaticamente.' };
+    },
+
     async executeNotificationPipeline(
         part: WorkbookPart,
         oldPublisherName: string,
@@ -1164,7 +1214,8 @@ export const replacementOrchestratorService = {
         parts: WorkbookPart[],
         options: ReplacementOptions,
         s89Provider: S89Provider,
-        oldPublisherId?: string | null
+        oldPublisherId?: string | null,
+        deliveryMode: { isManual?: boolean; recovery?: boolean; expectedPartnerId?: string; expectedPhone?: string; expectedPublisherId?: string; revalidate?: () => Promise<boolean> } = {}
     ): Promise<NotificationDeliveryReport> {
         const report: NotificationDeliveryReport = {
             oldAttempted: false,
@@ -1191,6 +1242,19 @@ export const replacementOrchestratorService = {
         const isAjudante = part.funcao === 'Ajudante';
         const partnerPart = this.findPartnerPart(part, parts);
         const partnerPub = this.findPartner(part, parts, publishers);
+        const recoverySource = !deliveryMode.recovery ? await readReplacementSnapshot(part) : undefined;
+        const recoveryPartner = !deliveryMode.recovery && partnerPart ? await readReplacementSnapshot(partnerPart) : undefined;
+        if (deliveryMode.recovery && options.notifyPartner && partnerPart?.id !== deliveryMode.expectedPartnerId) {
+            report.errors.push("Parceiro alterado; recuperação bloqueada.");
+            return report;
+        }
+        if (deliveryMode.recovery) {
+            const selectedPub = options.notifyPartner ? partnerPub : newPub;
+            if (!selectedPub || String(selectedPub.id) !== deliveryMode.expectedPublisherId || normalizeRecoveryPhone(selectedPub.phone) !== deliveryMode.expectedPhone) {
+                report.errors.push("Destinatário alterado; recuperação bloqueada.");
+                return report;
+            }
+        }
 
         console.log(`[ReplacementOrchestrator] oldPub: ${oldPub?.name}, newPub: ${newPub?.name}, partner: ${partnerPub?.name}`);
 
@@ -1246,6 +1310,7 @@ export const replacementOrchestratorService = {
         }
         if (options.notifyNew && newPub?.phone) {
             report.newAttempted = true;
+            let transportStarted = false;
             try {
                 console.log(`[ReplacementOrchestrator] Avisando novo publicador ${newPub.name}`);
                 const pdfBase64 = await s89Provider(part, publishers, isStudent, titularPartForPdf, assistantNameForPdf);
@@ -1257,8 +1322,10 @@ export const replacementOrchestratorService = {
                         { isSubstitution: true }
                     );
 
-                    const finalMsg = `⚠️ *AVISO IMPORTANTE: SUBSTITUIÇÃO DE DESIGNAÇÃO!*\n_Você foi designado(a) para cobrir a parte de outro publicador._\n\n` + baseMsg;
+                    const finalMsg = replacementNoticeContent("new", isAjudante, baseMsg);
 
+                    if (deliveryMode.revalidate && !await deliveryMode.revalidate()) { report.errors.push("Evento mudou antes do transporte."); return report; }
+                    transportStarted = true;
                     const sendRes = await zapiSimplifiedDispatchService.dispatchS89({
                         partId: part.id,
                         phone: newPub.phone,
@@ -1275,15 +1342,19 @@ export const replacementOrchestratorService = {
                         },
                         availabilityUrl,
                         publisherId: newPub.id,
-                        options: { canInvertTitularToHelper },
+                        options: { canInvertTitularToHelper, strictRecovery: deliveryMode.recovery },
                     });
-                    report.newNotified = Boolean(sendRes?.success && sendRes.completeDelivery !== false);
+                    report.newDefinitelyNotSent = sendRes?.definitelyNotSent === true;
+
+                    report.newNotified = Boolean(sendRes?.success && (deliveryMode.recovery ? sendRes.completeDelivery === true : sendRes.completeDelivery !== false));
+                    if (!report.newNotified && recoverySource) await recordKnownUnsentReplacement(recoverySource, recoverySource, "new", newPub.phone, Boolean(deliveryMode.isManual), report.newDefinitelyNotSent);
+                    if (report.newNotified && sendRes?.messageId) await logReplacementCard(part, newPub, finalMsg, "new", sendRes.messageId, isStudent);
                     if (!report.newNotified) {
                         report.errors.push(`Falha Z-API novo (${newPub.name}): ${sendRes?.error || 'erro desconhecido'}`);
                     }
 
                     // Disparo desacoplado do resumo de próximas designações apenas no fluxo CLASSIC_FULL
-                    if (sendRes?.flow === 'CLASSIC_FULL' && report.newNotified) {
+                    if (sendRes?.flow === 'CLASSIC_FULL' && report.newNotified && !deliveryMode.recovery) {
                         try {
                             const summaryResult = await zapiOrchestrator.dispatchUpcomingAssignmentsSummary(newPub.id, newPub.phone, { publishers });
                             if (!summaryResult.success) {
@@ -1297,9 +1368,16 @@ export const replacementOrchestratorService = {
                         }
                     }
                 } else {
+                    report.newDefinitelyNotSent = true;
+                    if (recoverySource) await recordKnownUnsentReplacement(recoverySource, recoverySource, "new", newPub.phone, Boolean(deliveryMode.isManual));
                     report.errors.push(`Cartão S-89 vazio/não gerado para novo (${newPub.name})`);
                 }
             } catch (errNew: any) {
+                if (!transportStarted) {
+                    report.newDefinitelyNotSent = true;
+                    if (recoverySource) await recordKnownUnsentReplacement(recoverySource, recoverySource, 'new', newPub.phone, Boolean(deliveryMode.isManual));
+                }
+                if (transportStarted && recoverySource) await recordKnownUnsentReplacement(recoverySource, recoverySource, 'new', newPub.phone, Boolean(deliveryMode.isManual), false);
                 console.error('[ReplacementOrchestrator] Erro novo pub:', errNew);
                 report.errors.push(`Erro S-89 novo (${newPub.name}): ${errNew?.message || String(errNew)}`);
             }
@@ -1312,6 +1390,7 @@ export const replacementOrchestratorService = {
         }
         if (options.notifyPartner && partnerPub?.phone && newPub) {
             report.partnerAttempted = true;
+            let transportStarted = false;
             try {
                 console.log(`[ReplacementOrchestrator] Avisando parceiro ${partnerPub.name}`);
                 const partnerPartObjForPdf = partnerPart || part;
@@ -1325,9 +1404,10 @@ export const replacementOrchestratorService = {
                         { isSubstitution: false }
                     );
 
-                    const rolePartnerChanged = isAjudante ? 'Ajudante' : 'Titular';
-                    const finalMsgPartner = `⚠️ *AVISO IMPORTANTE: MUDANÇA DE PARCEIRO(A)!*\n_Houve uma substituição e o seu ${rolePartnerChanged} para esta parte mudou._\n\n` + baseMsgPartner;
+                    const finalMsgPartner = replacementNoticeContent("partner", isAjudante, baseMsgPartner, partnerPartObjForMsg.status === "DESIGNADA");
 
+                    if (deliveryMode.revalidate && !await deliveryMode.revalidate()) { report.errors.push("Evento mudou antes do transporte."); return report; }
+                    transportStarted = true;
                     const partnerRes = await zapiSimplifiedDispatchService.dispatchS89({
                         partId: partnerPart?.id || part.id,
                         phone: partnerPub.phone,
@@ -1344,16 +1424,27 @@ export const replacementOrchestratorService = {
                         },
                         availabilityUrl: partnerAvailabilityUrl,
                         publisherId: partnerPub.id,
-                        options: { canInvertTitularToHelper: partnerCanInvert },
+                        options: { canInvertTitularToHelper: partnerCanInvert, strictRecovery: deliveryMode.recovery, alreadyConfirmed: partnerPartObjForMsg.status === "DESIGNADA" },
                     });
-                    report.partnerNotified = Boolean(partnerRes?.success && partnerRes.completeDelivery !== false);
+                    report.partnerDefinitelyNotSent = partnerRes?.definitelyNotSent === true;
+
+                    report.partnerNotified = Boolean(partnerRes?.success && (deliveryMode.recovery ? partnerRes.completeDelivery === true : partnerRes.completeDelivery !== false));
+                    if (!report.partnerNotified && recoverySource && recoveryPartner) await recordKnownUnsentReplacement(recoverySource, recoveryPartner, "partner", partnerPub.phone, Boolean(deliveryMode.isManual), report.partnerDefinitelyNotSent);
+                    if (report.partnerNotified && partnerRes?.messageId && partnerPart) await logReplacementCard(partnerPart, partnerPub, finalMsgPartner, "partner", partnerRes.messageId, isStudent);
                     if (!report.partnerNotified) {
                         report.errors.push(`Falha Z-API parceiro (${partnerPub.name}): ${partnerRes?.error || 'erro desconhecido'}`);
                     }
                 } else {
+                    report.partnerDefinitelyNotSent = true;
+                    if (recoverySource && recoveryPartner) await recordKnownUnsentReplacement(recoverySource, recoveryPartner, "partner", partnerPub.phone, Boolean(deliveryMode.isManual));
                     report.errors.push(`Cartão S-89 vazio/não gerado para parceiro (${partnerPub.name})`);
                 }
             } catch (errPart: any) {
+                if (!transportStarted) {
+                    report.partnerDefinitelyNotSent = true;
+                    if (recoverySource && recoveryPartner) await recordKnownUnsentReplacement(recoverySource, recoveryPartner, 'partner', partnerPub.phone, Boolean(deliveryMode.isManual));
+                }
+                if (transportStarted && recoverySource && recoveryPartner) await recordKnownUnsentReplacement(recoverySource, recoveryPartner, 'partner', partnerPub.phone, Boolean(deliveryMode.isManual), false);
                 console.error('[ReplacementOrchestrator] Erro parceiro:', errPart);
                 report.errors.push(`Erro S-89 parceiro (${partnerPub.name}): ${errPart?.message || String(errPart)}`);
             }

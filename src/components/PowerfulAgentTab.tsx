@@ -184,6 +184,12 @@ export default function PowerfulAgentTab({ publishers, parts, weekParts, weekOrd
             return;
         }
 
+        if (result.success && result.actionType === 'SEND_S89' && result.data?.openModal) {
+            if (!canSendZap) return;
+            if (result.data.weekId) handleCarouselNavigation(result.data.weekId);
+            setShowS89Modal(true);
+            return;
+        }
         if (result.success) {
             console.log('[PowerfulAgent] Action successful, requesting reload...');
 

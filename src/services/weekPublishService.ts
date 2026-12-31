@@ -23,6 +23,7 @@ import { generateS89PngBase64 } from './s89Generator';
 import { api } from './api';
 import { supabase } from '../lib/supabase';
 import { resolveEffectiveMidweekDow } from './meetingScheduleService';
+import { findCanonicalS89Partner } from './s89NoticeProtocol';
 
 const WEEK_PUBLISHED_KEY = 'week_published';
 const DEFAULT_MEETING_DAY_OF_WEEK = 4;
@@ -45,10 +46,7 @@ function escapeHtml(value: unknown): string {
         .replace(/"/g, '&quot;');
 }
 
-function extractPartNumber(titulo?: string): string {
-    const match = (titulo || '').match(/^(\d+)/);
-    return match ? match[1] : '';
-}
+
 
 /**
  * Replica EXATAMENTE a seleção de partes designáveis do modal S89SelectionModal
@@ -107,6 +105,7 @@ export async function buildDesignatableCards(
             section: original.section,
             isSubstitution: original.isSubstitution,
             substitutedPublisherName: original.substitutedPublisherName,
+            updatedAt: original.updatedAt,
         } : {};
 
         if (part.mainHallAssignee) {
@@ -122,21 +121,10 @@ export async function buildDesignatableCards(
             if (titularRealId) includedOriginalIds.add(titularRealId);
         }
         if (part.mainHallAssistant) {
-            const titularSeqId = original?.seq;
-            let ajudanteWp = titularSeqId
-                ? weekParts.find(wp =>
-                    wp.funcao === 'Ajudante' &&
-                    wp.seq === titularSeqId
-                )
-                : undefined;
-            if (!ajudanteWp) {
-                ajudanteWp = weekParts.find(wp =>
-                    wp.funcao === 'Ajudante' &&
-                    (wp.resolvedPublisherName === part.mainHallAssistant ||
-                        wp.rawPublisherName === part.mainHallAssistant)
-                );
-            }
-            const ajudanteRealId = ajudanteWp?.id || part.id;
+            const ajudanteWp = original ? findCanonicalS89Partner(original, weekParts) : undefined;
+            // No fake helper card under the titular id: uncovered real rows are handled below.
+            if (!ajudanteWp || ajudanteWp.funcao !== 'Ajudante') continue;
+            const ajudanteRealId = ajudanteWp.id;
             const ajudanteWpFields = ajudanteWp ? {
                 date: ajudanteWp.date,
                 weekId: ajudanteWp.weekId,
@@ -151,7 +139,10 @@ export async function buildDesignatableCards(
                 rawPublisherName: ajudanteWp.rawPublisherName,
                 resolvedPublisherId: ajudanteWp.resolvedPublisherId,
                 section: ajudanteWp.section,
-            } : wpFields;
+                isSubstitution: ajudanteWp.isSubstitution,
+                substitutedPublisherName: ajudanteWp.substitutedPublisherName,
+                updatedAt: ajudanteWp.updatedAt,
+            } : {};
             cards.push({
                 ...part,
                 ...ajudanteWpFields,
@@ -197,15 +188,12 @@ function resolveLivePublisherName(part: WorkbookPart | undefined, publishers?: P
 
 export function resolveS89CardParams(part: WorkbookPart, weekParts: WorkbookPart[], publishers?: Publisher[]) {
     const isAjudante = part.funcao === 'Ajudante';
-    const currentPartNumber = extractPartNumber(part.tituloParte || part.tipoParte);
     let partForPdf: WorkbookPart = part;
     let assistantName: string | undefined;
 
     if (isAjudante) {
-        const titular = weekParts.find(p => {
-            const pNum = extractPartNumber(p.tituloParte || p.tipoParte);
-            return pNum === currentPartNumber && p.funcao === 'Titular' && p.id !== part.id;
-        });
+        const candidate = findCanonicalS89Partner(part, weekParts);
+        const titular = candidate?.funcao === 'Titular' ? candidate : undefined;
         if (titular) {
             const titularLiveName = resolveLivePublisherName(titular, publishers);
             partForPdf = titularLiveName ? { ...titular, resolvedPublisherName: titularLiveName } : titular;
@@ -217,10 +205,8 @@ export function resolveS89CardParams(part: WorkbookPart, weekParts: WorkbookPart
     } else {
         const selfLiveName = resolveLivePublisherName(part, publishers);
         partForPdf = selfLiveName ? { ...part, resolvedPublisherName: selfLiveName } : part;
-        const assistant = weekParts.find(p => {
-            const pNum = extractPartNumber(p.tituloParte || p.tipoParte);
-            return pNum === currentPartNumber && p.funcao === 'Ajudante' && p.id !== part.id;
-        });
+        const candidate = findCanonicalS89Partner(part, weekParts);
+        const assistant = candidate?.funcao === 'Ajudante' ? candidate : undefined;
         assistantName = resolveLivePublisherName(assistant, publishers);
     }
 

@@ -369,7 +369,10 @@ export default function AgentModalHost({ modal, onClose, publishers, weekParts, 
 
                         if (onDataChange) onDataChange();
                         handleClose();
-                        if (replacementOutcome.pauseSaved === false) {
+                        if (!replacementOutcome.deliveryComplete || !replacementOutcome.leadershipComplete) {
+                alert('Troca registrada, mas há avisos incompletos. Use Recuperar avisos no S-89; não repita a troca.');
+            }
+            if (replacementOutcome.pauseSaved === false) {
                             alert('Troca registrada, mas a pausa nao foi confirmada. Revise o cadastro sem repetir a troca.');
                         }
                     } catch (e) {

@@ -29,6 +29,7 @@ import { useTemporalChatSemanticContext } from '../hooks/useTemporalChatSemantic
 import { useTemporalChatSemanticControls } from '../hooks/useTemporalChatSemanticControls';
 import { AvailabilityChangesBanner } from './admin/AvailabilityChangesBanner';
 import { toLocalISODate } from '../utils/dateUtils';
+import { parseS89ModalCommand } from '../utils/s89ModalCommand';
 
 interface TemporalChatProps {
     publishers: Publisher[];
@@ -1039,6 +1040,21 @@ export default function TemporalChat({
             // Se o texto bate em padrão inequívoco de consulta, executa a
             // action direto sem chamar IA. Resposta instantânea + zero alucinação.
             // ─────────────────────────────────────────────────────────────────
+            const s89Command = parseS89ModalCommand(textToSend, currentWeekId);
+            if (s89Command) {
+                const weekId = s89Command.weekId;
+                const allowed = canSendZap && !!weekId && parts.some(p => p.weekId === weekId);
+                const content = !canSendZap ? 'Acesso à ferramenta S-89 não autorizado.'
+                    : s89Command.error || (!allowed ? 'Semana não encontrada.' : 'Abrindo o modal S-89. Nenhuma mensagem foi enviada.');
+                const assistantMsg: ChatMessage = { role: 'assistant', content, timestamp: new Date(), weekId, modelUsed: 'deterministic/local' };
+                await chatHistoryService.addMessage(sessionId, assistantMsg);
+                setMessages(prev => [...prev, assistantMsg]);
+                if (allowed) onAction?.({ success: true, message: content, data: { weekId, openModal: true }, actionType: 'SEND_S89' });
+                if (!overrideInput) { setInputRaw(''); if (inputRef.current) inputRef.current.value = ''; }
+                setIsLoading(false);
+                setInteractionStage(null);
+                return;
+            }
             const deterministicAction = detectDeterministicQueryIntent(textToSend);
             if (deterministicAction) {
                 console.log('[TemporalChat] Fast-path determinístico:', deterministicAction.type);

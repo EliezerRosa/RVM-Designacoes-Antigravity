@@ -939,6 +939,9 @@ export function WorkbookManager({ publishers, isActive, initialPartId, focusPart
                 { ...options, actorName },
                 s89LocalProvider
             );
+            if (!replacementOutcome.deliveryComplete || !replacementOutcome.leadershipComplete) {
+                setError('Troca registrada, mas há avisos incompletos. Use Recuperar avisos no S-89; não repita a troca.');
+            }
             if (replacementOutcome.pauseSaved === false) {
                 setError('Troca registrada, mas a pausa nao foi confirmada. Revise o cadastro sem repetir a troca.');
             }
