@@ -12,6 +12,9 @@ test('API privacy boundaries: both IA routes deny anonymous/unverified, authoriz
  const key='fixture-provider-secret-not-real';
  const privateError='fixture-private-prompt-or-token';
  let verified=false, providerCalls=0, providerStatus=200;
+ let redirectAt: string | null = null;
+ let opaqueRedirect=false;
+ let authCalls=0;
  const req=(path:string, token?:string)=>new Request('https://fixture.invalid/api/'+path,{method:'POST',headers:{'Content-Type':'application/json',...(token?{authorization:'Bearer '+token}:{})},body:JSON.stringify({utterance:'fixture utterance',thinking_level:'LOW',contents:[{role:'user',parts:[{text:'fixture'}]}]})});
  try {
  for(const n of names) delete process.env[n];
@@ -19,6 +22,21 @@ test('API privacy boundaries: both IA routes deny anonymous/unverified, authoriz
  globalThis.fetch=async(input,init)=>{
    const u=new URL(String(input));
    if(u.hostname==='fixture.invalid'){
+     authCalls++;
+     // Reproduz a limitacao documentada pela bancada Edge do calendario:
+     // redirect:'error' lanca antes de executar o request, mesmo sem redirect real.
+     if(init?.redirect==='error') throw new TypeError('Edge runtime does not support redirect:error');
+     assert.equal(init?.redirect,'manual');
+     assert.equal(new Headers(init?.headers).get('apikey'),'sb_publishable_fixture');
+     if (u.pathname===redirectAt) {
+       if(opaqueRedirect){
+         const opaque=Response.error();
+         Object.defineProperty(opaque,'type',{value:'opaqueredirect'});
+         assert.equal(opaque.status,0);assert.equal(opaque.ok,false);
+         return opaque;
+       }
+       return new Response(null,{status:307,headers:{Location:'https://other.invalid/should-not-follow'}});
+     }
      assert.equal(new Headers(init?.headers).get('Authorization'),'Bearer fixture-user');
      if(u.pathname==='/auth/v1/user') return Response.json({id:'fixture'});
      assert.equal(u.pathname,'/rest/v1/profiles');
@@ -39,6 +57,19 @@ test('API privacy boundaries: both IA routes deny anonymous/unverified, authoriz
  assert.equal((await chat(req('chat','fixture-user'))).status,200);
  const classification=await nlu(req('conversa-nlu','fixture-user'));
  assert.equal(classification.status,200);assert.equal((await classification.json()).intentId,'query-week-assignments');
+ assert.equal(providerCalls,2);
+ // Nenhum redirecionamento de Auth ou perfil pode encaminhar o JWT ou autorizar IA.
+ for(const opaque of [false,true]) for(const stage of ['/auth/v1/user','/rest/v1/profiles']){
+   opaqueRedirect=opaque;
+   redirectAt=stage;
+   for(const [path,handler] of [['chat',chat],['conversa-nlu',nlu]] as const){
+     const before=authCalls;
+     const response=await handler(req(path,'fixture-user'));
+     assert.equal(response.status,401);
+     assert.equal(authCalls-before,stage==='/auth/v1/user'?1:2);
+   }
+ }
+ redirectAt=null;
  assert.equal(providerCalls,2);
  providerStatus=400;
  for(const [path,handler] of [['chat',chat],['conversa-nlu',nlu]] as const){

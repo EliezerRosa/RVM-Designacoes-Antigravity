@@ -15,12 +15,14 @@ export async function authorizeAiProxy(request: Request, env: Record<string,stri
         const base=new URL(url);
         if(base.protocol!=='https:' || base.username || base.password) return false;
         const headers={...apiHeaders(publicKey),Authorization:auth};
-        const userRes=await fetcher(new URL('/auth/v1/user',base),{headers,redirect:'error'});
+        // Edge runtime does not support redirect:'error'. Manual redirects are
+        // never followed, and every non-2xx response fails closed below.
+        const userRes=await fetcher(new URL('/auth/v1/user',base),{headers,redirect:'manual'});
         if(!userRes.ok) return false;
         const user=await userRes.json() as {id?:string};
         if(!user.id) return false;
         const p=new URL('/rest/v1/profiles',base);p.searchParams.set('id','eq.'+user.id);p.searchParams.set('select','role,publisher_id,whatsapp_verified');p.searchParams.set('limit','1');
-        const profileRes=await fetcher(p,{headers,redirect:'error'});
+        const profileRes=await fetcher(p,{headers,redirect:'manual'});
         if(!profileRes.ok) return false;
         const rows=await profileRes.json() as Array<{role?:string,publisher_id?:string,whatsapp_verified?:boolean}>;
         const a=rows[0];return !!a && (a.role==='admin' || (!!a.publisher_id && a.whatsapp_verified===true));
