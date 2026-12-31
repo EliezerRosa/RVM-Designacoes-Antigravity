@@ -53,3 +53,5 @@ A cada conversa neste workspace você DEVE:
 - Slash commands usam `requiredAction: AgentActionType` para filtragem via `canExecute()`.
 - Nova aba planejada: `'monthly-reports'` (RM). Ver `/memories/repo/rm-planejamento-fase1-2026-07-03.md`.
   Fase 1 toca: `useAuthenticatedAppData.ts`, `permissionService.ts`, `App.tsx` (4 pontos); 5 migrations `20260704*`.
+
+> [RVM-INTEGRACAO-WEBHOOKS](../memories/session/rvm-integracao-webhooks.md) - Referencia tecnica comum; governanca de implantacao no acervo local autorizado. Não presumir estado ou autorizar ações com base na memória geral.

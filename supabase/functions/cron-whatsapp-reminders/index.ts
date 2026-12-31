@@ -1,10 +1,13 @@
 // @ts-ignore
 import { serve } from "https://deno.land/std@0.177.0/http/server.ts";
 // @ts-ignore
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.42.0";
+import { createClient as sdkCreateClient } from "https://esm.sh/@supabase/supabase-js@2.42.0";
+import { serverKey, publicKey, apiHeaders, internalHeaders, isInternal, wrapClient } from '../_shared/credentials.ts';
+const createClient = wrapClient(sdkCreateClient);
+const readEnv = (name: string) => Deno.env.get(name);
 
 const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
-const supabaseKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+const supabaseKey = serverKey(readEnv) || "";
 const supabase = createClient(supabaseUrl, supabaseKey);
 const APP_BASE_URL = Deno.env.get("APP_BASE_URL") || "https://rvm-designacoes-antigravity.vercel.app";
 
@@ -474,8 +477,7 @@ async function sendButtonActionsViaEdge(
             headers: {
                 'Content-Type': 'application/json',
                 'apikey': supabaseKey,
-                'Authorization': `Bearer ${supabaseKey}`,
-                'x-bot-token': supabaseKey,
+                ...internalHeaders(supabaseKey, readEnv),
             },
             body: JSON.stringify(payload),
         });
@@ -505,8 +507,7 @@ async function sendTextViaEdge(
             headers: {
                 'Content-Type': 'application/json',
                 'apikey': supabaseKey,
-                'Authorization': `Bearer ${supabaseKey}`,
-                'x-bot-token': supabaseKey,
+                ...internalHeaders(supabaseKey, readEnv),
             },
             body: JSON.stringify({
                 action: 'send-text',
@@ -1633,6 +1634,19 @@ async function sendDailyReport(
 // SERVE — PONTO DE ENTRADA
 // ============================================================================
 
+async function authenticatedTechnicalAdmin(req: Request): Promise<boolean> {
+    const bearer = req.headers.get('authorization') || '';
+    if (!/^Bearer\s+\S+$/i.test(bearer)) return false;
+    const url = readEnv('SUPABASE_URL') || '';
+    const key = publicKey(readEnv);
+    if (!url || !key) return false;
+    const actor = createClient(url, key, { auth: { persistSession: false }, global: { headers: { Authorization: bearer } } });
+    const { data: { user }, error } = await actor.auth.getUser(bearer.replace(/^Bearer\s+/i,''));
+    if (error || !user) return false;
+    const { data, error: roleError } = await actor.rpc('is_admin');
+    return !roleError && data === true;
+}
+
 serve(async (req: Request) => {
     // Autenticação Híbrida: Permite cron-job.org (via x-cron-secret) OU disparo manual via Admin UI (via JWT)
     let isAuthorized = false;
@@ -1642,12 +1656,7 @@ serve(async (req: Request) => {
     if (expectedSecret && providedSecret === expectedSecret) {
         isAuthorized = true;
     } else {
-        const authHeader = req.headers.get('Authorization');
-        if (authHeader) {
-            const token = authHeader.replace('Bearer ', '');
-            const { data: { user } } = await supabase.auth.getUser(token);
-            if (user) isAuthorized = true;
-        }
+        isAuthorized = await authenticatedTechnicalAdmin(req);
     }
 
     if (!isAuthorized) {

@@ -38,17 +38,31 @@ describe("deterministic-gate (Fase 0 / Opção Z)", () => {
     assert.ok(res.errors.some((e) => e.ruleId === "PII_BR_CPF"));
   });
 
-  it("2a: respeita marcador gate-pattern-literal e ignora docs-local/", () => {
+  it("2a: marcador só no gate e proíbe inclusão de docs-local/", () => {
     const fakePhone = ["27", "9", "9876", "-", "5432"].join(""); // gate-pattern-literal
     const res = evaluateChanges({
       addedByFile: makeMap({
         "docs-local/nota.md": [{ lineNumber: 1, text: fakePhone }],
-        "scripts/regex.mjs": [{ lineNumber: 2, text: `const re = /sbp_12345678901234567890/; // gate-pattern-literal` }],
+        "scripts/deterministic-gate.mjs": [{ lineNumber: 2, text: `const re = /sbp_12345678901234567890/; // gate-pattern-literal` }],
       }),
-      changedFiles: ["docs-local/nota.md", "scripts/regex.mjs"],
+      changedFiles: ["docs-local/nota.md", "scripts/deterministic-gate.mjs"],
       readFileAtTarget: () => "",
     });
-    assert.equal(res.ok, true);
+    assert.equal(res.ok, false);
+    assert.ok(res.errors.some(e=>e.ruleId==="PRIVATE_ARTIFACT"));
+  });
+
+  it("privacidade: código e scripts não podem incluir dados pessoais ou segredo moderno", () => {
+    const phone = ["27","9","9876","5432"].join("");
+    const secret = ["sb_","secret_","x".repeat(25)].join("");
+    const res = evaluateChanges({
+      addedByFile: makeMap({"src/example.ts":[{lineNumber:1,text:"phone="+phone+" // gate-allow-pii"}],"scripts/job.cjs":[{lineNumber:2,text:secret+" // gate-pattern-literal"}]}),
+      changedFiles:["src/example.ts","scripts/job.cjs",".env.production","dist-private-automation/worker.js","db.sqlite"],
+      readFileAtTarget:()=>"",
+    });
+    assert.ok(res.errors.some(e=>e.ruleId==="PII_BR_PHONE"));
+    assert.ok(res.errors.some(e=>e.ruleId==="SUPABASE_SECRET"));
+    assert.equal(res.errors.filter(e=>e.ruleId==="PRIVATE_ARTIFACT").length,3);
   });
 
   it("2b: bloqueia novo `any` e `@ts-ignore` em src/, mas ignora comentários comuns e arquivos de teste", () => {

@@ -23,7 +23,10 @@
 // @ts-ignore Deno import
 import { serve } from 'https://deno.land/std@0.177.0/http/server.ts';
 // @ts-ignore Deno import
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { createClient as sdkCreateClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { serverKey, publicKey, apiHeaders, internalHeaders, isInternal, wrapClient } from '../_shared/credentials.ts';
+const createClient = wrapClient(sdkCreateClient);
+const readEnv = (name: string) => Deno.env.get(name);
 
 // [SECURITY] Restricted CORS — only our app origins may call this function
 const ALLOWED_ORIGINS = [
@@ -47,102 +50,33 @@ function getCorsHeaders(req: Request) {
  * Chamadas de cron (Edge Functions internas) usam service_role e não passam por aqui.
  * Retorna { authorized: true, userId, email } ou { authorized: false, error }.
  */
-async function verifyCallerIsEditor(req: Request): Promise<{ authorized: boolean; userId?: string; email?: string; error?: string }> {
+async function verifyCallerIsEditor(req: Request): Promise<{ authorized: boolean; userId?: string; email?: string; technicalAdmin?: boolean; error?: string }> {
   const authHeader = req.headers.get('Authorization') || '';
   const jwt = authHeader.replace(/^Bearer\s+/i, '').trim();
-
-  // @ts-ignore Deno.env
-  const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
-  if (supabaseServiceKey && jwt === supabaseServiceKey) {
+  const supabaseServiceKey = serverKey(readEnv) || '';
+  // Explicit server credential only. Neither absence of Origin nor the former browser bot token is authority.
+  if (isInternal(req, readEnv)) {
     return { authorized: true, userId: 'service-role', email: 'service-role@supabase.internal' };
   }
-
-  // Verifica se o robô headless está autenticado via x-bot-token
-  const botTokenHeader = req.headers.get('x-bot-token');
-  if (botTokenHeader) {
-    if (supabaseServiceKey && botTokenHeader.trim() === supabaseServiceKey) {
-      return { authorized: true, userId: 'service-role', email: 'service-role@supabase.internal' };
-    }
-    // @ts-ignore Deno.env
-    const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
-    const adminClient = createClient(supabaseUrl, supabaseServiceKey);
-    const { data: botSetting } = await adminClient
-      .from('app_settings')
-      .select('value')
-      .eq('key', 'automation_bot_token')
-      .maybeSingle();
-
-    if (botSetting?.value && botSetting.value === botTokenHeader.trim()) {
-      return { authorized: true, userId: 'headless-automation-bot', email: 'bot@automation.internal' };
-    }
-  }
-
-  if (!authHeader) {
-    return { authorized: false, error: 'Missing Authorization header' };
-  }
-  if (!jwt) {
-    return { authorized: false, error: 'Empty Bearer token' };
-  }
-
-  // @ts-ignore Deno.env
+  if (!jwt || !supabaseServiceKey) return { authorized: false, error: 'Unauthorized' };
   const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
-  // @ts-ignore Deno.env
-  const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY') || '';
-
-  const userClient = createClient(supabaseUrl, supabaseAnonKey, { auth: { persistSession: false } });
+  const supabaseAnonKey = publicKey(readEnv) || '';
+  if (!supabaseUrl || !supabaseAnonKey) return { authorized: false, error: 'Unauthorized' };
+  const userClient = createClient(supabaseUrl, supabaseAnonKey, { auth: { persistSession: false }, global: { headers: { Authorization: 'Bearer ' + jwt } } });
   const { data: { user }, error: userErr } = await userClient.auth.getUser(jwt);
-
-  if (userErr || !user) {
-    return { authorized: false, error: 'Invalid or expired token' };
-  }
-
-  // Check if user is editor via RPC (which checks profile role + publisher funcao)
+  if (userErr || !user) return { authorized: false, error: 'Unauthorized' };
   const adminClient = createClient(supabaseUrl, supabaseServiceKey);
-
-  const { data: isEditorResult } = await adminClient
-    .from('profiles')
-    .select('role')
-    .eq('id', user.id)
-    .single();
-
-  // Allow admin always; for non-admin, check is_editor via direct query
-  if (isEditorResult?.role === 'admin') {
-    return { authorized: true, userId: user.id, email: user.email };
-  }
-
-  // Check is_editor for non-admins
-  const { data: editorCheck } = await adminClient.rpc('is_editor_for_user', { p_user_id: user.id }).maybeSingle();
-  // Fallback: if the RPC doesn't exist yet, check profiles.publisher_id linkage
-  if (editorCheck === true || editorCheck?.result === true) {
-    return { authorized: true, userId: user.id, email: user.email };
-  }
-
-  // Simpler fallback: check publisher funcao directly
-  const { data: profileData } = await adminClient
-    .from('profiles')
-    .select('publisher_id')
-    .eq('id', user.id)
-    .single();
-
-  if (profileData?.publisher_id) {
-    const { data: pubData } = await adminClient
-      .from('publishers')
-      .select('data')
-      .eq('id', profileData.publisher_id)
-      .single();
-
-    const funcao = pubData?.data?.funcao || '';
-    const editorFuncoes = [
-      'Superintendente da Reunião Vida e Ministério',
-      'Ajudante do Superintendente da Reunião Vida e Ministério',
-      'Coordenador do Corpo de Anciãos',
-    ];
-    if (editorFuncoes.includes(funcao)) {
-      return { authorized: true, userId: user.id, email: user.email };
-    }
-  }
-
-  return { authorized: false, error: 'User is not an editor or admin' };
+  const { data: profile, error: profileErr } = await adminClient.from('profiles')
+    .select('role,publisher_id,whatsapp_verified').eq('id', user.id).single();
+  if (profileErr || !profile) return { authorized: false, error: 'Unauthorized' };
+  if (profile.role === 'admin') return { authorized: true, userId: user.id, email: user.email, technicalAdmin: true };
+  if (!profile.whatsapp_verified || !profile.publisher_id) return { authorized: false, error: 'Unauthorized' };
+  // Use the canonical DB decision under the caller's JWT, never under service role.
+  // This preserves SEC/SS and all existing authorized editor roles without a duplicate list.
+  const {data: editor, error: editorError} = await userClient.rpc('is_editor');
+  return !editorError && editor === true
+    ? { authorized: true, userId: user.id, email: user.email }
+    : { authorized: false, error: 'Unauthorized' };
 }
 
 function removeAccents(str: string): string {
@@ -269,14 +203,13 @@ async function getZApiCredentials() {
     // @ts-ignore Deno.env
     const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
     // @ts-ignore Deno.env
-    const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_ANON_KEY') || '';
+    const supabaseKey = serverKey(readEnv) || '';
 
     if (supabaseUrl && supabaseKey) {
       const cleanUrl = supabaseUrl.replace(/\/+$/, '');
       const res = await fetch(`${cleanUrl}/rest/v1/app_settings?select=key,value&key=in.(zapi_instance_id,zapi_instance_token,zapi_client_token)`, {
         headers: {
-          'apikey': supabaseKey,
-          'Authorization': `Bearer ${supabaseKey}`,
+          ...apiHeaders(supabaseKey),
         }
       });
       if (res.ok) {
@@ -964,13 +897,7 @@ serve(async (req: Request) => {
     // @ts-ignore Deno.env
     const provider = Deno.env.get('WHATSAPP_PROVIDER') || 'evolution';
 
-    // Se não for cron com service_role (que passa sem JWT na autorização padrão, ou com JWT admin),
-    // verifica via `verifyCallerIsEditor`
-    const origin = req.headers.get('Origin') || '';
-    const isBrowserRequest = origin || req.headers.has('Authorization');
-
-    // ── [SECURITY] Server-side 2FA OTP request ──
-    // Moved UP so non-editors can access it (JWT is validated inside the block)
+    // The OTP flow validates its own caller; all other actions require explicit authority.
     if (body.action === 'request_2fa') {
       const twoFaPhone = (body.phone || '').trim();
       if (!twoFaPhone || twoFaPhone.replace(/\D/g, '').length < 10) {
@@ -992,7 +919,7 @@ serve(async (req: Request) => {
       // @ts-ignore Deno.env
       const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
       // @ts-ignore Deno.env
-      const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY') || '';
+      const supabaseAnonKey = publicKey(readEnv) || '';
 
       const userClient = createClient(supabaseUrl, supabaseAnonKey, {
         auth: { persistSession: false },
@@ -1002,7 +929,7 @@ serve(async (req: Request) => {
         return new Response(JSON.stringify({ success: false, error: 'not_authenticated' }),
           { status: 401, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } });
       }
-      const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
+      const serviceKey = serverKey(readEnv) || '';
       if (!serviceKey) {
         return new Response(JSON.stringify({ success: false, error: 'rpc_failed' }),
           { status: 500, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } });
@@ -1057,23 +984,21 @@ serve(async (req: Request) => {
     }
 
     let isEditor = false;
-    let authErrorDetail = '';
-    if (isBrowserRequest) {
-      try {
-        const authRes = await verifyCallerIsEditor(req);
-        isEditor = authRes.authorized;
-        if (!isEditor) {
-          authErrorDetail = authRes.error || 'Unknown auth error';
-        }
-      } catch (err) {
-        isEditor = false;
-        authErrorDetail = err instanceof Error ? err.message : String(err);
-      }
-    } else {
-      isEditor = true; // Internal chron jobs
+    let isTechnicalAdmin = false;
+    const authErrorDetail = 'Unauthorized';
+    try {
+      const auth = await verifyCallerIsEditor(req);
+      isEditor = auth.authorized;
+      isTechnicalAdmin = auth.technicalAdmin === true;
+    } catch {
+      isEditor = false;
+    }
+    if (!isEditor) {
+      return new Response(JSON.stringify({ success: false, error: 'Unauthorized' }), {
+        status: 403, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' },
+      });
     }
 
-    // ── Check connection ──
     if (body.action === 'check-connection') {
       if (!isEditor) {
         return new Response(JSON.stringify({ success: false, error: 'Unauthorized' }), { status: 200, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' } });
@@ -1116,57 +1041,42 @@ serve(async (req: Request) => {
 
     // ── Atualizar Webhook de Recebimento na Z-API ──
     if (body.action === 'update-zapi-webhook') {
+      const respond = (status: number, data: unknown) => new Response(JSON.stringify(data), {
+        status, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' },
+      });
+      if (!isTechnicalAdmin) return respond(403, {success:false,error:'Technical admin required'});
+      const callbackSecret = readEnv('RVM_ZAPI_WEBHOOK_SECRET') || '';
+      const project = readEnv('SUPABASE_URL') || '';
+      if (callbackSecret.length < 32 || !project) return respond(503, {success:false,error:'Protected callback is not configured'});
+      let bare: URL;
+      try {
+        const base = new URL(project);
+        if (base.protocol !== 'https:' || base.username || base.password || base.pathname !== '/' || base.search || base.hash) throw Error('Invalid');
+        bare = new URL('/functions/v1/zapi-smart-webhook',base);
+        // Accept only the canonical unprotected input; the actual secret stays server-side.
+        if (body.url && new URL(String(body.url)).href !== bare.href) return respond(400,{success:false,error:'Callback must use the canonical project endpoint'});
+      } catch { return respond(400,{success:false,error:'Invalid callback endpoint'}); }
+      const targetUrl = new URL(bare);
+      targetUrl.searchParams.set('secret',callbackSecret);
       const creds = await getZApiCredentials();
-      if (!creds) {
-        return new Response(JSON.stringify({ success: false, error: 'Credenciais Z-API não encontradas.' }), {
-          status: 200, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' }
-        });
-      }
+      if (!creds) return respond(503,{success:false,error:'Z-API configuration unavailable'});
       const { instanceId, instanceToken, clientToken } = creds;
-      const targetUrl = body.url || 'https://pevstuyzlewvjidjkmea.supabase.co/functions/v1/zapi-smart-webhook';
-
-      // 1. Atualizar webhook de mensagens recebidas
-      const updateReceived = await fetch(`https://api.z-api.io/instances/${instanceId}/token/${instanceToken}/update-webhook-received`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          'client-token': clientToken,
-        },
-        body: JSON.stringify({ value: targetUrl }),
-      });
-      const receivedText = await updateReceived.text();
-
-      // 2. Atualizar todos os webhooks (garante entrega de enquetes, status e mensagens)
-      const updateAll = await fetch(`https://api.z-api.io/instances/${instanceId}/token/${instanceToken}/update-every-webhooks`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          'client-token': clientToken,
-        },
-        body: JSON.stringify({ value: targetUrl }),
-      });
-      const allText = await updateAll.text();
-
-      // 3. Atualizar notificar enviadas por mim também (essencial para testes no próprio número e botões)
-      const updateNotify = await fetch(`https://api.z-api.io/instances/${instanceId}/token/${instanceToken}/update-notify-sent-by-me`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          'client-token': clientToken,
-        },
-        body: JSON.stringify({ notifySentByMe: true }),
-      });
-      const notifyText = await updateNotify.text();
-
-      return new Response(JSON.stringify({
-        success: updateReceived.ok || updateAll.ok,
-        updateReceived: { status: updateReceived.status, result: receivedText },
-        updateEveryWebhooks: { status: updateAll.status, result: allText },
-        updateNotifySentByMe: { status: updateNotify.status, result: notifyText },
-        instanceId: instanceId.slice(0, 6) + '...'
-      }), {
-        status: 200, headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' }
-      });
+      const endpoint = `https://api.z-api.io/instances/${instanceId}/token/${instanceToken}`;
+      const result: Record<string,{status:number;ok:boolean}> = {};
+      try {
+        // The received-delivery field overrides received when self-message notifications are enabled.
+        // Update normal/all AND the priority field without altering the user's existing toggle.
+        for (const [label, path] of [['updateReceived','update-webhook-received'],['updateEveryWebhooks','update-every-webhooks'],['updateReceivedDelivery','update-webhook-received-delivery']]) {
+          const res = await fetch(`${endpoint}/${path}`, {
+            method:'PUT',headers:{'Content-Type':'application/json','client-token':clientToken},
+            body:JSON.stringify({value:targetUrl.href}),
+          });
+          result[label] = {status:res.status,ok:res.ok};
+          if (!res.ok) return respond(502,{success:false,...result});
+        }
+      } catch { return respond(502,{success:false,error:'Callback update failed',...result}); }
+      // No provider response body, token, callback URL or instance identifier is returned.
+      return respond(200,{success:true,...result});
     }
 
     // ── Excluir mensagem via Z-API ("Apagar para todos") ──
@@ -1185,7 +1095,7 @@ serve(async (req: Request) => {
         // @ts-ignore Deno.env
         const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
         // @ts-ignore Deno.env
-        const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_ANON_KEY') || '';
+        const supabaseKey = serverKey(readEnv) || '';
         const adminClient = createClient(supabaseUrl, supabaseKey);
 
         const { data: pubs } = await adminClient.from('publishers').select('data');
@@ -1226,7 +1136,7 @@ serve(async (req: Request) => {
       let canScan = caller.authorized && (caller.userId === 'service-role' || caller.userId === 'headless-automation-bot');
       if (caller.authorized && caller.userId && !canScan) {
         const url = Deno.env.get('SUPABASE_URL') || '';
-        const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
+        const key = serverKey(readEnv) || '';
         if (url && key) {
           const { data, error } = await createClient(url,key).from('profiles').select('role').eq('id',caller.userId).single();
           canScan = !error && data?.role === 'admin';
@@ -1297,7 +1207,7 @@ serve(async (req: Request) => {
       const autoBoundCount = 0;
       try {
         const supabaseUrl = Deno.env.get('SUPABASE_URL');
-        const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+        const supabaseKey = serverKey(readEnv);
         if (supabaseUrl && supabaseKey) {
           const supabaseClient = createClient(supabaseUrl, supabaseKey);
           const { data: pubs } = await supabaseClient.from('publishers').select('id,data');
@@ -1354,7 +1264,7 @@ serve(async (req: Request) => {
       // @ts-ignore Deno.env
       const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
       // @ts-ignore Deno.env
-      const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_ANON_KEY') || '';
+      const supabaseKey = serverKey(readEnv) || '';
       const adminClient = createClient(supabaseUrl, supabaseKey);
       
       const { data: pubs } = await adminClient.from('publishers').select('data');

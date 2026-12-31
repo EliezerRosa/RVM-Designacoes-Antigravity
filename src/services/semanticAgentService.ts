@@ -1,4 +1,4 @@
-import { getAiProxyUrl } from '../lib/ai/clientProxy';
+import { getAiProxyUrl, getAiProxyHeaders } from '../lib/ai/clientProxy';
 import { supabase } from '../lib/supabase';
 import type { WorkbookPart } from '../types';
 
@@ -217,9 +217,7 @@ export async function generateSemanticRulesForWeek(weekId: string, parts: Workbo
     try {
         const response = await fetch(proxyUrl, {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
+            headers: await getAiProxyHeaders(),
             body: JSON.stringify(payload)
         });
 

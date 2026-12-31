@@ -1,5 +1,9 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient as sdkCreateClient } from '@supabase/supabase-js';
+import { wrapClient, internalHeaders, serverKey } from '../supabase/functions/_shared/credentials';
+const createClient = wrapClient(sdkCreateClient);
 import puppeteer from 'puppeteer';
+import { openLocalPrint } from './lib/localPrintBrowser';
+import { mapDbToWorkbookPart } from '../src/services/workbookService';
 import {
   CONGREGATION_MEETING_SCHEDULE_KEY,
   S89_MEETING_DAY_SETTING_KEY,
@@ -17,17 +21,9 @@ import {
 initBotSentry('status-pdf-bot');
 
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL;
-const SUPABASE_KEY = process.env.VITE_SUPABASE_SERVICE_ROLE_KEY;
-const APP_URL = process.env.APP_BASE_URL || 'https://rvm-designacoes-antigravity.vercel.app';
-const PRINT_SECRET = process.env.VITE_PRINT_SECRET || process.env.BOT_TOKEN || process.env.VITE_BOT_TOKEN;
-
+const SUPABASE_KEY = serverKey(name => process.env[name]);
 if (!SUPABASE_URL || !SUPABASE_KEY) {
   console.error("Variáveis VITE_SUPABASE_URL e VITE_SUPABASE_SERVICE_ROLE_KEY são obrigatórias.");
-  process.exit(1);
-}
-
-if (!PRINT_SECRET) {
-  console.error("Variável VITE_PRINT_SECRET é obrigatória (fallback literal removido por segurança).");
   process.exit(1);
 }
 
@@ -69,6 +65,7 @@ async function sendPdf(phone: string, pdfBuffer: Buffer, caption: string, versio
   
   try {
     const { data, error } = await supabase.functions.invoke('send-whatsapp', {
+      headers: internalHeaders(SUPABASE_KEY || '', name => process.env[name]),
       body: {
         action: 'send-document',
         phone,
@@ -306,21 +303,17 @@ async function main() {
 
   console.log(`Gerando PDF ÚNICO para as semanas: ${combinedWeeks}...`);
   const page = await browser.newPage();
-  page.on('console', msg => console.log('PAGE LOG:', msg.text()));
-  
-  const targetUrl = `${APP_URL}/?portal=status-pdf-print&weekId=${combinedWeeks}&token=${encodeURIComponent(PRINT_SECRET)}`;
-  console.log(`URL do PDF: ${APP_URL}/?portal=status-pdf-print&weekId=${combinedWeeks}&token=[REDACTED]`);
-  await page.goto(targetUrl, { waitUntil: 'networkidle0', timeout: 30000 });
-  
+  const {data: printRows,error: printErr} = await supabase.from('workbook_parts').select('*').in('week_id',publishedWeekIds)
+    .in('status',['DESIGNADA','PROPOSTA','REJEITADA','VAGA','CONCLUIDA']).order('week_id',{ascending:true}).order('seq',{ascending:true});
+  if (printErr || !printRows) throw new Error('Status print data lookup failed');
+  const printParts=printRows.map(mapDbToWorkbookPart);
+  const ids=[...new Set(printParts.map(p=>p.resolvedPublisherId).filter(Boolean))];
+  const {data: printPubs,error: printPubErr}=ids.length ? await supabase.from('publishers').select('id,data').in('id',ids) : {data:[],error:null};
+  if (printPubErr) throw new Error('Status print publisher lookup failed');
+  const closePrint=await openLocalPrint(page,{kind:'status-pdf-print',target:combinedWeeks,parts:printParts,publishers:(printPubs || []).map(p=>({id:p.id,name:p.data?.name || '',phone:p.data?.phone || p.data?.contact_phone || ''}))});
   try {
-    await page.waitForSelector('#status-pdf-root', { timeout: 10000 });
-  } catch (err) {
-    const html = await page.content();
-    console.error("ERRO AO ENCONTRAR #status-pdf-root! CONTEÚDO DA PÁGINA:");
-    console.error(html);
-    throw err;
-  }
-  
+    await page.waitForSelector('#status-pdf-root',{timeout:10000});
+
   // Ajustar viewport e estilos para melhor impressão
   await page.addStyleTag({
     content: `
@@ -341,7 +334,7 @@ async function main() {
     await sendPdf(phone, Buffer.from(pdfBuffer), richCaption, versionTag);
   }
 
-  await page.close();
+  } finally { await page.close(); await closePrint(); }
 
     // Marcar como processado
     if (processedIds.length > 0) {

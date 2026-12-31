@@ -420,7 +420,7 @@ export default function PublisherForm({ publisher, publishers, onSave, onCancel 
                                     name="phone"
                                     value={formData.phone}
                                     onChange={handleChange}
-                                    placeholder="(27) 99999-9999"
+                                    placeholder="(DDD) 9XXXX-XXXX"
                                 />
                             </div>
 
@@ -431,7 +431,7 @@ export default function PublisherForm({ publisher, publishers, onSave, onCancel 
                                     name="email"
                                     value={formData.email || ''}
                                     onChange={handleChange}
-                                    placeholder="exemplo@gmail.com"
+                                    placeholder="nome@example.invalid"
                                     title="E-mail usado pelo publicador para login Google. Vincula o usuário ao registro nos portais (confirmação, disponibilidade)."
                                 />
                             </div>

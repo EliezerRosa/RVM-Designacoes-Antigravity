@@ -1,5 +1,8 @@
 import './node-shims.cjs';
 import puppeteer from 'puppeteer';
+import { openLocalPrint } from './lib/localPrintBrowser';
+import { resolveEffectiveMidweekDow } from '../src/services/meetingScheduleService';
+import { specialEventQueryService } from '../src/services/specialEventQueryService';
 import { supabase } from '../src/lib/supabase';
 import { replacementOrchestratorService } from '../src/services/replacementOrchestratorService';
 import {
@@ -13,14 +16,6 @@ initBotSentry('auto-reassign-bot');
 const partId = process.argv[2];
 if (!partId) {
     console.error("ERRO: partId não fornecido.");
-    process.exit(1);
-}
-
-const printSecret = process.env.VITE_PRINT_SECRET;
-const baseUrl = process.env.APP_BASE_URL || 'https://rvm-designacoes-antigravity.vercel.app';
-
-if (!printSecret) {
-    console.error("ERRO: VITE_PRINT_SECRET não configurado no ambiente.");
     process.exit(1);
 }
 
@@ -70,16 +65,21 @@ async function run() {
                 if (msg.type() === 'error') pageErrors.push(`console.error: ${msg.text()}`);
             });
 
-            const url = `${baseUrl}/?portal=s89-print&partId=${part.id}&token=${printSecret}`;
-            console.log(`[AutoReassignBot] (s89Provider) Navegando para: ${baseUrl}/?portal=s89-print&partId=${part.id}&token=***`);
-            
-            await page.goto(url, { waitUntil: 'networkidle0', timeout: 30000 });
+            const realId = part.id.replace(/-(titular|ajudante)$/i, '');
+            const {data: target, error: targetErr} = await supabase.from('workbook_parts').select('*').eq('id', realId).single();
+            if (targetErr || !target) throw new Error('Print part missing');
+            const {data: rows, error: rowsErr} = await supabase.from('workbook_parts').select('*').eq('week_id', target.week_id);
+            if (rowsErr || !rows) throw new Error('Print week missing');
+            const weekParts = rows.map(mapDbToWorkbookPart);
+            const ids = [...new Set(weekParts.map(p => p.resolvedPublisherId).filter(Boolean))];
+            const {data: names, error: namesErr} = ids.length ? await supabase.from('publishers').select('id,data').in('id',ids) : {data:[],error:null};
+            if (namesErr) throw new Error('Print publisher lookup failed');
+            const closePrint = await openLocalPrint(page, {kind:'s89-print', target:part.id, parts:weekParts, publishers:(names || []).map(p => ({id:p.id,name:p.data?.name || ''})), meetingDay:await resolveEffectiveMidweekDow(target.week_id)});
+            try {
             try {
                 await page.waitForSelector('#s89-card-canvas', { timeout: 20000 });
             } catch (waitErr: any) {
-                const bodyText = await page.evaluate(() => document.body?.innerText?.trim().slice(0, 300) || '').catch(() => '');
-                const diag = [bodyText ? `pageText="${bodyText}"` : '', pageErrors.length > 0 ? `errors=[${pageErrors.slice(0, 3).join('; ')}]` : ''].filter(Boolean).join(' | ');
-                throw new Error(`Falha ao renderizar #s89-card-canvas (${waitErr?.message || waitErr})${diag ? ` — ${diag}` : ''}`);
+                throw new Error('Failed to render S-89 within timeout');
             }
             
             const imgSrc = await page.$eval('#s89-card-canvas', el => el.getAttribute('src'));
@@ -89,6 +89,7 @@ async function run() {
             
             console.log(`[AutoReassignBot] (s89Provider) Imagem S-89 capturada com sucesso!`);
             return imgSrc.split(',')[1];
+            } finally { await closePrint(); }
         } finally {
             await browser.close();
         }
@@ -105,11 +106,15 @@ async function run() {
 
         try {
             const page = await browser.newPage();
-            // Assumindo que a porta de impressão unificada do S-140 será `portal=s140-print` no front-end
-            const url = `${baseUrl}/?portal=s140-print&weekId=${weekId}&token=${printSecret}`;
-            console.log(`[AutoReassignBot] (s140Provider) Navegando para: ${baseUrl}/?portal=s140-print&weekId=${weekId}&token=[REDACTED]`);
-            
-            await page.goto(url, { waitUntil: 'networkidle0', timeout: 30000 });
+            const {data: rows,error: rowsErr} = await supabase.from('workbook_parts').select('*').eq('week_id',weekId);
+            if (rowsErr || !rows) throw new Error('Print week missing');
+            const weekParts = rows.map(mapDbToWorkbookPart);
+            const ids = [...new Set(weekParts.map(p => p.resolvedPublisherId).filter(Boolean))];
+            const {data: names,error: namesErr} = ids.length ? await supabase.from('publishers').select('id,data').in('id',ids) : {data:[],error:null};
+            if (namesErr) throw new Error('Print publisher lookup failed');
+            const events = await specialEventQueryService.getWeekEvents(weekId);
+            const closePrint = await openLocalPrint(page,{kind:'s140-print',target:weekId,parts:weekParts,publishers:(names || []).map(p=>({id:p.id,name:p.data?.name || ''})),events});
+            try {
             await page.waitForSelector('#s140-unified-canvas', { timeout: 20000 });
             
             const imgSrc = await page.$eval('#s140-unified-canvas', el => el.getAttribute('src'));
@@ -119,6 +124,7 @@ async function run() {
             
             console.log(`[AutoReassignBot] (s140Provider) Imagem S-140 capturada com sucesso!`);
             return imgSrc.split(',')[1];
+            } finally { await closePrint(); }
         } catch (err) {
             console.error(`[AutoReassignBot] (s140Provider) Erro ao capturar S-140:`, err);
             captureBotException(err, { stage: 's140Provider', weekId });

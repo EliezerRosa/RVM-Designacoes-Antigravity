@@ -7,6 +7,7 @@
  */
 
 import { reportApiException } from './_sentryEdge';
+import { authorizeAiProxy } from './_authorizeAiProxy';
 import { CONVERSA_INTENTS_DATA as CONVERSA_INTENTS } from '../src/features/conversa/core/intentCatalogData';
 
 export const config = {
@@ -15,6 +16,7 @@ export const config = {
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
+  'Cache-Control': 'no-store',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
@@ -58,6 +60,9 @@ export default async function handler(req: Request) {
     });
   }
 
+  if (!await authorizeAiProxy(req, process.env)) {
+    return new Response(JSON.stringify({ error: 'Unauthorized' }), {status:401, headers: {'Content-Type':'application/json', ...corsHeaders}});
+  }
   try {
     const json: unknown = await req.json().catch(() => null);
     const body = json && typeof json === 'object' ? json : {};
@@ -145,7 +150,7 @@ Responda SOMENTE um objeto JSON com formato:
     let lastStatus = 0;
 
     for (const modelId of modelChain) {
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent?key=${geminiKey}`;
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent`;
       const isGemini3 = modelId.startsWith('gemini-3');
       const generationConfig: Record<string, unknown> = {
         responseMimeType: 'application/json',
@@ -154,7 +159,7 @@ Responda SOMENTE um objeto JSON com formato:
 
       const res = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey },
         body: JSON.stringify({
           contents: [
             {
@@ -217,14 +222,13 @@ Responda SOMENTE um objeto JSON com formato:
       { status: 200, headers: { 'Content-Type': 'application/json', ...corsHeaders } },
     );
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Unknown error';
-    await reportApiException('/api/conversa-nlu', err, { stage: 'nlu-classify' });
+    await reportApiException('/api/conversa-nlu', new Error('NLU classification failed'), { stage: 'nlu-classify' });
     return new Response(
       JSON.stringify({
         intentId: 'fallback.unknown',
         slots: {},
         confidence: 0,
-        reason: message,
+        reason: 'Classification unavailable',
       }),
       { status: 200, headers: { 'Content-Type': 'application/json', ...corsHeaders } },
     );

@@ -12,12 +12,10 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { supabase } from '../lib/supabase';
-import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { copyS89ToClipboard } from '../services/s89Generator';
 import { getTodayWeekIdLocal } from '../utils/dateUtils';
 import type { WorkbookPart, Publisher } from '../types';
-import type { AvailabilityToken } from './PublisherAvailabilityPortal';
 
 // ── types ──────────────────────────────────────────────────────────────────
 
@@ -297,24 +295,9 @@ export function MyAssignmentsModal({ isOpen, onClose, parts, publishers, weekOrd
         const pubId = effectivePubId;
         if (!pubId) return null;
         try {
-            const tokens = await api.getSetting<AvailabilityToken[]>('availability_tokens', []);
-            let token = tokens.find(t => t.publisherId === pubId && t.active);
-            if (!token) {
-                const arr = new Uint8Array(18);
-                crypto.getRandomValues(arr);
-                const newTok: AvailabilityToken = {
-                    token: Array.from(arr, b => b.toString(16).padStart(2, '0')).join(''),
-                    publisherId: pubId,
-                    publisherName:
-                        publishers.find(p => p.id === pubId)?.name || '',
-                    createdAt: new Date().toISOString(),
-                    createdBy: 'my-assignments-modal',
-                    active: true,
-                };
-                await api.setSetting('availability_tokens', [...tokens, newTok]);
-                token = newTok;
-            }
-            return token.token;
+            const { data, error } = await supabase.rpc('rvm_get_or_create_availability_token', { p_publisher_id: pubId });
+            if (error) throw error;
+            return typeof data === 'string' ? data : null;
         } catch {
             return null;
         }

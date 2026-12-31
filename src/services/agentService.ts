@@ -5,7 +5,7 @@
  */
 
 import { agentActionService, type AgentAction } from './agentActionService';
-import { getAiProxyUrl } from '../lib/ai/clientProxy';
+import { getAiProxyUrl, getAiProxyHeaders } from '../lib/ai/clientProxy';
 import type { Publisher, WorkbookPart, HistoryRecord } from '../types';
 import { getPermissions, createPermissionGate } from './permissionService';
 import {
@@ -1443,7 +1443,7 @@ export async function askAgent(
 
     const response = await fetch(getAiProxyUrl(), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: await getAiProxyHeaders(),
       body: JSON.stringify(requestBody),
     });
 

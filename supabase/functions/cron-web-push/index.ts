@@ -14,7 +14,10 @@
 import { serve } from "https://deno.land/std@0.177.0/http/server.ts";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore Deno import
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.42.0";
+import { createClient as sdkCreateClient } from "https://esm.sh/@supabase/supabase-js@2.42.0";
+import { serverKey, publicKey, apiHeaders, internalHeaders, isInternal, wrapClient } from '../_shared/credentials.ts';
+const createClient = wrapClient(sdkCreateClient);
+const readEnv = (name: string) => Deno.env.get(name);
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore Deno import
 import webPush from "https://esm.sh/web-push@3.6.7";
@@ -23,13 +26,26 @@ declare const Deno: { env: { get(name: string): string | undefined } };
 
 const supabase = createClient(
     Deno.env.get("SUPABASE_URL") || "",
-    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || ""
+    serverKey(readEnv) || ""
 );
 
 const corsHeaders = {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-cron-secret',
 };
+
+async function authenticatedTechnicalAdmin(req: Request): Promise<boolean> {
+    const bearer = req.headers.get('authorization') || '';
+    if (!/^Bearer\s+\S+$/i.test(bearer)) return false;
+    const url = readEnv('SUPABASE_URL') || '';
+    const key = publicKey(readEnv);
+    if (!url || !key) return false;
+    const actor = createClient(url, key, { auth: { persistSession: false }, global: { headers: { Authorization: bearer } } });
+    const { data: { user }, error } = await actor.auth.getUser(bearer.replace(/^Bearer\s+/i,''));
+    if (error || !user) return false;
+    const { data, error: roleError } = await actor.rpc('is_admin');
+    return !roleError && data === true;
+}
 
 serve(async (req: Request) => {
     // Handle CORS
@@ -38,12 +54,9 @@ serve(async (req: Request) => {
     }
 
     // FAIL-CLOSED: exige secret configurado
-    const expectedSecret = Deno.env.get("CRON_SECRET");
-    const isCronRequest = req.headers.get("x-cron-secret") === expectedSecret;
-    const authHeader = req.headers.get("authorization");
-
-    // Permite invocações do Frontend (com Authorization) ou do Cron (com secret)
-    if (!expectedSecret || (!isCronRequest && !authHeader)) {
+    const expectedSecret = readEnv('CRON_SECRET');
+    const isCronRequest = !!expectedSecret && req.headers.get('x-cron-secret') === expectedSecret;
+    if (!isCronRequest && !await authenticatedTechnicalAdmin(req)) {
         return new Response("Forbidden", { status: 403, headers: corsHeaders });
     }
 

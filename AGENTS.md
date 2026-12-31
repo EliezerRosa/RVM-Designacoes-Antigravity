@@ -46,3 +46,5 @@ O uso do grafo local do Graphify é **regra obrigatória e axioma irrefutável**
    - Ao receber `/graphify`, consulte primeiro a skill instalada ou [as instruções versionadas](.claude/skills/graphify/SKILL.md).
    - Siga o [preparo do Graphify](README.md#graphify) por clone. O monitor sincroniza ao salvar código/SQL e o pré-commit valida a sincronização (`npm run graphify:update` para recuperação manual).
    - Mantenha `graphify-out/` local e ignorado pelo Git. Extração semântica de documentos e mídia, transcrição, rotulagem com IA e envio a serviços externos exigem autorização explícita após informar possíveis custos.
+
+> [RVM-INTEGRACAO-WEBHOOKS](memories/session/rvm-integracao-webhooks.md) - Referencia tecnica comum; governanca de implantacao no acervo local autorizado. Não presumir estado ou autorizar ações com base na memória geral.

@@ -1,56 +1,25 @@
 import { useEffect, useState, useRef } from 'react';
-import { supabase } from '../lib/supabase';
-import { mapDbToWorkbookPart } from '../services/workbookService';
+import { readLocalPrintPayload } from '../services/localPrintPayload';
 import { renderS140ToElement } from '../services/s140GeneratorUnified';
 import { prepareS140UnifiedData } from '../services/s140GeneratorUnified';
 import type { Publisher } from '../types';
 
-export function S140UnifiedPrintRoute({ weekId, secret }: { weekId: string | null; secret: string | null }) {
+export function S140UnifiedPrintRoute({ weekId }: { weekId: string | null }) {
   const [renderedBase64, setRenderedBase64] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     async function load() {
-      if (!secret || secret !== import.meta.env.VITE_PRINT_SECRET) {
-        setError("Invalid secret");
-        return;
-      }
-      if (!weekId) {
-        setError("Week ID is missing");
-        return;
-      }
-
       try {
-        const { data: partsData, error: partsErr } = await supabase
-          .from('workbook_parts')
-          .select('*')
-          .eq('week_id', weekId);
-
-        if (partsErr || !partsData) {
-          setError("Failed to load parts");
-          return;
-        }
-
-        const { data: publishersData, error: pubErr } = await supabase
-          .from('publishers')
-          .select('*');
-
-        if (pubErr || !publishersData) {
-          setError("Failed to load publishers");
-          return;
-        }
-
-        const parts = partsData.map(mapDbToWorkbookPart);
-        // Extract publisher properties from the JSONB 'data' column
-        const publishers = publishersData.map(p => ({
-          ...(p.data || {}),
-          id: p.id
-        })) as Publisher[];
+        const payload = readLocalPrintPayload('s140-print', weekId);
+        const parts = payload.parts;
+        const publishers = payload.publishers as Publisher[];
+        if (!Array.isArray(payload.events)) throw new Error('Missing week events');
 
         await document.fonts.ready;
 
-        const weekData = await prepareS140UnifiedData(parts, publishers);
+        const weekData = await prepareS140UnifiedData(parts, publishers, payload.events);
         const element = renderS140ToElement(weekData);
 
         // html2canvas works PERFECTLY here because we have a real browser DOM in Puppeteer!
@@ -86,7 +55,7 @@ export function S140UnifiedPrintRoute({ weekId, secret }: { weekId: string | nul
     }
     
     load();
-  }, [weekId, secret]);
+  }, [weekId]);
 
   if (error) {
     return <div style={{ color: 'red', fontFamily: 'monospace', padding: '20px' }}>{error}</div>;

@@ -10,6 +10,7 @@
  */
 
 import { reportApiException } from './_sentryEdge';
+import { authorizeAiProxy } from './_authorizeAiProxy';
 
 export const config = {
     runtime: 'edge',
@@ -217,13 +218,13 @@ async function callGemini(
     apiKey: string,
     signal: AbortSignal,
 ): Promise<CallResult> {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
     const { thinking_level, ...geminiBody } = body;
     void thinking_level; // campo RVM — não enviar para a API Gemini
 
     const res = await fetch(url, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
         body: JSON.stringify(geminiBody),
         signal,
     });
@@ -338,7 +339,8 @@ export default async function handler(request: Request) {
     const corsHeaders = {
         'Access-Control-Allow-Origin': '*', // Ou defina o domínio específico do GH Pages
         'Access-Control-Allow-Methods': 'POST, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type, X-RVM-App-Version',
+        'Cache-Control': 'no-store',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-RVM-App-Version',
     };
 
     // Handle OPTIONS (Pre-flight)
@@ -356,6 +358,7 @@ export default async function handler(request: Request) {
         });
     }
 
+    if (!await authorizeAiProxy(request, process.env)) return new Response(JSON.stringify({error:'Unauthorized'}),{status:401,headers:{'Content-Type':'application/json',...corsHeaders}});
     try {
         const body = await request.json() as Record<string, unknown>;
 
@@ -374,55 +377,9 @@ export default async function handler(request: Request) {
 
         console.log(`[Orchestrator] Level: ${thinkingLevel} -> ${modelsToTry.map(e => `${e.provider}/${e.model}`).join(', ')}`);
 
-        // --- CACHE LAYER (Intention Cache) ---
-        // Calcular hash do prompt para servir de chave
-        const promptText = JSON.stringify(body);
-        let promptHash = '';
-        try {
-            const encoder = new TextEncoder();
-            const data = encoder.encode(promptText);
-            const hashBuffer = await crypto.subtle.digest('SHA-256', data);
-            const hashArray = Array.from(new Uint8Array(hashBuffer));
-            promptHash = hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
-        } catch (e) {
-            console.warn('[Cache] Erro ao gerar hash:', e);
-        }
-
-        // Tentar recuperar do Supabase
-        if (promptHash && process.env.VITE_SUPABASE_URL && process.env.VITE_SUPABASE_ANON_KEY) {
-            try {
-                const { createClient } = await import('@supabase/supabase-js');
-                const supabase = createClient(
-                    process.env.VITE_SUPABASE_URL,
-                    process.env.VITE_SUPABASE_ANON_KEY
-                );
-
-                const { data: cached, error } = await supabase
-                    .from('ai_intent_cache')
-                    .select('response, thinking_level, model_used')
-                    .eq('prompt_hash', promptHash)
-                    .maybeSingle();
-
-                if (cached && !error) {
-                    console.log(`[Cache] HIT! (${promptHash.substring(0, 8)})`);
-                    return new Response(JSON.stringify(cached.response), {
-                        status: 200,
-                        headers: {
-                            'Content-Type': 'application/json',
-                            'X-RVM-Cache-Hit': 'true',
-                            'X-RVM-Model-Used': cached.model_used || 'cached',
-                            ...corsHeaders
-                        },
-                    });
-                }
-            } catch (err) {
-                console.warn('[Cache] Falha ao verificar cache (prosseguindo sem cache):', err);
-            }
-        }
-
+        // Global prompt cache is intentionally disabled until actor-scoped persistence is homologated.
         let lastStatus = 500;
         // Loop de Tentativas (Circuit Breaker) com budget global
-        let lastError = null;
         const errorTrace: string[] = [];
         const startedAt = Date.now();
 
@@ -451,49 +408,6 @@ export default async function handler(request: Request) {
                     // o que fazia o JSON cru vazar pra UI. Aqui canonicalizamos.
                     sanitizeGeminiPayload(data);
 
-                    // 2026-10-03: Não cachear respostas JSON inválidas/truncadas — senão
-                    // todo retry do mesmo prompt recebe o mesmo lixo do cache.
-                    let cacheable = true;
-                    const reqGenConfig = (body.generationConfig as Record<string, unknown>) ?? {};
-                    if (reqGenConfig.responseMimeType === 'application/json') {
-                        const cands = (data as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> })?.candidates;
-                        const txt = (cands?.[0]?.content?.parts ?? []).map(p => p.text ?? '').join('');
-                        const s = txt.indexOf('{');
-                        const e = txt.lastIndexOf('}');
-                        try {
-                            if (s === -1 || e <= s) throw new Error('no json');
-                            JSON.parse(txt.substring(s, e + 1));
-                        } catch {
-                            cacheable = false;
-                            console.warn(`[Cache] Resposta JSON inválida de ${entry.provider}/${entry.model} — não será cacheada.`);
-                        }
-                    }
-
-                    // --- CACHE SAVE ---
-                    if (cacheable && promptHash && process.env.VITE_SUPABASE_URL && process.env.VITE_SUPABASE_ANON_KEY) {
-                        try {
-                            const { createClient } = await import('@supabase/supabase-js');
-                            const supabase = createClient(
-                                process.env.VITE_SUPABASE_URL,
-                                process.env.VITE_SUPABASE_ANON_KEY
-                            );
-                            const usage = (data as Record<string, unknown>)?.usageMetadata as Record<string, number> | undefined;
-                            await supabase.from('ai_intent_cache').upsert({
-                                prompt_hash:    promptHash,
-                                prompt_preview: promptText.substring(0, 200),
-                                thinking_level: thinkingLevel,
-                                model_used:     `${entry.provider}/${entry.model}`,
-                                response:       data,
-                                input_tokens:   usage?.promptTokenCount     ?? 0,
-                                output_tokens:  usage?.candidatesTokenCount ?? 0,
-                                total_tokens:   usage?.totalTokenCount      ?? 0,
-                                created_at:     new Date().toISOString(),
-                            });
-                        } catch (saveErr) {
-                            console.warn('[Cache] Erro ao salvar:', saveErr);
-                        }
-                    }
-
                     const isFallback = entry !== modelsToTry[0];
                     return new Response(JSON.stringify(data), {
                         status: 200,
@@ -508,11 +422,9 @@ export default async function handler(request: Request) {
 
                 // Erro: captura para analisar
                 const { status, errorText } = result;
-                let errorData: unknown;
-                try { errorData = JSON.parse(errorText); } catch { errorData = { error: { message: errorText } }; }
-
                 lastStatus = status;
-                const failureMsg = `[${entry.provider}/${entry.model}]: ${status} - ${(errorData as Record<string, unknown>)?.error?.toString() ?? errorText}`;
+                const quota = status === 429 || /resource exhausted|quota/i.test(errorText);
+                const failureMsg = `[${entry.provider}/${entry.model}]: ${status}${quota ? ' quota' : ''}`;
                 errorTrace.push(failureMsg);
                 console.warn(`[Proxy] Falha:`, failureMsg);
 
@@ -525,7 +437,7 @@ export default async function handler(request: Request) {
                     status === 404 || status === 500; // 500 missing key → pula para próximo
 
                 if (!isRetryable) {
-                    return new Response(JSON.stringify(errorData), {
+                    return new Response(JSON.stringify({error:{message:'AI provider rejected the request',status}}), {
                         status: lastStatus,
                         headers: { 'Content-Type': 'application/json', ...corsHeaders },
                     });
@@ -536,7 +448,7 @@ export default async function handler(request: Request) {
                 const isAbort = (networkError as Error)?.name === 'AbortError';
                 const netMsg  = isAbort
                     ? `[${entry.provider}/${entry.model}]: Aborted after ${perModelTimeout}ms`
-                    : `[${entry.provider}/${entry.model}]: Network Error - ${networkError}`;
+                    : `[${entry.provider}/${entry.model}]: Network Error`;
                 console.error(netMsg);
                 errorTrace.push(netMsg);
             }
@@ -545,24 +457,7 @@ export default async function handler(request: Request) {
         // Se chegou aqui, todos os modelos falharam
         console.error('[Proxy] Todos os modelos/providers falharam.');
 
-        // --- SYSTEM LOGGING (Centralized Alerts) ---
-        if (process.env.VITE_SUPABASE_URL && process.env.VITE_SUPABASE_ANON_KEY) {
-            try {
-                const { createClient } = await import('@supabase/supabase-js');
-                const supabase = createClient(
-                    process.env.VITE_SUPABASE_URL,
-                    process.env.VITE_SUPABASE_ANON_KEY
-                );
-                await supabase.from('ai_system_logs').insert({
-                    level: 'ERROR',
-                    message: `Todos os providers falharam`,
-                    details: { errorTrace, thinkingLevel, promptPreview: promptText.substring(0, 100) }
-                });
-            } catch (logErr) {
-                console.error('[Proxy] Falha ao registrar log de sistema:', logErr);
-            }
-        }
-
+        // No raw prompt or provider response is persisted in the shared system log.
         // Se a falha foi puramente por timeout (Abort) ou esgotamento de budget,
         // retornamos 503 Service Unavailable com mensagem clara — evita o 504 genérico
         // do Vercel Edge runtime.
@@ -610,8 +505,8 @@ export default async function handler(request: Request) {
         });
 
     } catch (error) {
-        console.error('Error in chat proxy:', error);
-        await reportApiException('/api/chat', error, { stage: 'unhandled' });
+        console.error('Error in chat proxy');
+        await reportApiException('/api/chat', new Error('AI proxy failed'), { stage: 'unhandled' });
         return new Response(JSON.stringify({ error: 'Internal Server Error' }), {
             status: 500,
             headers: { 'Content-Type': 'application/json' }, // Fallback sem cors se crashar antes

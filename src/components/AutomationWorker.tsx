@@ -25,7 +25,7 @@ interface LeadershipRecipient {
  * Apenas Admin + SRVM + Ajudantes do SRVM recebem avisos e relatórios de D-30 e D-21.
  * Exclusão estrita de CCA, Secretário, SS ou grupos gerais.
  */
-function resolveRvmLeadershipRecipients(publishers: Publisher[]): LeadershipRecipient[] {
+export function resolveRvmLeadershipRecipients(publishers: Publisher[], adminEnvPhone: string | undefined): LeadershipRecipient[] {
     const recipients: LeadershipRecipient[] = [];
     const seenPhones = new Set<string>();
 
@@ -41,7 +41,7 @@ function resolveRvmLeadershipRecipients(publishers: Publisher[]): LeadershipReci
     const publisherPhone = (publisher: Publisher) => publisher.phone ||
         ('contact_phone' in publisher && typeof publisher.contact_phone === 'string' ? publisher.contact_phone : undefined);
 
-    // 1. SRVM (Superintendente da Reunião Vida e Ministério - Edmardo Queiroz)
+    // 1. SRVM (Superintendente da Reunião Vida e Ministério)
     const srvm = publishers.find(p => p.funcao === 'Superintendente da Reunião Vida e Ministério');
     if (srvm) {
         addRecipient(srvm.name, publisherPhone(srvm), 'SRVM');
@@ -57,7 +57,6 @@ function resolveRvmLeadershipRecipients(publishers: Publisher[]): LeadershipReci
     }
 
     // 3. Admin técnico do sistema (resolvido dinamicamente via cadastro ou variável de ambiente — sem telefone literal no código público)
-    const adminEnvPhone = (import.meta.env as Record<string, string | undefined>).VITE_ADMIN_ALERT_PHONE;
     if (adminEnvPhone) {
         addRecipient('Admin de Sistema', adminEnvPhone, 'Admin de Sistema');
     }
@@ -66,16 +65,16 @@ function resolveRvmLeadershipRecipients(publishers: Publisher[]): LeadershipReci
 }
 
 interface AutomationWorkerProps {
-    token: string | null;
+    adminAlertPhone?: string;
 }
 
-export const AutomationWorker: React.FC<AutomationWorkerProps> = ({ token }) => {
+export const AutomationWorker: React.FC<AutomationWorkerProps> = ({ adminAlertPhone }) => {
     const [log, setLog] = useState<string[]>([]);
     const [done, setDone] = useState(false);
+    const [outcome, setOutcome] = useState<'success' | 'failed'>('failed');
     const hasRun = useRef(false);
 
     const appendLog = (msg: string) => {
-        console.log(`[AutomationWorker] ${msg}`);
         setLog(prev => [...prev, `${new Date().toISOString()} - ${msg}`]);
     };
 
@@ -86,30 +85,9 @@ export const AutomationWorker: React.FC<AutomationWorkerProps> = ({ token }) => 
         const runAutomations = async () => {
             appendLog('Iniciando worker headless de automação RVM...');
 
-            // 1. Validação de Token de Automação via RPC Supabase
-            let isAuthorized = false;
-            if (token) {
-                try {
-                    const { data: validRpc, error: rpcErr } = await supabase.rpc('verify_automation_bot_token', {
-                        p_token: token,
-                    });
-                    if (!rpcErr && validRpc === true) {
-                        isAuthorized = true;
-                    } else if (rpcErr) {
-                        appendLog(`⚠️ RPC error ao validar token: ${rpcErr.message}`);
-                    }
-                } catch (err: any) {
-                    appendLog(`⚠️ Exceção ao validar token: ${err.message}`);
-                }
-            }
-
-            if (!isAuthorized) {
-                appendLog('❌ Token inválido ou não autorizado. Abortando execução do bot.');
-                setDone(true);
-                return;
-            }
-
-            appendLog('✅ Token autorizado com sucesso.');
+            // This component is built exclusively into the private CI worker entry.
+            // The browser has no credentials; the Node runner authorizes and transports
+            // its requests. There is no URL-token fallback or public route.
 
             // --- AUTO-IMPORT MENSAL (D-60) ---
             const failedAutoImportDetails: Array<{ weekId: string; error: string }> = [];
@@ -123,8 +101,7 @@ export const AutomationWorker: React.FC<AutomationWorkerProps> = ({ token }) => 
 
                 if (importFlag && Array.isArray(importFlag.value?.weeks) && importFlag.value.weeks.length > 0) {
                     appendLog(`[Auto-Import] Detectadas ${importFlag.value.weeks.length} semanas pendentes. Iniciando extração do jw.org...`);
-                    
-                    let successCount = 0;
+                                let successCount = 0;
                     const failedWeeks: string[] = [];
                     for (const weekId of importFlag.value.weeks) {
                         try {
@@ -143,8 +120,7 @@ export const AutomationWorker: React.FC<AutomationWorkerProps> = ({ token }) => 
                             appendLog(`[Auto-Import] Exceção pontual na semana ${weekId}: ${err.message}`);
                         }
                     }
-                    
-                    if (failedWeeks.length === 0) {
+                                if (failedWeeks.length === 0) {
                         await supabase.from('app_settings').delete().eq('key', 'pending_auto_import');
                         appendLog(`[Auto-Import] Concluído. ${successCount} semanas importadas com sucesso.`);
                     } else {
@@ -175,7 +151,7 @@ export const AutomationWorker: React.FC<AutomationWorkerProps> = ({ token }) => 
                 const publishers = (allPubs || []).filter(p => p.isServing !== false && (!('active' in p) || p.active !== false));
 
                 // Resolução dos destinatários restritos (Admin + SRVM + Ajd SRVM)
-                const leadershipRecipients = resolveRvmLeadershipRecipients(publishers);
+                const leadershipRecipients = resolveRvmLeadershipRecipients(publishers, adminAlertPhone);
                 appendLog(`Destinatários de liderança RVM identificados: ${leadershipRecipients.map(r => `${r.role}: ${r.name}`).join(', ')}`);
 
                 if (failedAutoImportDetails.length > 0) {
@@ -394,6 +370,7 @@ export const AutomationWorker: React.FC<AutomationWorkerProps> = ({ token }) => 
                 }
 
                 appendLog('🏁 Worker de automação finalizado com sucesso.');
+                setOutcome('success');
             } catch (err: any) {
                 appendLog(`💥 Erro fatal no worker de automação: ${err.message}`);
             } finally {
@@ -402,11 +379,11 @@ export const AutomationWorker: React.FC<AutomationWorkerProps> = ({ token }) => 
         };
 
         runAutomations();
-    }, [token]);
+    }, [adminAlertPhone]);
 
     return (
         <div style={{ padding: 24, fontFamily: 'monospace', background: '#0F172A', color: '#38BDF8', minHeight: '100vh' }}>
-            <h1 id="worker-status" style={{ color: done ? '#4ADE80' : '#FBBF24', fontSize: 24 }}>
+            <h1 id="worker-status" data-outcome={outcome} style={{ color: done ? '#4ADE80' : '#FBBF24', fontSize: 24 }}>
                 {done ? 'FINISHED' : 'RUNNING'}
             </h1>
             <div style={{ background: '#020617', padding: 16, borderRadius: 8, border: '1px solid #1E293B', maxHeight: '80vh', overflow: 'auto' }}>

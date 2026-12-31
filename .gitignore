@@ -133,3 +133,48 @@ graphify-out/
 # UI 4 — Console Desktop Modular (repositório Git PRIVADO próprio: EliezerRosa/rvm-desktop-ui, Invariante V-8)
 desktop-ui/
 
+
+# Operational artifacts with personal data — keep in the private archive only.
+/docs/CHECKPOINT_MEMO_2026-07-23.md
+/lookup_email.cjs
+/check_phones.mjs
+/vercel_fetch.js
+/scripts/set_felipe_email.ts
+
+/dist-private-automation/
+
+# Private operational and directed diagnostic scripts (preserved locally)
+scripts/_apply_auth_views.ts
+scripts/_archived/migrate_publisher_ids.ts
+scripts/add_target_week_column.ts
+scripts/apply_admin_links.ts
+scripts/apply_availability_rpc.ts
+scripts/apply_link_by_email.ts
+scripts/create-scheduled-assignments-table.sql
+scripts/execute-special-events-migration.ts
+scripts/fix_special_events_schema.ts
+scripts/import_publishers_only.ts
+scripts/inspect_schema.ts
+scripts/migrate_local_needs.ts
+scripts/recreate-tables.ts
+scripts/restore-publishers.ts
+scripts/setup-supabase.ts
+scripts/test_backup_restore.ts
+scripts/test_full_lifecycle.ts
+scripts/test_opcao3_smart_flow.ts
+scripts/verify_local_needs.ts
+scripts/check_edmardo.ts
+scripts/check_edmardo2.ts
+scripts/check_eliezer.ts
+scripts/check_eliezer_parts.ts
+scripts/check_israel.ts
+scripts/check_phone.ts
+scripts/query_eliana.ts
+scripts/query_eliana2.ts
+scripts/scratch_query.ts
+
+# Private recorded tutorials and generated Python cache
+public/tutorial_completo.mp4
+public/tutorial_cs.mp4
+__pycache__/
+*.pyc

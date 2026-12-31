@@ -110,3 +110,5 @@ O chat-agente NÃO recebe mudança de código para suportar RM. Novas ações RM
 3. **Ponto de Partida Determinístico + Flexibilidade**: Publicadores que possuem os perfis necessários configurados em `syntheticProfiles` (no cadastro de publicadores) recebem +300 pontos de afinidade e badge distintivo, mas o Curador jamais descarta os demais elegíveis da semana.
 4. **Base de Conhecimento e Especialização**: Perfis sintéticos residem na tabela `curator_profiles` e insights temáticos na tabela `curator_batch_insights` (Supabase). O agente `curatorBatchSpecialistAgent.ts` especializa os lotes importados sem alterar as tabelas canônicas de rotação.
 
+
+> [RVM-INTEGRACAO-WEBHOOKS](../memories/session/rvm-integracao-webhooks.md) - Referencia tecnica comum; governanca de implantacao no acervo local autorizado. Não presumir estado ou autorizar ações com base na memória geral.

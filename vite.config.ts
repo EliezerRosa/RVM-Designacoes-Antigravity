@@ -3,14 +3,15 @@ import react from '@vitejs/plugin-react'
 import { resolve } from 'path'
 import { createClient } from '@supabase/supabase-js'
 import conversaNluHandler from './api/conversa-nlu'
+import { serverKey, wrapClient } from './supabase/functions/_shared/credentials'
 
 function conversaLocalDevAuthPlugin(env: Record<string, string>): Plugin {
   return {
     name: 'conversa-local-dev-auth',
     apply: 'serve',
     configureServer(server) {
-      if (env.GEMINI_API_KEY && !process.env.GEMINI_API_KEY) {
-        process.env.GEMINI_API_KEY = env.GEMINI_API_KEY;
+      for (const name of ['GEMINI_API_KEY','VITE_SUPABASE_URL','VITE_SUPABASE_PUBLISHABLE_KEY','VITE_SUPABASE_ANON_KEY','RVM_SUPABASE_PUBLISHABLE_KEY','RVM_REQUIRE_MODERN_KEYS']) {
+        if (env[name] && !process.env[name]) process.env[name] = env[name];
       }
 
       server.middlewares.use('/api/conversa-nlu', async (req, res) => {
@@ -22,14 +23,14 @@ function conversaLocalDevAuthPlugin(env: Record<string, string>): Plugin {
           const rawBody = Buffer.concat(chunks).toString('utf8');
           const webReq = new Request('http://localhost/api/conversa-nlu', {
             method: req.method || 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...(req.headers.authorization ? { Authorization: req.headers.authorization } : {}) },
             body: req.method === 'POST' ? rawBody : undefined,
           });
           const webRes = await conversaNluHandler(webReq);
           res.statusCode = webRes.status;
           webRes.headers.forEach((val, key) => res.setHeader(key, val));
           res.end(await webRes.text());
-        } catch (err) {
+        } catch {
           res.statusCode = 200;
           res.setHeader('Content-Type', 'application/json');
           res.end(
@@ -37,7 +38,7 @@ function conversaLocalDevAuthPlugin(env: Record<string, string>): Plugin {
               intentId: 'fallback.unknown',
               slots: {},
               confidence: 0,
-              reason: err instanceof Error ? err.message : 'Local NLU fallback',
+              reason: 'Local NLU fallback',
             })
           );
         }
@@ -57,11 +58,21 @@ function conversaLocalDevAuthPlugin(env: Record<string, string>): Plugin {
         }
 
         const supabaseUrl = env.VITE_SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-        const serviceKey =
-          env.SUPABASE_SERVICE_ROLE_KEY ||
-          env.VITE_SUPABASE_SERVICE_ROLE_KEY ||
-          process.env.SUPABASE_SERVICE_ROLE_KEY ||
-          process.env.VITE_SUPABASE_SERVICE_ROLE_KEY;
+        // Implicit admin login is only allowed for an explicitly armed isolated local fixture.
+        // Never generate an administrative magic link against any hosted project.
+        const fixtureArmed = (env.RVM_DEV_FIXTURE_AUTH || process.env.RVM_DEV_FIXTURE_AUTH) === 'true';
+        let fixtureLocal = false;
+        try {
+          const u = new URL(supabaseUrl || '');
+          fixtureLocal = u.protocol === 'http:' && ['127.0.0.1','localhost','[::1]'].includes(u.hostname) && !u.username && !u.password;
+        } catch { /* fail closed */ }
+        if (!fixtureArmed || !fixtureLocal) {
+          res.statusCode = 403;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ error: 'Fixture-only dev authentication disabled' }));
+          return;
+        }
+        const serviceKey = serverKey(name => env[name] || process.env[name]);
 
         if (!supabaseUrl || !serviceKey) {
           res.statusCode = 500;
@@ -71,7 +82,7 @@ function conversaLocalDevAuthPlugin(env: Record<string, string>): Plugin {
         }
 
         try {
-          const admin = createClient(supabaseUrl, serviceKey, {
+          const admin = wrapClient(createClient)(supabaseUrl, serviceKey, {
             auth: { persistSession: false, autoRefreshToken: false },
           });
           const { data: profiles } = await admin
@@ -98,19 +109,19 @@ function conversaLocalDevAuthPlugin(env: Record<string, string>): Plugin {
           if (linkErr || !hashedToken) {
             res.statusCode = 500;
             res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify({ error: linkErr?.message || 'Failed to generate dev token' }));
+            res.end(JSON.stringify({ error: 'Failed to generate dev token' }));
             return;
           }
 
           res.statusCode = 200;
           res.setHeader('Content-Type', 'application/json');
           res.end(JSON.stringify({ email: targetEmail, hashed_token: hashedToken }));
-        } catch (err) {
+        } catch {
           res.statusCode = 500;
           res.setHeader('Content-Type', 'application/json');
           res.end(
             JSON.stringify({
-              error: err instanceof Error ? err.message : 'Internal dev auth error',
+              error: 'Internal dev auth error',
             })
           );
         }
@@ -127,14 +138,38 @@ export default defineConfig(({ command, mode }) => {
   }
 
   const isDev = command === 'serve';
+  if ((env.VITE_REQUIRE_MODERN_SUPABASE_KEYS || process.env.VITE_REQUIRE_MODERN_SUPABASE_KEYS) === 'true' && !(env.VITE_SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_PUBLISHABLE_KEY || env.VITE_SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || '').startsWith('sb_publishable_')) throw new Error('Modern public key required');
 
   return {
+    // Never expose the VITE_ namespace wholesale to browser code.
+    // Only the following public values are permitted; secrets are server-only.
+    envPrefix: [],
     define: {
+      ...Object.fromEntries([
+        'VITE_REQUIRE_MODERN_SUPABASE_KEYS',
+        'VITE_CALENDAR_FEED_ORIGIN',
+        'VITE_CALENDAR_MODE',
+        'VITE_CALENDAR_SUPABASE_URL',
+        'VITE_VERCEL_ENV',
+        'VITE_SENTRY_DSN',
+        'VITE_RVM_REINVITE_CONSENT',
+        'VITE_VOICE_AGENT_ENABLED',
+        'VITE_VOICE_AGENT_OLLAMA_MODEL',
+        'VITE_VOICE_AGENT_OLLAMA_URL',
+        'VITE_DESKTOP_UI_URL',
+        'VITE_AI_PROXY_ORIGIN',
+        'VITE_VAPID_PUBLIC_KEY',
+        'VITE_WHATSAPP_PROVIDER',
+      ].map(name => [
+        `import.meta.env.${name}`,
+        JSON.stringify(env[name] || process.env[name] || ''),
+      ])),
       'import.meta.env.VITE_SUPABASE_URL': JSON.stringify(
         env.VITE_SUPABASE_URL || process.env.VITE_SUPABASE_URL || 'https://pevstuyzlewvjidjkmea.supabase.co'
       ),
       'import.meta.env.VITE_SUPABASE_ANON_KEY': JSON.stringify(
         (
+          env.VITE_SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
           env.VITE_SUPABASE_ANON_KEY ||
           process.env.VITE_SUPABASE_ANON_KEY ||
           'sb_publishable_SObnBXFPKyoPO7-b4ldeqg_i2gpKOrv'

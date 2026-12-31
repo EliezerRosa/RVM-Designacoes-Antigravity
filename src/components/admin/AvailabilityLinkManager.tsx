@@ -1,3 +1,4 @@
+import { supabase } from '../../lib/supabase';
 import { useAdminGovernanceCommand } from './useAdminGovernanceCommand';
 /**
  * AvailabilityLinkManager — Admin UI para gerenciar tokens de acesso individual
@@ -19,11 +20,6 @@ import type { Publisher } from '../../types';
 import type { AvailabilityToken } from '../PublisherAvailabilityPortal';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
-function generateToken(): string {
-    const arr = new Uint8Array(18);
-    crypto.getRandomValues(arr);
-    return Array.from(arr, b => b.toString(16).padStart(2, '0')).join('');
-}
 
 function buildAvailabilityUrl(token: string): string {
     const base = window.location.origin + window.location.pathname;
@@ -58,9 +54,10 @@ export function AvailabilityLinkManager({ adminEmail }: { adminEmail?: string })
         })();
     }, []);
 
-    const persist = async (next: AvailabilityToken[]) => {
-        await api.setSetting('availability_tokens', next);
-        setTokens(next);
+    const manage = async (action: 'revoke' | 'reactivate' | 'delete', token: string) => {
+        const { data, error } = await supabase.rpc('rvm_manage_availability_token', { p_action: action, p_token: token });
+        if (error) throw error;
+        setTokens(data as AvailabilityToken[]);
     };
 
     // ── Generate new token ────────────────────────────────────────────────
@@ -71,18 +68,12 @@ export function AvailabilityLinkManager({ adminEmail }: { adminEmail?: string })
 
         setSaving(true);
         try {
-            const newToken: AvailabilityToken = {
-                token: generateToken(),
-                publisherId: pub.id,
-                publisherName: pub.name,
-                createdAt: new Date().toISOString(),
-                createdBy: adminEmail ?? 'admin',
-                active: true,
-            };
-            await persist([...tokens, newToken]);
+            const { data: newToken, error } = await supabase.rpc('rvm_get_or_create_availability_token', { p_publisher_id: pub.id });
+            if (error || typeof newToken !== 'string') throw error ?? new Error('Token unavailable');
+            setTokens(await api.getSetting<AvailabilityToken[]>('availability_tokens', []));
             await recordLinkTokenEvent({
                 domain: 'availability',
-                token: newToken.token,
+                token: newToken,
                 action: 'created',
                 actorLabel: adminEmail || 'admin',
                 publisherId: pub.id,
@@ -100,7 +91,7 @@ export function AvailabilityLinkManager({ adminEmail }: { adminEmail?: string })
     const handleRevoke = guard('governance.manageAvailabilityLink', 'Confirma revogar este link?', async (token: string) => {
         try {
             const target = tokens.find(t => t.token === token);
-            await persist(tokens.map(t => t.token === token ? { ...t, active: false } : t));
+            await manage('revoke', token);
             await recordLinkTokenEvent({
                 domain: 'availability',
                 token,
@@ -118,7 +109,7 @@ export function AvailabilityLinkManager({ adminEmail }: { adminEmail?: string })
     const handleReactivate = guard('governance.manageAvailabilityLink', 'Confirma reativar este link?', async (token: string) => {
         try {
             const target = tokens.find(t => t.token === token);
-            await persist(tokens.map(t => t.token === token ? { ...t, active: true } : t));
+            await manage('reactivate', token);
             await recordLinkTokenEvent({
                 domain: 'availability',
                 token,
@@ -136,7 +127,7 @@ export function AvailabilityLinkManager({ adminEmail }: { adminEmail?: string })
     const handleDelete = guard('governance.manageAvailabilityLink', 'Confirma excluir permanentemente este link?', async (token: string) => {
         try {
             const target = tokens.find(t => t.token === token);
-            await persist(tokens.filter(t => t.token !== token));
+            await manage('delete', token);
             await recordLinkTokenEvent({
                 domain: 'availability',
                 token,

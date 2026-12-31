@@ -1309,7 +1309,7 @@ export function PublisherStatusForm({ token, isAdminAccess = false, partsLoader,
         />
 
         {showVideoTutorial && (
-            <VideoTutorialModal onClose={() => setShowVideoTutorial(false)} />
+            <VideoTutorialModal onClose={() => setShowVideoTutorial(false)} onOpenGuide={() => { setShowVideoTutorial(false); setShowTutorial(true); }} />
         )}
 
         <HardcodedRulesModal

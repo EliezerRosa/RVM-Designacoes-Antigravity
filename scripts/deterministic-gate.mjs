@@ -37,10 +37,11 @@ const UI4_SYNCED_CORE_PATTERN =
 
 const INTENT_FILES_PATTERN = /(?:^|\/)(?:[^/]+\.intent\.md|memories\/regras-intencao\.md)$/;
 
-const DOC_PII_EXTS = new Set([".md", ".txt", ".html", ".htm", ".csv"]);
+const DOC_PII_EXTS = new Set([".md", ".txt", ".html", ".htm", ".csv", ".ts", ".tsx", ".js", ".jsx", ".cjs", ".mjs", ".sql", ".json", ".yaml", ".yml", ".py"]);
 
 // Padrões de segredos de alta precisão (marcados com gate-pattern-literal para o próprio arquivo)
 const SECRET_RULES = [
+  { id: "SUPABASE_SECRET", label: "Chave de servidor Supabase", regex: /\bsb_secret_[A-Za-z0-9_-]{12,}\b/ }, // gate-pattern-literal
   { id: "SUPABASE_PAT", label: "Token Supabase PAT (sbp_...)", regex: /\bsbp_[A-Za-z0-9_]{20,}\b/ }, // gate-pattern-literal
   { id: "GITHUB_TOKEN", label: "Token GitHub (ghp_/gho_/github_pat_)", regex: /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/ }, // gate-pattern-literal
   { id: "OPENROUTER_KEY", label: "Chave OpenRouter (sk-or-v1-...)", regex: /\bsk-or-v1-[A-Za-z0-9]{20,}\b/ }, // gate-pattern-literal
@@ -51,7 +52,7 @@ const SECRET_RULES = [
   {
     id: "ENV_SECRET_LITERAL",
     label: "Variável de segredo com valor literal",
-    regex: /\b(?:SUPABASE_SERVICE_ROLE_KEY|SUPABASE_ACCESS_TOKEN|VERCEL_TOKEN|FAL_KEY|OPENROUTER_API_KEY|ZAPI_INSTANCE_TOKEN|ZAPI_CLIENT_TOKEN|CRON_SECRET)\s*[:=]\s*["']?(?!<|YOUR_|SEU_|COLE_|\$\{)[A-Za-z0-9_\-\.]{16,}["']?/, // gate-pattern-literal
+    regex: /\b(?:SUPABASE_SERVICE_ROLE_KEY|SUPABASE_ACCESS_TOKEN|VERCEL_TOKEN|FAL_KEY|OPENROUTER_API_KEY|ZAPI_INSTANCE_TOKEN|ZAPI_CLIENT_TOKEN|CRON_SECRET|VITE_BOT_TOKEN|VITE_PRINT_SECRET|RVM_INTERNAL_EDGE_TOKEN|RVM_SERVER_API_KEY)\s*[:=]\s*["']?(?!<|YOUR_|SEU_|COLE_|\$\{)[A-Za-z0-9_\-\.]{16,}["']?/, // gate-pattern-literal
   },
 ];
 
@@ -272,12 +273,22 @@ export function evaluateChanges({
   const notices = [];
   const bypassesUsed = [];
 
+  // Private artifacts are never permitted as additions to a public repository.
+  for (const filePath of changedFiles) {
+    const file = filePath.replace(/\\/g, "/");
+    const base = path.basename(file);
+    const privateEnv = /^\.env(?:\.|$)/i.test(base) && !/^\.env\.(example|sample|template)$/i.test(base);
+    const privateArtifact = /(?:^|\/)(?:docs-local|dados_sensiveis|segredos_backup|hourglass_session|dist-private-automation|acervo-privado|backups|__pycache__)(?:\/|$)/i.test(file)
+      || /\.(?:sqlite3?|db|dump|bak|pem|pfx|p12|key|zip|7z|rar|pyc)$/i.test(base);
+    if (privateEnv || privateArtifact || /(?:^|\/)tutorial_(?:completo|cs)\.mp4$/i.test(file)) errors.push({stage:"2a",ruleId:"PRIVATE_ARTIFACT",file:filePath,line:0,message:"Artefato privado não pode ser versionado: "+filePath});
+  }
+
   // --- ETAPA 2a: Segredos (TODOS os arquivos) + PII (docs públicos) — SEM BYPASS ENV ---
   for (const [filePath, lines] of addedByFile.entries()) {
     const checkPii = isPublicDocFile(filePath) && !isTestFile(filePath);
 
     for (const { lineNumber, text } of lines) {
-      if (text.includes("gate-pattern-literal")) continue;
+      if (text.includes("gate-pattern-literal") && ["scripts/deterministic-gate.mjs","scripts/deterministic-gate.test.mjs"].includes(filePath)) continue;
 
       for (const rule of SECRET_RULES) {
         if (rule.regex.test(text)) {
@@ -291,7 +302,7 @@ export function evaluateChanges({
         }
       }
 
-      if (checkPii && !text.includes("gate-allow-pii")) {
+      if (checkPii) {
         for (const rule of PII_RULES) {
           if (rule.regex.test(text)) {
             errors.push({

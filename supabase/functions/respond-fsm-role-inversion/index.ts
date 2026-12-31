@@ -1,11 +1,14 @@
 // @ts-ignore Deno import
 import { serve } from "https://deno.land/std@0.177.0/http/server.ts";
 // @ts-ignore Deno import
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.42.0";
+import { createClient as sdkCreateClient } from "https://esm.sh/@supabase/supabase-js@2.42.0";
+import { serverKey, publicKey, apiHeaders, internalHeaders, isInternal, wrapClient } from '../_shared/credentials.ts';
+const createClient = wrapClient(sdkCreateClient);
+const readEnv = (name: string) => Deno.env.get(name);
 
 const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
-const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY") || "";
-const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+const supabaseAnonKey = publicKey(readEnv) || "";
+const supabaseServiceKey = serverKey(readEnv) || "";
 const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
 const ALLOWED_ORIGINS = [
@@ -156,8 +159,7 @@ async function sendViaEdge(payload: Record<string, unknown>): Promise<{ ok: bool
       headers: {
         "Content-Type": "application/json",
         apikey: supabaseServiceKey,
-        Authorization: `Bearer ${supabaseServiceKey}`,
-        "x-bot-token": supabaseServiceKey,
+        ...internalHeaders(supabaseServiceKey, readEnv),
       },
       body: JSON.stringify(payload),
     });
@@ -252,13 +254,18 @@ serve(async (req) => {
     return jsonResp(req, 401, { ok: false, error: "Sessão ausente. Faça login novamente." });
   }
 
-  const userClient = createClient(supabaseUrl, supabaseAnonKey, { auth: { persistSession: false } });
+  const userClient = createClient(supabaseUrl, supabaseAnonKey, { auth: { persistSession: false }, global: { headers: { Authorization: "Bearer " + jwt } } });
   const {
     data: { user },
     error: authErr,
   } = await userClient.auth.getUser(jwt);
   if (authErr || !user) {
     return jsonResp(req, 401, { ok: false, error: "Sessão inválida ou expirada." });
+  }
+  // All privileged Edge paths must enforce the same canonical 2FA gate before using service role.
+  const {data: verified, error: verifiedErr} = await userClient.rpc("rvm_actor_verified");
+  if (verifiedErr || verified !== true) {
+    return jsonResp(req, 403, {ok:false,error:"Verificação do perfil obrigatória."});
   }
 
   let body: { requestId?: string; decision?: string; shell?: string };

@@ -34,8 +34,11 @@ jobs:
 
       - name: Run S-38 Sync Bot
         env:
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.VITE_SUPABASE_SERVICE_ROLE_KEY }}
+          RVM_SUPABASE_SERVER_KEY: ${{ secrets.RVM_SUPABASE_SERVER_KEY }}
+          RVM_REQUIRE_MODERN_KEYS: ${{ vars.RVM_REQUIRE_MODERN_KEYS }}
+          RVM_INTERNAL_EDGE_TOKEN: ${{ secrets.RVM_INTERNAL_EDGE_TOKEN }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           ADMIN_PHONE: ${{ secrets.ADMIN_PHONE }}
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}

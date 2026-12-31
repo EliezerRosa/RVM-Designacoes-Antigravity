@@ -1,4 +1,6 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient as sdkCreateClient } from '@supabase/supabase-js';
+import { wrapClient, internalHeaders, serverKey } from '../supabase/functions/_shared/credentials';
+const createClient = wrapClient(sdkCreateClient);
 import { zapiOrchestrator } from '../src/services/zapiOrchestrator';
 import { shouldTriggerUpcomingSummaryAfterReminder } from '../src/services/publisherUpcomingAssignmentsService';
 import {
@@ -11,7 +13,7 @@ import {
 initBotSentry('whatsapp-queue-consumer');
 
 const supabaseUrl = process.env.VITE_SUPABASE_URL || '';
-const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+const supabaseKey = serverKey(name => process.env[name]) || '';
 
 if (!supabaseUrl || !supabaseKey) {
   console.error("ERRO: VITE_SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY são obrigatórios.");
@@ -32,7 +34,7 @@ async function sendWhatsApp(phone: string, message: string, options?: any) {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${supabaseKey}`
+      ...internalHeaders(supabaseKey, name => process.env[name])
     },
     body: JSON.stringify(payload)
   });

@@ -16,7 +16,6 @@ import { zapiSimplifiedDispatchService } from '../services/zapiSimplifiedDispatc
 import { buildDesignatableCards, resolveS89CardParams } from '../services/weekPublishService';
 import { api } from '../services/api';
 import { supabase } from '../lib/supabase';
-import type { AvailabilityToken } from './PublisherAvailabilityPortal';
 import { AvailabilityChangesBanner } from './admin/AvailabilityChangesBanner';
 import { ConfirmationRefusalsBanner } from './admin/ConfirmationRefusalsBanner';
 import { usePublisherProfileNotifications } from '../hooks/usePublisherProfileNotifications';
@@ -65,7 +64,6 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
     const [sendHistory, setSendHistory] = useState<Record<string, SendEntry[]>>({});
     /** Item 4: confirmation statuses by part_id. */
     const [confirmationStatuses, setConfirmationStatuses] = useState<Record<string, PartConfirmationStatus>>({});
-    const [availabilityTokens, setAvailabilityTokens] = useState<AvailabilityToken[]>([]);
     const [insertingAvailability, setInsertingAvailability] = useState<Set<string>>(new Set());
     /** Per-card flag: when true, message is rendered as substitution request. */
     const [substitutionIds, setSubstitutionIds] = useState<Set<string>>(new Set());
@@ -169,12 +167,12 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
         if (!isOpen) return;
         const ch = supabase
             .channel(`s89-modal-${weekId}`)
-            .on('postgres_changes' as any, { event: '*', schema: 'public', table: 'notifications' }, () => {
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, () => {
                 console.log('[S89Modal] realtime: notifications changed -> reload history');
                 loadHistory();
             })
-            .on('postgres_changes' as any, { event: '*', schema: 'public', table: 'confirmation_portal_responses' }, () => {
-                console.log('[S89Modal] realtime: portal_responses changed -> reload statuses');
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'workbook_parts' }, () => {
+                console.log('[S89Modal] realtime: workbook parts changed -> reload statuses');
                 loadConfirmationStatuses();
             })
             .subscribe();
@@ -264,13 +262,6 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
         }
     };
 
-    // Carrega tokens de disponibilidade ao abrir o modal
-    useEffect(() => {
-        if (!isOpen) return;
-        api.getSetting<AvailabilityToken[]>('availability_tokens', [])
-            .then(setAvailabilityTokens)
-            .catch(() => {/* não crítico */});
-    }, [isOpen]);
 
     // Gera ou recupera token de disponibilidade para um publicador e insere o link na mensagem
     const handleInsertAvailabilityLink = async (part: WorkbookPart) => {
@@ -280,33 +271,17 @@ export function S89SelectionModal({ isOpen, onClose, weekParts, weekId, publishe
 
         setInsertingAvailability(prev => new Set(prev).add(part.id));
         try {
-            let token = availabilityTokens.find(t => t.publisherId === pub.id && t.active);
-            if (!token) {
-                // Gera novo token
-                const arr = new Uint8Array(18);
-                crypto.getRandomValues(arr);
-                const newTok: AvailabilityToken = {
-                    token: Array.from(arr, b => b.toString(16).padStart(2, '0')).join(''),
-                    publisherId: pub.id,
-                    publisherName: pub.name,
-                    createdAt: new Date().toISOString(),
-                    createdBy: 'auto-s89',
-                    active: true,
-                };
-                const updated = [...availabilityTokens, newTok];
-                await api.setSetting('availability_tokens', updated);
-                setAvailabilityTokens(updated);
-                token = newTok;
-            }
+            const { data: token, error } = await supabase.rpc('rvm_get_or_create_availability_token', { p_publisher_id: pub.id });
+            if (error || typeof token !== 'string') throw error ?? new Error('Token unavailable');
 
             const base = window.location.origin + window.location.pathname;
-            const url = `${base}?portal=availability&token=${token.token}`;
+            const url = `${base}?portal=availability&token=${token}`;
             const line = `\n\n📅 Atualize sua disponibilidade:\n${url}`;
 
             setEditingMessages(prev => {
                 const current = prev[part.id] || '';
                 // Evita duplicar se o link já estiver na mensagem
-                if (current.includes(token!.token)) return prev;
+                if (current.includes(token)) return prev;
                 return { ...prev, [part.id]: current + line };
             });
         } catch (err) {

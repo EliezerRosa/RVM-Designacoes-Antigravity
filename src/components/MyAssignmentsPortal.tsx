@@ -21,14 +21,12 @@ import { useState, useEffect, useMemo, useCallback } from 'react';
 import { ReinviteConsentCard } from './ReinviteConsentCard';
 import { PortalCalendarSubscription } from './PortalCalendarSubscription';
 import { supabase } from '../lib/supabase';
-import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { authorizeMyAssignmentsPortal } from '../services/myAssignmentsPortalService';
 import { copyS89ToClipboard } from '../services/s89Generator';
 import { getTodayWeekIdLocal } from '../utils/dateUtils';
 import { mapDbToWorkbookPart } from '../services/workbookService';
 import type { WorkbookPart } from '../types';
-import type { AvailabilityToken } from './PublisherAvailabilityPortal';
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
@@ -181,7 +179,7 @@ export function MyAssignmentsPortal({ publisherId, token }: Props) {
                             : result.reason === 'publisher_blocked'
                                 ? 'Seu acesso ao portal está bloqueado. Contacte o administrador.'
                                 : result.reason === 'email_mismatch'
-                                    ? `Este link já foi associado ao e-mail ${result.bound_email || 'outro'}. Faça login com essa conta Google.`
+                                    ? `Este link já foi associado ao e-mail correto. Faça login com essa conta Google.`
                                     : 'Link inválido ou expirado. Solicite um novo link.'
                     );
                 } else {
@@ -381,23 +379,12 @@ export function MyAssignmentsPortal({ publisherId, token }: Props) {
     const handleOpenAvailability = async () => {
         setAvailabilityLoading(true);
         try {
-            const tokens = await api.getSetting<AvailabilityToken[]>('availability_tokens', []);
-            let tok = tokens.find(t => t.publisherId === publisherId && t.active);
-            if (!tok) {
-                const arr = new Uint8Array(18);
-                crypto.getRandomValues(arr);
-                tok = {
-                    token: Array.from(arr, b => b.toString(16).padStart(2, '0')).join(''),
-                    publisherId,
-                    publisherName,
-                    createdAt: new Date().toISOString(),
-                    createdBy: 'my-assignments-portal',
-                    active: true,
-                };
-                await api.setSetting('availability_tokens', [...tokens, tok]);
-            }
+            const { data: availabilityToken, error } = await supabase.rpc('rvm_get_or_create_availability_token', {
+                p_publisher_id: publisherId, p_assignment_portal_token: token,
+            });
+            if (error || typeof availabilityToken !== 'string') throw error ?? new Error('Token unavailable');
             const base = window.location.origin + window.location.pathname;
-            window.open(`${base}?portal=availability&token=${tok.token}`, '_blank', 'noopener');
+            window.open(`${base}?portal=availability&token=${availabilityToken}`, '_blank', 'noopener');
         } catch {
             alert('Erro ao abrir portal de disponibilidade.');
         } finally {

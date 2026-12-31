@@ -393,6 +393,7 @@ test('l2Classifier: sanitizes string "null" slots and handles "fallback.unknown"
     const body = JSON.parse(String(init?.body || '{}'));
     assert.ok(body.utterance);
     assert.equal(body.utterance, body.text);
+    assert.equal(new Headers(init?.headers).get('Authorization'),'Bearer fixture-user');
     return new Response(
       JSON.stringify({
         intentId: 'query-week-assignments',
@@ -407,7 +408,7 @@ test('l2Classifier: sanitizes string "null" slots and handles "fallback.unknown"
   }) as typeof fetch;
 
   try {
-    const resolved = await resolveIntent('ver a reunião daquela data específica');
+    const resolved = await resolveIntent('ver a reunião daquela data específica', 'default', async () => ({ 'Content-Type': 'application/json', Authorization: 'Bearer fixture-user' }));
     assert.equal(resolved.intentId, 'query-week-assignments');
     assert.equal(resolved.layer, 'l2-classifier');
     assert.equal(resolved.slots.personName, undefined);

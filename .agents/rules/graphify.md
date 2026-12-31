@@ -15,3 +15,5 @@ description: AXIOMA IRREFUTÁVEL — Verificar monitor Graphify, viabilizar/efet
 3. **Consultar o grafo antes do código**: após a leitura canônica, todos os agentes e subagentes executam na raiz `npm run graphify:query -- "<símbolo ou tema>"` antes de cada novo tema técnico (e a cada 8 leituras/buscas) e confirmam no código ativo os achados retornados.
 4. **Grafo insuficiente → justificar e pedir aval**: caso entenda que o grafo não atende contexto suficiente, é PROIBIDO recorrer a alternativas (leitura direta sem consulta válida, busca ampla/`grep` ou outros meios) sem aval — apresente evidências do retorno do grafo, explique por que não é suficiente e peça autorização explícita ao usuário, aguardando aprovação antes de continuar.
 5. **Sincronização & custo zero**: o monitor sincroniza ao salvar código/SQL e o gate antes do commit. Nunca acione extração semântica, transcrição, rotulagem com IA ou processamento pago automaticamente.
+
+> [RVM-INTEGRACAO-WEBHOOKS](../../memories/session/rvm-integracao-webhooks.md) - Referencia tecnica comum; governanca de implantacao no acervo local autorizado. Não presumir estado ou autorizar ações com base na memória geral.

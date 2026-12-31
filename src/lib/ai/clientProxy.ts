@@ -32,3 +32,10 @@ export function getAiProxyUrl(): string {
 
     return `${getConfiguredProxyOrigin()}/api/chat`;
 }
+/** Authenticate the proxy without putting API keys or tokens in URLs or prompts. */
+export async function getAiProxyHeaders(): Promise<Record<string,string>> {
+    const { supabase } = await import('../supabase');
+    const { data } = await supabase.auth.getSession();
+    if (!data.session?.access_token) throw new Error('Sessão autenticada necessária');
+    return { 'Content-Type': 'application/json', Authorization: 'Bearer '+data.session.access_token };
+}

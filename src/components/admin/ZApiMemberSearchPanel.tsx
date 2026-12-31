@@ -39,7 +39,7 @@ export function ZApiMemberSearchPanel() {
         }
     };
 
-    /** Processa texto copiado/colado do WhatsApp Web (ex: "~Gerson Ribeiro +55 27 98889-1292") */
+    /** Processa texto copiado/colado do WhatsApp Web (ex: "~Pessoa Exemplo (DDD) 9XXXX-XXXX") */
     const handleParsePastedProfile = (raw: string) => {
         if (!raw.trim()) return;
 
@@ -64,7 +64,12 @@ export function ZApiMemberSearchPanel() {
             });
         }
 
-        const phoneDisplay = extractedPhone || '(27) 98889-1292';
+        if (!phoneMatch) {
+            setSearchResults([]);
+            setActionMsg({ type: 'error', text: 'Informe o número completo do perfil do WhatsApp.' });
+            return;
+        }
+        const phoneDisplay = extractedPhone;
 
         setSearchResults([{
             waPhone: phoneDisplay,
@@ -262,7 +267,7 @@ export function ZApiMemberSearchPanel() {
             </div>
 
             <p style={{ color: '#94a3b8', marginBottom: '16px', fontSize: '0.88rem', lineHeight: '1.4' }}>
-                Pesquise por número (ex: <strong>8889</strong> ou <strong>(27) 98889-1292</strong>) ou cole diretamente o perfil do WhatsApp Web (ex: <strong>~Gerson Ribeiro +55 27 98889-1292</strong>):
+                Pesquise por número (ex: <strong>1234</strong> ou <strong>(DDD) 9XXXX-XXXX</strong>) ou cole diretamente o perfil do WhatsApp Web (ex: <strong>~Pessoa Exemplo (DDD) 9XXXX-XXXX</strong>):
             </p>
 
             {/* Inputs de busca e cola rápida */}
@@ -277,7 +282,7 @@ export function ZApiMemberSearchPanel() {
                         }
                     }}
                     onKeyDown={e => e.key === 'Enter' && handleSearch()}
-                    placeholder="Cole ou digite (ex: ~Gerson Ribeiro +55 27 98889-1292 ou 8889)..."
+                    placeholder="Cole ou digite (ex: ~Pessoa Exemplo (DDD) 9XXXX-XXXX ou 1234)..."
                     style={{
                         flex: 1,
                         minWidth: '280px',

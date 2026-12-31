@@ -27,13 +27,16 @@
 import { serve } from "https://deno.land/std@0.177.0/http/server.ts";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore Deno import
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.42.0";
+import { createClient as sdkCreateClient } from "https://esm.sh/@supabase/supabase-js@2.42.0";
+import { serverKey, publicKey, apiHeaders, internalHeaders, isInternal, wrapClient } from '../_shared/credentials.ts';
+const createClient = wrapClient(sdkCreateClient);
+const readEnv = (name: string) => Deno.env.get(name);
 
 // Ambiente Deno (Edge Function) � declara��o para o analisador local (Node/TS).
 declare const Deno: { env: { get(name: string): string | undefined } };
 
 const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
-const supabaseKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+const supabaseKey = serverKey(readEnv) || "";
 const supabase = createClient(supabaseUrl, supabaseKey);
 
 const APP_BASE_URL = Deno.env.get("APP_BASE_URL") || "https://rvm-designacoes-antigravity.vercel.app";
@@ -101,7 +104,7 @@ async function sendWhatsApp(phone: string, message: string): Promise<boolean> {
     try {
         const res = await fetch(`${supabaseUrl}/functions/v1/send-whatsapp`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${supabaseKey}` },
+            headers: { 'Content-Type': 'application/json', ...internalHeaders(supabaseKey, readEnv) },
             body: JSON.stringify({ phone, message }),
         });
         return res.ok;

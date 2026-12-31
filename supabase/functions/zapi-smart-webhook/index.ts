@@ -1,7 +1,10 @@
 // @ts-ignore
 import { serve } from "https://deno.land/std@0.177.0/http/server.ts";
 // @ts-ignore
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.0";
+import { createClient as sdkCreateClient } from "https://esm.sh/@supabase/supabase-js@2.39.0";
+import { serverKey, publicKey, apiHeaders, internalHeaders, isInternal, wrapClient } from '../_shared/credentials.ts';
+const createClient = wrapClient(sdkCreateClient);
+const readEnv = (name: string) => Deno.env.get(name);
 
 // ============================================================================
 // Supabase Client Initialization
@@ -9,7 +12,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.0";
 // @ts-ignore
 const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
 // @ts-ignore
-const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+const supabaseServiceKey = serverKey(readEnv) || "";
 const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
 // ============================================================================
@@ -466,20 +469,100 @@ serve(async (req: Request) => {
 
   try {
     const body: any = await req.json();
-    console.log("[zapi-smart-webhook] Payload recebido:", JSON.stringify(body).slice(0, 400));
+    const authorization = await authorizeWebhookSource(req, body);
+    if (!authorization) return new Response('Unauthorized', {status:401,headers});
+    console.log("[zapi-smart-webhook] Authenticated event received");
 
     // Aguardar o processamento COMPLETAMENTE antes de retornar.
     // Em Serverless/Edge, retornar a Response precocemente congela a CPU (Isolate suspend),
     // o que mata chamadas assíncronas (como fetch pro OpenRouter) no meio do voo!
-    await processWebhookPayload(body);
+    await processWebhookPayload(authorization.payload, authorization.authority);
 
     return new Response(JSON.stringify({ success: true }), { headers, status: 200, headers: { "Content-Type": "application/json", ...headers } });
   } catch (err: any) {
-    return new Response(JSON.stringify({ success: false, error: err.message }), { headers, status: 400 });
+    return new Response(JSON.stringify({ success: false, error: 'Invalid or unavailable webhook request' }), { headers, status: 400 });
   }
 });
 
-async function processWebhookPayload(body: any) {
+type WebhookAuthority = 'provider' | 'hg' | 'portal' | 'conversa';
+
+function syntheticAssignment(payload: any): { partId: string; intent: 'CONFIRMAR' | 'RECUSAR'; publisherId: string } | null {
+  const button = String(payload?.buttonsResponseMessage?.buttonId || '');
+  const match = /^(CONFIRMAR|RECUSAR):([^:\s]{1,100})$/.exec(button);
+  const publisherId = String(payload?.metadata?.publisher_id || '').trim();
+  if (!match) return null;
+  return { intent: match[1] as 'CONFIRMAR' | 'RECUSAR', partId: match[2], publisherId };
+}
+
+// Distinct authenticated sources. No browser receives either internal secret.
+async function authorizeWebhookSource(req: Request, body: any): Promise<{authority: WebhookAuthority; payload: any} | null> {
+  const payload = body?.data || body;
+  if (!payload || typeof payload !== 'object') return null;
+  const meta = payload.metadata || {};
+  const source = String(meta.source || '').trim().toLowerCase();
+  const expected = readEnv('RVM_ZAPI_WEBHOOK_SECRET') || '';
+  const header = req.headers.get('x-rvm-webhook-secret') || '';
+  const query = new URL(req.url).searchParams.get('secret') || '';
+  if (header && query && header !== query) return null;
+  const supplied = header || query;
+  const provider = !!expected && supplied === expected;
+  // Force modern independent machine credentials even before global cutover.
+  const internal = isInternal(req, name => name === 'RVM_REQUIRE_MODERN_KEYS' ? 'true' : readEnv(name));
+  if (isExternalSyncSource(source)) {
+    const action = syntheticAssignment(payload);
+    if (supplied || !internal || source !== 'external_sync' || !action) return null;
+    if (!String(payload.messageId || '').startsWith(`hg-inbound-${action.partId}-${action.intent.toLowerCase()}-`)) return null;
+    if (!(Number(meta.hg_assignee) > 0) || !(Number(meta.hg_notification_id) > 0)) return null;
+    return {authority:'hg',payload:{phone: String(payload.phone || ''),senderPhone: String(payload.senderPhone || ''),messageId:payload.messageId,buttonsResponseMessage:{buttonId:`${action.intent}:${action.partId}`,message:action.intent==='CONFIRMAR'?'Confirmar':'Não Poderei'},metadata:{source:'external_sync',source_label:'App-Terceiros',publisher_id:action.publisherId||undefined,hg_notification_id:meta.hg_notification_id,hg_assignee:meta.hg_assignee,slot_key:meta.slot_key,date:meta.date,actor_id:meta.actor_id,actor_name:meta.actor_name,actor_at:meta.actor_at,actor_is_self:meta.actor_is_self}}};
+  }
+  if (source === 'confirmation-portal' || source === 'conversa-action-port') {
+    // UI actions are not provider callbacks and cannot assert a trusted origin by metadata alone.
+    if (supplied || internal) return null;
+    const action = syntheticAssignment(payload);
+    if (!action || !action.publisherId) return null;
+    const { partId, intent, publisherId } = action;
+    if (source === 'confirmation-portal') {
+      if (intent !== 'RECUSAR' || !String(payload.messageId || '').startsWith(`portal-s89-recusar-${partId}-`)) return null;
+      const token = typeof meta.portal_token === 'string' ? meta.portal_token.trim() : '';
+      if (!token || token.length > 256) return null;
+      const {data, error} = await supabase.from('confirmation_portal_tokens').select('id')
+        .eq('part_id', partId).eq('publisher_id', publisherId).eq('token', token)
+        .is('used_at', null).gt('expires_at', new Date().toISOString()).limit(1).maybeSingle();
+      if (error || !data) return null;
+      const match = await supabase.rpc('confirmation_assignment_matches_publisher', { p_part_id: partId, p_publisher_id: publisherId });
+      if (match.error || match.data !== true) return null;
+    } else {
+      if (!String(payload.messageId || '').startsWith(`conversa-s89-${intent.toLowerCase()}-${partId}-`)) return null;
+      const jwt = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i,'').trim();
+      const key = publicKey(name => name === 'RVM_REQUIRE_MODERN_KEYS' ? 'true' : readEnv(name));
+      if (!jwt || jwt.startsWith('sb_') || !key || jwt === key) return null;
+      const client = createClient(supabaseUrl, key, {auth:{persistSession:false},global:{headers:{Authorization:'Bearer '+jwt}}});
+      const {data:{user},error:authError} = await client.auth.getUser(jwt);
+      if (authError || !user) return null;
+      const verified = await client.rpc('rvm_actor_verified');
+      if (verified.error || verified.data !== true) return null;
+      const permitted = await client.rpc('assert_agent_action', {p_action:intent === 'CONFIRMAR'?'CONFIRM_ASSIGNMENT':'REFUSE_ASSIGNMENT'});
+      if (permitted.error) return null;
+      // Reuse the canonical issuer's self/editor/family and exact assignment guard.
+      const authorization = await client.rpc('create_confirmation_portal_token', {p_part_id:partId,p_publisher_id:publisherId});
+      if (authorization.error || authorization.data?.success !== true) return null;
+    }
+    // Canonical synthetic payload: no caller-supplied phone, quoted/reaction/list fields,
+    // override metadata, or link token survives into processing or the audit record.
+    const reason = typeof meta.reason === 'string' ? meta.reason.trim() : typeof payload.text?.message === 'string' ? payload.text.message.trim() : '';
+    const label = intent === 'CONFIRMAR' ? 'Confirmar' : 'Não Poderei';
+    return {authority:source === 'confirmation-portal' ? 'portal' : 'conversa',payload:{
+      phone:'',senderPhone:'',fromMe:false,isGroup:false,messageId:payload.messageId,
+      buttonsResponseMessage:{buttonId:`${intent}:${partId}`,message:label},
+      text:{message:intent==='RECUSAR'&&reason?reason:label},message:intent==='RECUSAR'&&reason?reason:label,
+      metadata:{source,publisher_id:publisherId,reason:intent==='RECUSAR'&&reason?reason:undefined}
+    }};
+  }
+  if (internal || !provider) return null;
+  return {authority:'provider',payload:body};
+}
+
+async function processWebhookPayload(body: any, authority: WebhookAuthority) {
   const startTime = Date.now();
   try {
     const payload = body.data || body;
@@ -653,26 +736,9 @@ async function processWebhookPayload(body: any) {
       const meta = (payload as any)?.metadata || {};
       const metaPubId = meta.publisher_id ? String(meta.publisher_id).trim() : "";
       const metaHgId = meta.hg_assignee ? Number(meta.hg_assignee) : 0;
-      const metaToken = meta.portal_token ? String(meta.portal_token).trim() : "";
-      const btnPartId = buttonId && String(buttonId).includes(":") ? String(buttonId).split(":")[1].trim() : "";
-
-      let allowMetadataLookup = false;
-      if (meta.source === "confirmation-portal" && metaToken && metaPubId && btnPartId) {
-        const { data: tokRow } = await supabase
-          .from("confirmation_portal_tokens")
-          .select("id")
-          .eq("part_id", btnPartId)
-          .eq("publisher_id", metaPubId)
-          .eq("token", metaToken)
-          .gt("expires_at", new Date().toISOString())
-          .limit(1)
-          .maybeSingle();
-        if (tokRow) {
-          allowMetadataLookup = true;
-        }
-      } else if (isExternalSyncSource(meta.source) || meta.source === "conversa-action-port") {
-        allowMetadataLookup = Boolean(metaPubId || metaHgId);
-      }
+      const allowMetadataLookup = (authority === 'portal' || authority === 'conversa')
+        ? Boolean(metaPubId)
+        : authority === 'hg' && Boolean(metaPubId || metaHgId);
 
       if (allowMetadataLookup) {
         const matchedPub = allPubs.find((p: any) =>
@@ -2113,9 +2179,7 @@ async function dispatchButtonActions(
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${supabaseServiceKey}`,
-        apikey: supabaseServiceKey,
-        "x-bot-token": supabaseServiceKey,
+        ...internalHeaders(supabaseServiceKey, readEnv),
       },
       body: JSON.stringify({
         action: "send-button-actions",
@@ -2125,7 +2189,7 @@ async function dispatchButtonActions(
       }),
     });
     const data = await res.json().catch(() => ({}));
-    console.log(`[zapi-smart-webhook] dispatchButtonActions to ${cleanPhone}: status=${res.status}, res=${JSON.stringify(data)}`);
+    console.log(`[zapi-smart-webhook] dispatchButtonActions status=${res.status}`);
     return {
       ok: res.ok && data?.success !== false,
       messageId: data?.messageId ? String(data.messageId) : undefined,
@@ -2258,8 +2322,7 @@ async function dispatchButtonActionUrl(phone: string, message: string, buttonLab
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${supabaseServiceKey}`,
-        "x-bot-token": "REDACTED_ROTATED_TOKEN",
+        ...internalHeaders(supabaseServiceKey, readEnv),
       },
       body: JSON.stringify({
         action: "send-button-actions",
@@ -2276,7 +2339,7 @@ async function dispatchButtonActionUrl(phone: string, message: string, buttonLab
       }),
     });
     const data = await res.json().catch(() => ({}));
-    console.log(`[zapi-smart-webhook] dispatchButtonActionUrl to ${phone}: status=${res.status}, res=${JSON.stringify(data)}`);
+    console.log(`[zapi-smart-webhook] dispatchButtonActionUrl status=${res.status}`);
     return Boolean(data?.success);
   } catch (err) {
     console.error("[zapi-smart-webhook] Falha ao enviar button-actions:", err);
@@ -2294,8 +2357,7 @@ async function dispatchTextMessage(phone: string, message: string) {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${supabaseServiceKey}`,
-        "x-bot-token": "REDACTED_ROTATED_TOKEN",
+        ...internalHeaders(supabaseServiceKey, readEnv),
       },
       body: JSON.stringify({
         action: "send-text",
@@ -2304,7 +2366,7 @@ async function dispatchTextMessage(phone: string, message: string) {
       }),
     });
     const data = await res.json().catch(() => ({}));
-    console.log(`[zapi-smart-webhook] dispatchTextMessage to ${phone}: status=${res.status}, res=${JSON.stringify(data)}`);
+    console.log(`[zapi-smart-webhook] dispatchTextMessage status=${res.status}`);
     return Boolean(data?.success);
   } catch (err) {
     console.error("[zapi-smart-webhook] Falha ao enviar mensagem:", err);

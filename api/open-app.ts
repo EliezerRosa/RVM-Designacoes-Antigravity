@@ -1,3 +1,4 @@
+import { apiHeaders, publicKey } from '../supabase/functions/_shared/credentials';
 /**
  * Vercel Edge Function — Ponte Leve de Abertura do Aplicativo Nativo (/api/open-app)
  *
@@ -33,12 +34,7 @@ async function loadExternalLaunchConfig(): Promise<NativeAppLaunchConfig> {
 
     const procEnv = typeof process !== 'undefined' ? process.env : undefined;
     const supabaseUrl = (procEnv?.VITE_SUPABASE_URL || procEnv?.SUPABASE_URL || DEFAULT_SUPABASE_URL).trim();
-    const apiKey = (
-        procEnv?.SUPABASE_SERVICE_ROLE_KEY ||
-        procEnv?.VITE_SUPABASE_ANON_KEY ||
-        procEnv?.SUPABASE_ANON_KEY ||
-        ''
-    ).trim();
+    const apiKey = publicKey(name => name === 'RVM_SUPABASE_PUBLISHABLE_KEY' ? (procEnv?.RVM_SUPABASE_PUBLISHABLE_KEY || procEnv?.VITE_SUPABASE_PUBLISHABLE_KEY || (procEnv?.VITE_SUPABASE_ANON_KEY?.startsWith('sb_publishable_') ? procEnv.VITE_SUPABASE_ANON_KEY : undefined)) : name === 'SUPABASE_ANON_KEY' ? (procEnv?.SUPABASE_ANON_KEY || procEnv?.VITE_SUPABASE_ANON_KEY) : procEnv?.[name]).trim();
 
     if (!apiKey) {
         return parseNativeAppLaunchConfig(null);
@@ -48,8 +44,7 @@ async function loadExternalLaunchConfig(): Promise<NativeAppLaunchConfig> {
         const endpoint = `${supabaseUrl}/rest/v1/app_settings?key=eq.external_app_link_config&select=value&limit=1`;
         const res = await fetch(endpoint, {
             headers: {
-                apikey: apiKey,
-                Authorization: `Bearer ${apiKey}`,
+                ...apiHeaders(apiKey),
                 Accept: 'application/json',
             },
         });

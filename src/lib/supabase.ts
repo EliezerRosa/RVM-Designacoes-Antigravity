@@ -1,10 +1,15 @@
 import { createClient } from '@supabase/supabase-js';
+import { keyAwareFetch, serverKey } from '../../supabase/functions/_shared/credentials';
 
 const metaEnv = typeof import.meta !== 'undefined' ? (import.meta as any).env : undefined;
 const procEnv = typeof process !== 'undefined' ? process.env : undefined;
 
 const SUPABASE_URL = metaEnv?.VITE_SUPABASE_URL || procEnv?.VITE_SUPABASE_URL;
-const SUPABASE_ANON_KEY = procEnv?.SUPABASE_SERVICE_ROLE_KEY || metaEnv?.VITE_SUPABASE_ANON_KEY || procEnv?.VITE_SUPABASE_ANON_KEY;
+const isNode = typeof process !== 'undefined' && !!process.versions?.node;
+const nodeServiceKey = isNode ? serverKey(name => procEnv?.[name]) : '';
+const SUPABASE_ANON_KEY = nodeServiceKey || metaEnv?.VITE_SUPABASE_ANON_KEY || procEnv?.VITE_SUPABASE_ANON_KEY;
+const requireModern = metaEnv?.VITE_REQUIRE_MODERN_SUPABASE_KEYS === 'true' || (isNode && procEnv?.RVM_REQUIRE_MODERN_KEYS === 'true');
+if (requireModern && (!SUPABASE_ANON_KEY || !(SUPABASE_ANON_KEY.startsWith('sb_publishable_') || (isNode && SUPABASE_ANON_KEY.startsWith('sb_secret_'))))) throw new Error('Modern Supabase key required');
 const SUPABASE_MODE = metaEnv?.MODE ?? procEnv?.NODE_ENV ?? 'unknown';
 const SUPABASE_BASE = metaEnv?.BASE_URL ?? '/';
 
@@ -64,38 +69,12 @@ if (typeof window !== 'undefined' && window.location && window.location.hash && 
     }
 }
 
-const getInitialBotToken = (): string | null => {
-    if (typeof window === 'undefined') {
-        const procEnv = typeof process !== 'undefined' ? process.env : undefined;
-        return procEnv?.BOT_TOKEN || procEnv?.VITE_BOT_TOKEN || null;
-    }
-    try {
-        const searchParams = new URLSearchParams(window.location.search);
-        const urlToken = searchParams.get('token');
-        if (urlToken) return urlToken;
-
-        const hash = window.location.hash || '';
-        const qIdx = hash.indexOf('?');
-        if (qIdx >= 0) {
-            const hashParams = new URLSearchParams(hash.slice(qIdx + 1));
-            return hashParams.get('token');
-        }
-    } catch {
-        return null;
-    }
-    return null;
-};
-
-const initialBotToken = getInitialBotToken();
-
 export const supabase = createClient(resolvedUrl, resolvedAnonKey, {
+    global: { fetch: keyAwareFetch(resolvedAnonKey) },
     auth: {
         persistSession: true,
         autoRefreshToken: true,
         detectSessionInUrl: true,
         storageKey: 'rvm-designacoes-auth',
-    },
-    global: {
-        headers: initialBotToken ? { 'x-bot-token': initialBotToken } : {},
     },
 });

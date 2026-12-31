@@ -1,5 +1,8 @@
 import { serve } from 'https://deno.land/std@0.177.0/http/server.ts';
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.39.0';
+import { createClient as sdkCreateClient } from 'https://esm.sh/@supabase/supabase-js@2.39.0';
+import { serverKey, publicKey, apiHeaders, internalHeaders, isInternal, wrapClient } from '../_shared/credentials.ts';
+const createClient = wrapClient(sdkCreateClient);
+const readEnv = (name: string) => Deno.env.get(name);
 
 serve(async (req: Request) => {
   try {
@@ -8,12 +11,12 @@ serve(async (req: Request) => {
     // @ts-ignore
     const expectedSecret = Deno.env.get('WEBHOOK_SECRET');
     
-    if (expectedSecret && secret !== expectedSecret) {
+    if ((!expectedSecret || secret !== expectedSecret) && !isInternal(req, readEnv)) {
       return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 });
     }
 
     const payload = await req.json();
-    console.log('[Webhook Orchestrator] Payload recebido:', JSON.stringify(payload));
+    console.log('[Webhook Orchestrator] Authenticated event received');
 
     const { type, table, record, old_record } = payload;
 
@@ -31,7 +34,7 @@ serve(async (req: Request) => {
     // @ts-ignore
     const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
     // @ts-ignore
-    const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
+    const supabaseKey = serverKey(readEnv) || '';
     const supabase = createClient(supabaseUrl, supabaseKey);
 
     const publisherId = record.resolved_publisher_id;
@@ -95,13 +98,13 @@ async function dispatchToWhatsAppService(phone: string, message: string) {
   // @ts-ignore
   const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
   // @ts-ignore
-  const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
+  const supabaseKey = serverKey(readEnv) || '';
 
   const res = await fetch(`${supabaseUrl}/functions/v1/send-whatsapp`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${supabaseKey}`
+      ...internalHeaders(supabaseKey, readEnv)
     },
     body: JSON.stringify({
       action: 'send-text',

@@ -329,51 +329,12 @@ export const communicationService = {
      * Gera ou recupera o link seguro do portal de disponibilidade com token pessoal
      * para inclusão nos botões do WhatsApp sem expor URL feia.
      */
-    async getOrCreateAvailabilityLink(publisherId: string, publisherName: string): Promise<string | null> {
+    async getOrCreateAvailabilityLink(publisherId: string, _publisherName: string): Promise<string | null> {
         try {
-            // Carrega de app_settings ou settings
-            let tokens: any[] = [];
-            const { data: appSetData } = await supabase
-                .from('app_settings')
-                .select('value')
-                .eq('key', 'availability_tokens')
-                .maybeSingle();
-
-            if (Array.isArray(appSetData?.value)) {
-                tokens = appSetData.value;
-            } else {
-                const { data: setData } = await supabase
-                    .from('settings')
-                    .select('value')
-                    .eq('key', 'availability_tokens')
-                    .maybeSingle();
-                if (Array.isArray(setData?.value)) {
-                    tokens = setData.value;
-                }
-            }
-
-            let token = tokens.find((t: any) => t.publisherId === publisherId && t.active);
-            if (!token) {
-                const arr = new Uint8Array(16);
-                crypto.getRandomValues(arr);
-                const newToken = Array.from(arr, (b) => b.toString(16).padStart(2, '0')).join('');
-                const newEntry = {
-                    token: newToken,
-                    publisherId,
-                    publisherName,
-                    createdAt: new Date().toISOString(),
-                    active: true,
-                };
-                tokens.push(newEntry);
-                await Promise.all([
-                    supabase.from('app_settings').upsert({ key: 'availability_tokens', value: tokens }),
-                    supabase.from('settings').upsert({ key: 'availability_tokens', value: tokens }),
-                ]);
-                token = newEntry;
-            }
-
+            const { data: token, error } = await supabase.rpc('rvm_get_or_create_availability_token', { p_publisher_id: publisherId });
+            if (error || typeof token !== 'string') throw error ?? new Error('Token unavailable');
             const baseUrl = getAppBaseUrl();
-            return `${baseUrl}/?portal=availability&token=${token.token}`;
+            return `${baseUrl}/?portal=availability&token=${token}`;
         } catch (err) {
             console.warn('[communicationService] Falha ao gerar link de disponibilidade:', err);
             return null;

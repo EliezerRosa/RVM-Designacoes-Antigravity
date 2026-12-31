@@ -152,7 +152,7 @@ interface S140WeekDataUnified {
 // PREPARAÇÃO DE DADOS (com suporte a eventos)
 // ============================================================================
 
-export async function prepareS140UnifiedData(parts: WorkbookPart[], publishers?: Publisher[]): Promise<S140WeekDataUnified> {
+export async function prepareS140UnifiedData(parts: WorkbookPart[], publishers?: Publisher[], suppliedEvents?: SpecialEvent[]): Promise<S140WeekDataUnified> {
     if (parts.length === 0) {
         throw new Error('Nenhuma parte fornecida para o S-140');
     }
@@ -171,7 +171,7 @@ export async function prepareS140UnifiedData(parts: WorkbookPart[], publishers?:
     // Buscar eventos especiais da semana
     let events: SpecialEvent[] = [];
     try {
-        events = await specialEventQueryService.getWeekEvents(weekId);
+        events = suppliedEvents ?? await specialEventQueryService.getWeekEvents(weekId);
     } catch (err) {
         console.warn('[S140-Unified] Erro ao buscar eventos:', err);
     }

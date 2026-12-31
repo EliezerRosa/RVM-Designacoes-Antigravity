@@ -1,16 +1,14 @@
 import { useEffect, useState } from 'react';
-import { supabase } from '../lib/supabase';
+import { readLocalPrintPayload } from '../services/localPrintPayload';
 import type { WorkbookPart } from '../types';
-import { mapDbToWorkbookPart } from '../services/workbookService';
 
 
 
 interface StatusPdfPrintRouteProps {
   weekId: string | null;
-  secret: string | null;
 }
 
-export function StatusPdfPrintRoute({ weekId, secret }: StatusPdfPrintRouteProps) {
+export function StatusPdfPrintRoute({ weekId }: StatusPdfPrintRouteProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [parts, setParts] = useState<WorkbookPart[]>([]);
@@ -23,49 +21,12 @@ export function StatusPdfPrintRoute({ weekId, secret }: StatusPdfPrintRouteProps
         setLoading(false);
         return;
       }
-      if (!secret || secret !== import.meta.env.VITE_PRINT_SECRET) {
-        setError("Unauthorized");
-        setLoading(false);
-        return;
-      }
-
       try {
-        // 1. Buscar partes das semanas
-        const weekIds = weekId.split(',').map(id => id.trim()).filter(Boolean);
-        const { data: partsData, error: partsErr } = await supabase
-          .from('workbook_parts')
-          .select('*')
-          .in('week_id', weekIds)
-          .in('status', ['DESIGNADA', 'PROPOSTA', 'REJEITADA', 'VAGA', 'CONCLUIDA'])
-          .order('week_id', { ascending: true })
-          .order('seq', { ascending: true });
-
-        if (partsErr) throw partsErr;
-        const weekParts = (partsData || []).map(mapDbToWorkbookPart);
-        setParts(weekParts);
-
-        // 2. Extrair publishers
-        const pubIds = new Set<string>();
-        weekParts.forEach(p => {
-          if (p.resolvedPublisherId) pubIds.add(p.resolvedPublisherId);
-        });
-
-        const { data: pubsData, error: pubsErr } = await supabase
-          .from('publishers')
-          .select('id, data')
-          .in('id', Array.from(pubIds));
-
-        if (pubsErr) throw pubsErr;
-
+        const payload = readLocalPrintPayload('status-pdf-print', weekId);
+        setParts(payload.parts);
         const map: Record<string, { phone?: string; rawName?: string }> = {};
-        pubsData?.forEach(p => {
-          map[p.id] = {
-            phone: p.data?.phone || p.data?.contact_phone || '',
-            rawName: p.data?.name || ''
-          };
-        });
+        payload.publishers.forEach(p => { map[p.id] = { phone: p.phone, rawName: p.name }; });
         setPublishersMap(map);
-
         await document.fonts.ready;
       } catch (err: any) {
         setError(err.message || String(err));
@@ -74,7 +35,7 @@ export function StatusPdfPrintRoute({ weekId, secret }: StatusPdfPrintRouteProps
       }
     }
     loadData();
-  }, [weekId, secret]);
+  }, [weekId]);
 
   if (loading) return <div id="s89-loading" style={{ padding: '20px' }}>Rendering PDF...</div>;
   if (error) return <div style={{ color: 'red', padding: '20px' }}>Erro: {error}</div>;

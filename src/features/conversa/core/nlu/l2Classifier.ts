@@ -11,6 +11,7 @@ import type { L0ParseResult, ParsedSlots } from './l0Grammar';
 import { parseL0Grammar } from './l0Grammar';
 import { getCachedIntent, setCachedIntent } from './l1Cache';
 import { matchSemanticL15 } from './l15SemanticMatcher';
+import { getAiProxyHeaders } from '../../../../lib/ai/clientProxy';
 
 export interface NLUResolution {
   intentId: ConversaIntentId | null;
@@ -22,7 +23,8 @@ export interface NLUResolution {
 
 export async function resolveIntent(
   text: string,
-  contextClass: string = 'default'
+  contextClass: string = 'default',
+  getHeaders: () => Promise<Record<string,string>> = getAiProxyHeaders
 ): Promise<NLUResolution> {
   const trimmed = text.trim();
   if (!trimmed) {
@@ -114,6 +116,7 @@ export async function resolveIntent(
 
   // 3. Camada L2 — Chamada ao endpoint semântico (se L0 e L1.5 forem inconclusivos)
   try {
+    const headers = await getHeaders();
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 4000); // 4s max
 
@@ -124,7 +127,7 @@ export async function resolveIntent(
 
     const response = await fetch(apiEndpoint, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({
         utterance: trimmed,
         text: trimmed,

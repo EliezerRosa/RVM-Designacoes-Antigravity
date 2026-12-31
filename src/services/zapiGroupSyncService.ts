@@ -49,7 +49,7 @@ export interface ReconciliationItem {
 function normalizePhone(phone: string): string {
     let clean = (phone || '').replace(/\D/g, '');
     if (clean.startsWith('55') && clean.length > 11) {
-        clean = clean.slice(2); // Remove o 55 inicial para padrão nacional com DDD (ex: 27999999999)
+        clean = clean.slice(2); // Remove o 55 inicial para padrão nacional com DDD (ex: (DDD) 9XXXX-XXXX)
     }
     return clean;
 }
@@ -152,7 +152,7 @@ function cleanParticipantName(p: any): { displayName: string; pushName: string; 
             }
         }
 
-        // 2. Remove parte do telefone inicial (ex: "+55 27 98889-1292 " ou "(27) 98889-1292 ")
+        // 2. Remove parte do telefone inicial (ex: "(DDD) 9XXXX-XXXX " ou "(DDD) 9XXXX-XXXX ")
         const cleanCand = cand.replace(/^[\+\d\s\(\)\-\.]+\s*/, '').replace(/@.*$/, '').trim();
         if (cleanCand && /[a-zA-Zà-úÀ-Ú]/.test(cleanCand)) {
             const isPush = cand.includes('~') || cleanCand.startsWith('~') || !!pushName;
@@ -184,11 +184,11 @@ export const zapiGroupSyncService = {
      * Nota: A partir do Security Hotfix 1, apenas a Edge Function deve usar isso.
      */
     async saveZApiCredentials(creds: ZApiCredentials): Promise<void> {
-        const { error } = await supabase.from('app_settings').upsert([
-            { key: 'zapi_instance_id', value: creds.instanceId.trim(), updated_at: new Date().toISOString() },
-            { key: 'zapi_instance_token', value: creds.instanceToken.trim(), updated_at: new Date().toISOString() },
-            { key: 'zapi_client_token', value: creds.clientToken.trim(), updated_at: new Date().toISOString() },
-        ], { onConflict: 'key' });
+        const { error } = await supabase.rpc('rvm_store_zapi_credentials', {
+            p_instance_id: creds.instanceId.trim(),
+            p_instance_token: creds.instanceToken.trim(),
+            p_client_token: creds.clientToken.trim(),
+        });
         if (error) throw new Error(error.message);
     },
 
@@ -205,7 +205,8 @@ export const zapiGroupSyncService = {
         return found;
     },
 
-    async fetchGroupParticipants(groupQuery: string = 'Congregação Parque Jacaraípe'): Promise<{ groupName: string; participants: WaGroupParticipant[] }> {
+    async fetchGroupParticipants(groupQuery: string): Promise<{ groupName: string; participants: WaGroupParticipant[] }> {
+        if (!groupQuery.trim()) throw new Error('Informe o nome ou ID do grupo.');
         // 1. Tentar primeiro via Backend Edge Function (send-whatsapp) ou provider padrão do ambiente
         let waService = createWhatsAppAutoServiceFromEnv();
 
@@ -533,38 +534,12 @@ export const zapiGroupSyncService = {
      * Executa o robô de varredura/captura automatizado do Z-API no Backend (Edge Function).
      * Inclui resiliência contra 'TypeError: Failed to fetch' com retries automáticos.
      */
-    async runBackendZApiRobot(groupQuery: string = 'Congregação Parque Jacaraípe') {
+    async runBackendZApiRobot(groupQuery: string) {
+        if (!groupQuery.trim()) throw new Error('Informe o nome ou ID do grupo.');
         const payload = { action: 'run-zapi-robot', groupQuery };
         
-        // Tentativa 1: Via cliente do Supabase
-        try {
-            const { data, error } = await supabase.functions.invoke('send-whatsapp', { body: payload });
-            if (!error && data) return data;
-            if (error) console.warn('[zapiGroupSyncService] supabase.functions.invoke error:', error);
-        } catch (e) {
-            console.warn('[zapiGroupSyncService] Supabase invoke falhou, tentando fetch direto:', e);
-        }
-
-        // Tentativa 2: Direct HTTP Fetch com Retry Fallback (Resistente a interrupções de rede Vercel)
-        const endpoint = 'https://pevstuyzlewvjidjkmea.supabase.co/functions/v1/send-whatsapp';
-        for (let attempt = 1; attempt <= 3; attempt++) {
-            try {
-                const res = await fetch(endpoint, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload)
-                });
-                if (res.ok) {
-                    const data = await res.json();
-                    console.log(`[zapiGroupSyncService] Robô Backend respondeu com sucesso no Direct Fetch (tentativa ${attempt})`);
-                    return data;
-                }
-            } catch (err) {
-                console.warn(`[zapiGroupSyncService] Direct Fetch tentativa ${attempt} falhou:`, err);
-                if (attempt < 3) await new Promise(r => setTimeout(r, 1500));
-            }
-        }
-
-        throw new Error('Falha ao conectar com o Robô Z-API no backend. Verifique a conexão de rede.');
+        const { data, error } = await supabase.functions.invoke('send-whatsapp', { body: payload });
+        if (error || !data) throw new Error('Falha ao conectar com o Robô Z-API com sessão autorizada.');
+        return data;
     }
 };

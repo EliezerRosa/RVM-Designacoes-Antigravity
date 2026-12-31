@@ -30,6 +30,9 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.VITE_SUPABASE_SERVICE_ROLE_KEY }}
+          RVM_SUPABASE_SERVER_KEY: ${{ secrets.RVM_SUPABASE_SERVER_KEY }}
+          RVM_REQUIRE_MODERN_KEYS: ${{ vars.RVM_REQUIRE_MODERN_KEYS }}
+          RVM_INTERNAL_EDGE_TOKEN: ${{ secrets.RVM_INTERNAL_EDGE_TOKEN }}
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
           TZ: America/Sao_Paulo
         run: npx tsx scripts/whatsapp-queue-consumer.ts

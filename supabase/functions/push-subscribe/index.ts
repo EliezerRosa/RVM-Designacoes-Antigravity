@@ -16,13 +16,16 @@
 import { serve } from "https://deno.land/std@0.177.0/http/server.ts";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore Deno import
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.42.0";
+import { createClient as sdkCreateClient } from "https://esm.sh/@supabase/supabase-js@2.42.0";
+import { serverKey, publicKey, apiHeaders, internalHeaders, isInternal, wrapClient } from '../_shared/credentials.ts';
+const createClient = wrapClient(sdkCreateClient);
+const readEnv = (name: string) => Deno.env.get(name);
 
 declare const Deno: { env: { get(name: string): string | undefined } };
 
 const supabase = createClient(
     Deno.env.get("SUPABASE_URL") || "",
-    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || ""
+    serverKey(readEnv) || ""
 );
 
 const corsHeaders = {
@@ -49,6 +52,14 @@ serve(async (req: Request) => {
 
     if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
 
+    const auth = req.headers.get('authorization') || '';
+    if (!/^Bearer\s+\S+$/i.test(auth)) return json({error:'Unauthorized'},401);
+    const actor = createClient(readEnv('SUPABASE_URL') || '', publicKey(readEnv), {auth:{persistSession:false}});
+    const { data: { user }, error: userError } = await actor.auth.getUser(auth.replace(/^Bearer\s+/i,''));
+    if (!user || userError) return json({error:'Unauthorized'},401);
+    const {data:profile,error:profileError} = await supabase.from('profiles').select('role,publisher_id,whatsapp_verified').eq('id',user.id).single();
+    if (profileError || !profile || (profile.role !== 'admin' && (!profile.whatsapp_verified || !profile.publisher_id))) return json({error:'Forbidden'},403);
+    const ownId = profile.publisher_id == null ? null : String(profile.publisher_id);
     let body: {
         action?: string;
         endpoint?: string;
@@ -67,11 +78,14 @@ serve(async (req: Request) => {
         if (!sub?.endpoint || !sub.keys?.p256dh || !sub.keys?.auth) {
             return json({ error: 'Subscription incompleta.' }, 400);
         }
+        if (body.publisherId != null && String(body.publisherId) !== ownId) return json({error:'Forbidden'},403);
+        const {data:existing,error:lookupError} = await supabase.from('push_subscriptions').select('publisher_id').eq('endpoint',sub.endpoint).maybeSingle();
+        if (lookupError || (existing && (existing.publisher_id==null?null:String(existing.publisher_id))!==ownId)) return json({error:'Forbidden'},403);
         const { error } = await supabase.from('push_subscriptions').upsert({
             endpoint: sub.endpoint,
             p256dh: sub.keys.p256dh,
             auth: sub.keys.auth,
-            publisher_id: body.publisherId || null,
+            publisher_id: ownId,
             user_agent: body.userAgent || null,
         }, { onConflict: 'endpoint' });
         if (error) return json({ error: error.message }, 500);
@@ -80,7 +94,8 @@ serve(async (req: Request) => {
 
     if (body.action === 'unsubscribe') {
         if (!body.endpoint) return json({ error: 'endpoint obrigatório.' }, 400);
-        const { error } = await supabase.from('push_subscriptions').delete().eq('endpoint', body.endpoint);
+        const deletion = supabase.from('push_subscriptions').delete().eq('endpoint',body.endpoint);
+        const { error } = await (ownId===null?deletion.is('publisher_id',null):deletion.eq('publisher_id',ownId));
         if (error) return json({ error: error.message }, 500);
         return json({ success: true });
     }

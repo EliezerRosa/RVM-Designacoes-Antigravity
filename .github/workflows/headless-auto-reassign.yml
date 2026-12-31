@@ -31,12 +31,21 @@ jobs:
       - name: Install Puppeteer Browsers
         run: npx puppeteer browsers install chrome
 
+      - name: Build offline print renderer
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_REQUIRE_MODERN_SUPABASE_KEYS: "true"
+        run: npm run build
+
       - name: Run Auto-Reassign Bot
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.VITE_SUPABASE_SERVICE_ROLE_KEY }}
-          VITE_PRINT_SECRET: ${{ secrets.VITE_PRINT_SECRET }}
+          RVM_SUPABASE_SERVER_KEY: ${{ secrets.RVM_SUPABASE_SERVER_KEY }}
+          RVM_REQUIRE_MODERN_KEYS: ${{ vars.RVM_REQUIRE_MODERN_KEYS }}
+          RVM_INTERNAL_EDGE_TOKEN: ${{ secrets.RVM_INTERNAL_EDGE_TOKEN }}
           APP_BASE_URL: ${{ secrets.APP_BASE_URL }}
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
           # Env vars nativas do Puppeteer/Linux

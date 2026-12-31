@@ -5,6 +5,7 @@ import type { Publisher } from '../../../types';
 import type { ChatMessageItem, ConversaContextState } from '../core/conversationState';
 import { createInitialContext } from '../core/conversationState';
 import { resolveIntent } from '../core/nlu/l2Classifier';
+import { clearL1Cache } from '../core/nlu/l1Cache';
 import { planTurn } from '../core/cardPlanner';
 import { checkConversaUiAccess } from '../core/policyGuard';
 import { queryPort } from '../ports/queryPort';
@@ -29,6 +30,7 @@ const BRIEFING_DEBOUNCE_MS = 15 * 60 * 1000; // 15 minutos
 
 export const ConversaApp: React.FC = () => {
   const { user, profile, isAdmin, signOut } = useAuth();
+  useEffect(() => { clearL1Cache(); }, [user?.id]);
   const { permissions: gate, isLoading: isPermsLoading } = usePermissions(profile);
 
   const [messages, setMessages] = useState<ChatMessageItem[]>([]);
@@ -245,7 +247,7 @@ export const ConversaApp: React.FC = () => {
 
     try {
       // 1. Resolução NLU (L1 Cache -> L0 Gramática -> L2 Classificador)
-      const nlu = await resolveIntent(text);
+      const nlu = await resolveIntent(text, user?.id ? 'actor:' + user.id : 'anonymous');
 
       // 2. Planejamento do Turno e Construção de Card
       const planned = await planTurn(
@@ -610,6 +612,7 @@ export const ConversaApp: React.FC = () => {
   };
 
   const handleClearHistory = () => {
+    clearL1Cache();
     voicePort.stopSpeaking();
     setMessages([]);
     setContextState(createInitialContext());
@@ -672,6 +675,7 @@ export const ConversaApp: React.FC = () => {
               } catch {
                 // ignore
               }
+              clearL1Cache();
               void signOut();
             }}
             style={{
@@ -732,6 +736,7 @@ export const ConversaApp: React.FC = () => {
         } catch {
           // ignore
         }
+        clearL1Cache();
         void signOut();
       }}
     />

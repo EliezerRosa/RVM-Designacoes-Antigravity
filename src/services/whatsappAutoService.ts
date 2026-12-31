@@ -1,3 +1,4 @@
+import { apiHeaders, internalHeaders, serverKey } from '../../supabase/functions/_shared/credentials';
 /**
  * whatsappAutoService — Utilitário desacoplado para envio automático de WhatsApp.
  *
@@ -81,6 +82,8 @@ export interface EdgeFunctionConfig {
   supabaseUrl: string;
   /** Anon Key do Supabase */
   supabaseAnonKey: string;
+  /** Node-only internal sender credential. */
+  internalAuth?: () => Record<string, string>;
   /** Nome da Edge Function (default: "send-whatsapp") */
   functionName?: string;
   /** Bearer token (se autenticado) — opcional, usa anon se omitido */
@@ -483,6 +486,7 @@ class EdgeFunctionProvider implements WhatsAppProvider {
   readonly name = 'edge-function';
   private readonly supabaseUrl: string;
   private readonly supabaseAnonKey: string;
+  private readonly internalAuth?: () => Record<string, string>;
   private readonly functionName: string;
   private readonly accessToken?: string;
   private readonly getAccessToken?: () => Promise<string | undefined>;
@@ -490,6 +494,7 @@ class EdgeFunctionProvider implements WhatsAppProvider {
   constructor(config: EdgeFunctionConfig) {
     this.supabaseUrl = config.supabaseUrl.replace(/\/+$/, '');
     this.supabaseAnonKey = config.supabaseAnonKey;
+    this.internalAuth = config.internalAuth;
     this.functionName = config.functionName || 'send-whatsapp';
     this.accessToken = config.accessToken;
     this.getAccessToken = config.getAccessToken;
@@ -503,8 +508,8 @@ class EdgeFunctionProvider implements WhatsAppProvider {
     }
     return {
       'Content-Type': 'application/json',
-      apikey: this.supabaseAnonKey,
-      Authorization: `Bearer ${token || this.supabaseAnonKey}`,
+      ...(this.internalAuth ? this.internalAuth() : apiHeaders(this.supabaseAnonKey)),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
     };
   }
 
@@ -830,11 +835,14 @@ export function createWhatsAppAutoServiceFromEnv(): WhatsAppAutoService {
   const procEnv = typeof process !== 'undefined' ? process.env : undefined;
   const env = metaEnv || procEnv || {};
   const explicit = env.VITE_WHATSAPP_PROVIDER as string | undefined;
+  const isNode = typeof process !== 'undefined' && !!process.versions?.node;
+  const browser = !isNode;
+  const nodeKey = isNode ? serverKey(name => procEnv?.[name]) : '';
 
   // Evolution API
   if (
-    explicit === 'evolution' ||
-    (!explicit && env.VITE_EVOLUTION_BASE_URL)
+    !browser && (explicit === 'evolution' ||
+    (!explicit && env.VITE_EVOLUTION_BASE_URL))
   ) {
     return createWhatsAppAutoService({
       provider: 'evolution',
@@ -846,8 +854,8 @@ export function createWhatsAppAutoServiceFromEnv(): WhatsAppAutoService {
 
   // Meta Cloud API
   if (
-    explicit === 'meta-cloud' ||
-    (!explicit && env.VITE_META_WA_ACCESS_TOKEN)
+    !browser && (explicit === 'meta-cloud' ||
+    (!explicit && env.VITE_META_WA_ACCESS_TOKEN))
   ) {
     return createWhatsAppAutoService({
       provider: 'meta-cloud',
@@ -858,13 +866,14 @@ export function createWhatsAppAutoServiceFromEnv(): WhatsAppAutoService {
 
   // Edge Function (se Supabase está configurado)
   if (
-    explicit === 'edge-function' ||
-    (!explicit && env.VITE_SUPABASE_URL)
+    (browser && env.VITE_SUPABASE_URL) || explicit === 'edge-function' ||
+    ((explicit === 'z-api' || !explicit) && env.VITE_SUPABASE_URL)
   ) {
     return createWhatsAppAutoService({
       provider: 'edge-function',
       supabaseUrl: env.VITE_SUPABASE_URL || '',
-      supabaseAnonKey: env.VITE_SUPABASE_ANON_KEY || '',
+      supabaseAnonKey: nodeKey || env.VITE_SUPABASE_ANON_KEY || '',
+      internalAuth: nodeKey ? () => internalHeaders(nodeKey, name => procEnv?.[name]) : undefined,
       getAccessToken: async () => {
         try {
           const { supabase } = await import('../lib/supabase');

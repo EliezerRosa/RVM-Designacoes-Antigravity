@@ -187,43 +187,32 @@ export const specialEventService = {
     // Obter eventos de uma semana específica
     async getEventsByWeek(weekId: string): Promise<SpecialEvent[]> {
         const { data, error } = await runEventQueryWithRetry(() =>
-            supabase
-                .from('special_events')
-                .select('*')
-                .eq('week', weekId)
-                .order('created_at', { ascending: true })
+            supabase.rpc('rvm_list_special_events', { p_week: weekId })
         );
 
         if (error) throw new Error(`Erro ao buscar eventos: ${error.message}`);
-        return (data || []).map(row => mapDbToEvent(row as Record<string, unknown>));
+        return (Array.isArray(data) ? data : []).map((row: unknown) => mapDbToEvent(row as Record<string, unknown>));
     },
 
     // Obter TODOS os eventos ordenados por semana
     async getAllEvents(): Promise<SpecialEvent[]> {
         const { data, error } = await runEventQueryWithRetry(() =>
-            supabase
-                .from('special_events')
-                .select('*')
-                .order('week', { ascending: true })
+            supabase.rpc('rvm_list_special_events')
         );
 
         if (error) throw new Error(`Erro ao buscar eventos: ${error.message}`);
-        return (data || []).map(row => mapDbToEvent(row as Record<string, unknown>));
+        return (Array.isArray(data) ? data : []).map((row: unknown) => mapDbToEvent(row as Record<string, unknown>));
     },
 
     // Obter todos os eventos futuros
     async getFutureEvents(): Promise<SpecialEvent[]> {
         const today = new Date().toISOString().split('T')[0];
         const { data, error } = await runEventQueryWithRetry(() =>
-            supabase
-                .from('special_events')
-                .select('*')
-                .gte('week', today)
-                .order('week', { ascending: true })
+            supabase.rpc('rvm_list_special_events', { p_from: today })
         );
 
         if (error) throw new Error(`Erro ao buscar eventos: ${error.message}`);
-        return (data || []).map(row => mapDbToEvent(row as Record<string, unknown>));
+        return (Array.isArray(data) ? data : []).map((row: unknown) => mapDbToEvent(row as Record<string, unknown>));
     },
 
     // Criar novo evento

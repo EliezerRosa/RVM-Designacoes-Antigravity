@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import { createS38ServerClient,insertS38Drafts,s38ServerConfig } from './lib/s38ServerClient';
+const env={SUPABASE_URL:'https://s38-fixture.invalid'};
+const legacy=(role:string)=>'fixture.'+Buffer.from(JSON.stringify({role})).toString('base64url')+'.fixture';
+assert.throws(()=>s38ServerConfig({...env,VITE_SUPABASE_ANON_KEY:legacy('anon')}),/missing/);
+assert.throws(()=>s38ServerConfig({...env,SUPABASE_SERVICE_ROLE_KEY:legacy('anon')}),/server-only/);
+assert.throws(()=>s38ServerConfig({SUPABASE_URL:'http://fixture.invalid',SUPABASE_SERVICE_ROLE_KEY:legacy('service_role')}),/Invalid/);
+const syntheticKey=['sb','secret','SYNTHETIC'].join('_');
+assert.equal(s38ServerConfig({...env,SUPABASE_SERVICE_ROLE_KEY:syntheticKey}).key,syntheticKey);
+const writes:unknown[]=[];
+const factory=((url:string,key:string,opts:unknown)=>{
+ assert.equal(url,env.SUPABASE_URL);assert.equal(key,legacy('service_role'));
+ return {from:(table:string)=>{assert.equal(table,'curator_profiles');return{insert:async(row:unknown)=>{writes.push(row);return{error:null}}}}};
+}) as any;
+const client=createS38ServerClient({...env,SUPABASE_SERVICE_ROLE_KEY:legacy('service_role')},factory);
+const n=await insertS38Drafts(client,[{id:'fixture',nome:'Synthetic',descricao:'Not real'}],new Date('2027-01-01T00:00:00Z'));
+assert.equal(n,1);
+assert.equal((writes[0] as any).status,'Rascunho IA');
+assert.equal((writes[0] as any).source,'S-38');
+assert.equal((writes[0] as any).id.startsWith('fixture_'),true);
+console.log('S38 missing/anon/invalid config denied; synthetic server client inserted draft only; no external calls');

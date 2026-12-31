@@ -1,5 +1,5 @@
 import type { WorkbookPart } from '../types';
-import { getAiProxyUrl } from '../lib/ai/clientProxy';
+import { getAiProxyUrl, getAiProxyHeaders } from '../lib/ai/clientProxy';
 import { curatorKnowledgeBaseService, type CuratorProfile } from './curatorKnowledgeBaseService';
 
 interface BatchAnalysisResult {
@@ -159,7 +159,7 @@ export const curatorBatchSpecialistAgent = {
             console.log(`[CuratorSpecialist] Enviando meta-análise do lote para IA...`);
             const response = await fetch(proxyUrl, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: await getAiProxyHeaders(),
                 body: JSON.stringify(payload)
             });
 

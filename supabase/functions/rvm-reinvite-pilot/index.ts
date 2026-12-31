@@ -1,13 +1,16 @@
-import { createClient } from 'jsr:@supabase/supabase-js@2';
+import { createClient as sdkCreateClient } from 'jsr:@supabase/supabase-js@2';
+import { serverKey, publicKey, apiHeaders, internalHeaders, isInternal, wrapClient } from '../_shared/credentials.ts';
+const createClient = wrapClient(sdkCreateClient);
+const readEnv = (name: string) => Deno.env.get(name);
 import { runPilot, type Candidate } from './pilot.ts';
 
 const followupMessage = 'Olá! Você autorizou o RVM a entrar em contato sobre sua participação nas designações. Se você quiser conversar sobre voltar ou ampliar sua participação, procure a liderança responsável. Caso prefira continuar como está, não é necessário responder. Você pode retirar a autorização no portal Minhas Designações.';
 
 Deno.serve(async request => {
     if (request.method !== 'POST') return new Response(null, { status: 405 });
-    const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+    const serviceKey = serverKey(readEnv);
     const url = Deno.env.get('SUPABASE_URL');
-    if (!serviceKey || !url || request.headers.get('Authorization') !== `Bearer ${serviceKey}`) {
+    if (!serviceKey || !url || !isInternal(request, readEnv)) {
         return new Response(null, { status: 403 });
     }
     const db = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -40,8 +43,7 @@ Deno.serve(async request => {
             send: async phone => {
                 const response = await fetch(`${url}/functions/v1/send-whatsapp`, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json', apikey: serviceKey,
-                        Authorization: `Bearer ${serviceKey}`, 'x-bot-token': serviceKey },
+                    headers: { 'Content-Type': 'application/json', ...internalHeaders(serviceKey, readEnv) },
                     body: JSON.stringify({ action: 'send-text', phone, message: followupMessage }),
                     signal: AbortSignal.timeout(12000),
                 });

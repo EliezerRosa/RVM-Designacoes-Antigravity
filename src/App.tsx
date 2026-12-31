@@ -26,7 +26,6 @@ import { useAuthenticatedAppData, type AppActiveTab } from './hooks/useAuthentic
 import { usePermissions } from './hooks/usePermissions'
 import { ForceBiometricModal } from './components/ForceBiometricModal'
 import { AppLockScreen } from './components/AppLockScreen'
-import { AutomationWorker } from './components/AutomationWorker'
 import { PushOnboardingPortal } from './components/PushOnboardingPortal'
 
 // Lazy-loaded tabs (code splitting)
@@ -105,9 +104,9 @@ function App() {
   // DEVE ser verificado ANTES do auth guard — publicadores não autenticados precisam acessar
   const { portal, partId: portalPartId, publisherId: portalPublisherId, token: portalToken, mode: portalMode, action: portalAction, pubId: portalPubId, weekId: portalWeekId } = getPortalParams();
 
-  // PORTAL: worker invisível para automação D-30 / D-21
+  // The legacy URL worker is intentionally retired, including any old token links.
   if (portal === 'automation-worker') {
-    return <AutomationWorker token={portalToken} />;
+    return <div>Automação disponível somente no executor autorizado.</div>;
   }
 
   // PORTAL: designações individuais do publicador (acesso por token + Google OAuth)
@@ -155,21 +154,21 @@ function App() {
   // PORTAL: Renderização headless limpa para o Puppeteer (GitHub Actions)
   if (portal === 's89-print') {
     return (
-      <S89PrintRoute partId={portalPartId} secret={portalToken} />
+      <S89PrintRoute partId={portalPartId} />
     );
   }
 
   // PORTAL: Renderização do S-140 (Headless Puppeteer)
   if (portal === 's140-print') {
     return (
-      <S140UnifiedPrintRoute weekId={portalWeekId} secret={portalToken} />
+      <S140UnifiedPrintRoute weekId={portalWeekId} />
     );
   }
 
   // PORTAL: Renderização do PDF de Status (Headless Puppeteer)
   if (portal === 'status-pdf-print') {
     return (
-      <StatusPdfPrintRoute weekId={portalWeekId} secret={portalToken} />
+      <StatusPdfPrintRoute weekId={portalWeekId} />
     );
   }
 

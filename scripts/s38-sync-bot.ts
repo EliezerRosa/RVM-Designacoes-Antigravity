@@ -1,7 +1,6 @@
 import puppeteer from 'puppeteer';
 import * as dotenv from 'dotenv';
-import { createClient } from '@supabase/supabase-js';
-import { zapiOrchestrator } from '../src/services/zapiOrchestrator';
+import { createS38ServerClient, insertS38Drafts } from './lib/s38ServerClient';
 import {
   captureBotException,
   flushBotSentry,
@@ -11,13 +10,16 @@ import {
 dotenv.config();
 initBotSentry('s38-sync-bot');
 
-const SUPABASE_URL = process.env.VITE_SUPABASE_URL || '';
-const SUPABASE_KEY = process.env.VITE_SUPABASE_ANON_KEY || '';
-const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
+// Server-only credential; never falls back to an anonymous frontend key.
+const supabase = createS38ServerClient(process.env);
+async function notifyAdmin(phone:string,message:string) {
+    if(!phone) return;
+    return supabase.functions.invoke('send-whatsapp',{body:{action:'send-text',phone,message}});
+}
 
 const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY || '';
 const TARGET_MODEL = process.env.SELECTED_MODEL || 'anthropic/claude-sonnet-5.5';
-const ADMIN_PHONE = process.env.ADMIN_PHONE || ''; // Defaulting to Eliezer Rosa's phone
+const ADMIN_PHONE = process.env.ADMIN_PHONE || '';
 
 async function runS38Sync() {
     console.log('[S38-Sync] Iniciando robô de sincronização S-38...');
@@ -102,31 +104,11 @@ Regras:
         console.log(`[S38-Sync] IA gerou ${extractedProfiles.length} perfis/atualizações.`);
 
         // 4. Salvar no Supabase (Estágio: Rascunho IA) - Sempre criando NOVO
-        let insertedCount = 0;
-        const timestampSuffix = Date.now().toString().slice(-6); // Sufixo único curto
-
-        for (const profile of extractedProfiles) {
-            const uniqueId = `${profile.id}_${timestampSuffix}`;
-            const { error: insertErr } = await supabase.from('curator_profiles').insert({
-                id: uniqueId,
-                nome: profile.nome,
-                categoria: profile.categoria || 'Outro',
-                descricao: profile.descricao,
-                source: 'S-38',
-                status: 'Rascunho IA',
-                updated_at: new Date().toISOString()
-            });
-
-            if (!insertErr) {
-                insertedCount++;
-            } else {
-                console.error(`[S38-Sync] Erro ao inserir rascunho ${uniqueId}:`, insertErr.message);
-            }
-        }
+        const insertedCount = await insertS38Drafts(supabase, extractedProfiles);
 
         // 5. Notificar Admin (Sucesso)
         const msgSuccess = `🤖 *RVM - Sincronização S-38 (JW.org)*\n\nA varredura mensal oficial foi concluída com sucesso.\n\n📄 *Perfis Processados*: ${extractedProfiles.length}\n🔄 *Inseridos/Atualizados*: ${insertedCount}\n🛑 *Estágio*: \`Rascunho IA\`\n\nAcesse a aba S-38 no painel como Admin para validar as regras.`;
-        await zapiOrchestrator.sendTextDirect(ADMIN_PHONE, msgSuccess);
+        await notifyAdmin(ADMIN_PHONE, msgSuccess);
         console.log('[S38-Sync] Processo concluído com sucesso e Admin notificado.');
         await flushBotSentry();
 
@@ -136,7 +118,7 @@ Regras:
         // Notificar Admin (Falha)
         try {
             const msgError = `⚠️ *Alerta RVM S-38: Falha na Sincronização*\n\nO bot não conseguiu processar as instruções do WOL.\n\n*Motivo*: ${error.message}`;
-            await zapiOrchestrator.sendTextDirect(ADMIN_PHONE, msgError);
+            await notifyAdmin(ADMIN_PHONE, msgError);
             console.log('[S38-Sync] Alerta de falha enviado ao Admin via Z-API.');
         } catch (zapiErr) {
             console.error('[S38-Sync] Falha catastrófica ao tentar enviar alerta Z-API:', zapiErr);

@@ -42,3 +42,51 @@ entrypoint = "./functions/zapi-smart-webhook/index.ts"
 enabled = true
 verify_jwt = false
 entrypoint = "./functions/calendar-ics-feed/index.ts"
+
+[functions.cron-alert-notifications]
+verify_jwt = false
+entrypoint = "./functions/cron-alert-notifications/index.ts"
+
+[functions.cron-web-push]
+verify_jwt = false
+entrypoint = "./functions/cron-web-push/index.ts"
+
+[functions.push-subscribe]
+verify_jwt = false
+entrypoint = "./functions/push-subscribe/index.ts"
+
+[functions.request-fsm-role-inversion]
+verify_jwt = false
+entrypoint = "./functions/request-fsm-role-inversion/index.ts"
+
+[functions.respond-fsm-role-inversion]
+verify_jwt = false
+entrypoint = "./functions/respond-fsm-role-inversion/index.ts"
+
+[functions.rvm-reinvite-pilot]
+verify_jwt = false
+entrypoint = "./functions/rvm-reinvite-pilot/index.ts"
+
+[functions.send-custom-push]
+verify_jwt = false
+entrypoint = "./functions/send-custom-push/index.ts"
+
+[functions.send-whatsapp]
+verify_jwt = false
+entrypoint = "./functions/send-whatsapp/index.ts"
+
+[functions.trigger-github-workflow]
+verify_jwt = false
+entrypoint = "./functions/trigger-github-workflow/index.ts"
+
+[functions.webauthn-challenge]
+verify_jwt = false
+entrypoint = "./functions/webauthn-challenge/index.ts"
+
+[functions.webauthn-register]
+verify_jwt = false
+entrypoint = "./functions/webauthn-register/index.ts"
+
+[functions.webauthn-verify]
+verify_jwt = false
+entrypoint = "./functions/webauthn-verify/index.ts"

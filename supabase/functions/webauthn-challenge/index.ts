@@ -1,6 +1,9 @@
 import { serve } from "https://deno.land/std@0.177.0/http/server.ts";
 import { generateRegistrationOptions, generateAuthenticationOptions } from "npm:@simplewebauthn/server";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient as sdkCreateClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { serverKey, publicKey, apiHeaders, internalHeaders, isInternal, wrapClient } from '../_shared/credentials.ts';
+const createClient = wrapClient(sdkCreateClient);
+const readEnv = (name: string) => Deno.env.get(name);
 
 const getCorsHeaders = (req: Request) => {
   const origin = req.headers.get('Origin') || '';
@@ -31,7 +34,7 @@ serve(async (req) => {
 
     const supabaseAdmin = createClient(
       Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+      serverKey(readEnv) ?? ''
     );
 
     // [SECURITY] Para REGISTRO, exigir que o chamador esteja autenticado
@@ -43,7 +46,7 @@ serve(async (req) => {
 
       const userClient = createClient(
         Deno.env.get('SUPABASE_URL') ?? '',
-        Deno.env.get('SUPABASE_ANON_KEY') ?? '',
+        publicKey(readEnv) ?? '',
         { auth: { persistSession: false } }
       );
       const jwt = authHeader.replace(/^Bearer\s+/i, '').trim();
