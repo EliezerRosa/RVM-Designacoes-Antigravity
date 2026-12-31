@@ -6,6 +6,7 @@ interface Params {
     parts: WorkbookPart[];
     currentWeekId?: string;
     focusedPartId?: string | null;
+    explicitPublisherId?: string | null;
     lastUserPrompt: string;
     activeTopic: string;
     canUpdateAvailability: boolean;
@@ -22,6 +23,7 @@ export function useTemporalChatSemanticContext({
     parts,
     currentWeekId,
     focusedPartId,
+    explicitPublisherId,
     lastUserPrompt,
     activeTopic,
     canUpdateAvailability,
@@ -35,6 +37,9 @@ export function useTemporalChatSemanticContext({
     );
 
     const mentionedPublisherId = useMemo(() => {
+        if (explicitPublisherId !== undefined) {
+            return explicitPublisherId && publishers.some(p => p.id === explicitPublisherId) ? explicitPublisherId : null;
+        }
         const normalizedText = normalizeSemanticText(lastUserPrompt);
         const bestMatch = publishers.reduce<{ id: string; score: number } | null>((currentBest, publisher) => {
             const normalizedName = normalizeSemanticText(publisher.name);
@@ -57,9 +62,10 @@ export function useTemporalChatSemanticContext({
         }, null);
 
         return bestMatch?.id || null;
-    }, [lastUserPrompt, publishers]);
+    }, [lastUserPrompt, publishers, explicitPublisherId]);
 
     const focusedPublisherId = useMemo(() => {
+        if (explicitPublisherId !== undefined) return mentionedPublisherId;
         if (mentionedPublisherId) return mentionedPublisherId;
         if (focusedPart?.resolvedPublisherId) return focusedPart.resolvedPublisherId;
 
@@ -67,7 +73,7 @@ export function useTemporalChatSemanticContext({
         if (!assignedName) return null;
         const normalizedAssignedName = normalizeSemanticText(assignedName);
         return publishers.find(publisher => normalizeSemanticText(publisher.name) === normalizedAssignedName)?.id || null;
-    }, [focusedPart, mentionedPublisherId, publishers]);
+    }, [focusedPart, mentionedPublisherId, publishers, explicitPublisherId]);
 
     const shouldShowAvailabilityMicroUi = canUpdateAvailability && accessLevel === 'elder' && (
         Boolean(mentionedPublisherId) ||

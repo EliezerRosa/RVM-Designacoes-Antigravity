@@ -425,14 +425,14 @@ export default function PublisherForm({ publisher, publishers, onSave, onCancel 
                             </div>
 
                             <div className="form-group">
-                                <label>E-mail (Google)</label>
+                                <label>E-mail principal de contato</label>
                                 <input
                                     type="email"
                                     name="email"
                                     value={formData.email || ''}
                                     onChange={handleChange}
                                     placeholder="nome@example.invalid"
-                                    title="E-mail usado pelo publicador para login Google. Vincula o usuário ao registro nos portais (confirmação, disponibilidade)."
+                                    title="E-mail de contato do publicador, sincronizado com o HG quando ativo. Pode diferir do login Google; não altere o contato só para coincidir com o login. Alguns links ainda exigem a conta vinculada."
                                 />
                             </div>
 

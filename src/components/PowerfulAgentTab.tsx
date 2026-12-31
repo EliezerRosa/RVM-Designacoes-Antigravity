@@ -395,6 +395,7 @@ export default function PowerfulAgentTab({ publishers, parts, weekParts, weekOrd
                             canSendZap={canSendZap}
                             focusedPartId={focusedPartId}
                             onPartFocus={setSelectedPartId}
+                            onOpenMyAssignments={(isAdmin || profile?.publisher_id) ? () => setShowMyAssignmentsModal(true) : undefined}
                             onSemanticControlsChange={setSemanticControls}
                             onActiveMicroUiChange={(items, request) => {
                                 setActiveMicroUis(items);

@@ -127,7 +127,7 @@ export function ZApiGroupSyncModal({ isOpen, onClose }: ZApiGroupSyncModalProps)
                 hasPhoneMismatch: true,
                 status: 'PHONE_UPDATE_NEEDED',
                 profileId: null, profileEmail: null, isVerified2FA: false,
-                hgVerified: false, inboundVerified: false, eligible: false, membershipAuthority: 'unknown',
+                hgVerified: false, inboundVerified: false, hgIdentityVerified: false, eligible: false, membershipAuthority: 'unknown',
                 selected: false,
                 matchType: 'NAME_MATCH'
             };
@@ -152,7 +152,7 @@ export function ZApiGroupSyncModal({ isOpen, onClose }: ZApiGroupSyncModalProps)
         if (!canSelectHgIdentity(target)) return;
         const groupConfirmation=target.observedGroup ? ' Confirme que "'+target.observedGroup.name+'" é o grupo de membros da congregação.' : ' Grupo de membros ainda não conferido; não será afirmada ausência.';
         const warning = target.groupMembership === 'present' ? '' : ' A divergência do grupo será alertada por Z-API ao Admin, SRVM, Ajudante e CS após aprovação; se ausente, o publicador receberá orientação para procurar SEC/CCA.';
-        if (!confirm('Confirma a aprovação individual de '+ target.publisherName+'? Confira identidade e telefone. O DAV e o banco validarão a autoridade configurada e a evidência recebida.' + groupConfirmation + warning)) {
+        if (!confirm('Confirma a aprovação individual de '+ target.publisherName+'? Confira identidade e telefone. O DAV e o banco validarão a autoridade configurada e a evidência. Se o atestado HG recente for utilizado, trata-se de liberação administrativa, não de prova de posse do WhatsApp por código.' + groupConfirmation + warning)) {
             return;
         }
 
@@ -218,7 +218,7 @@ export function ZApiGroupSyncModal({ isOpen, onClose }: ZApiGroupSyncModalProps)
                     hasPhoneMismatch: true,
                     status: 'PHONE_UPDATE_NEEDED',
                     profileId: null, profileEmail: null, isVerified2FA: false,
-                    hgVerified: false, inboundVerified: false, eligible: false, membershipAuthority: 'unknown',
+                    hgVerified: false, inboundVerified: false, hgIdentityVerified: false, eligible: false, membershipAuthority: 'unknown',
                     selected: false,
                     matchType: 'NAME_MATCH'
                 };
@@ -525,7 +525,7 @@ export function ZApiGroupSyncModal({ isOpen, onClose }: ZApiGroupSyncModalProps)
                                                     <div>
                                                         <div style={{ color: '#a7f3d0' }}>{item.profileEmail}</div>
                                                         <div style={{ fontSize: '0.76rem', color: item.isVerified2FA ? '#34d399' : '#f87171' }}>
-                                                            {item.isVerified2FA ? '✓ 2FA Ativo' : '⚠ 2FA Travado'}
+                                                            {item.isVerified2FA ? '✓ Acesso liberado' : '⚠ Acesso pendente'}
                                                         </div>
                                                     </div>
                                                 ) : (
@@ -538,6 +538,7 @@ export function ZApiGroupSyncModal({ isOpen, onClose }: ZApiGroupSyncModalProps)
                                                     {item.membershipAuthority==='hg' ? (item.hgVerified?'HG ativo: confirmado':'HG ativo: não confirmado / retido') : item.membershipAuthority==='rvm' ? 'RVM: HG não exigido' : 'Autoridade inconclusiva / retido'}
                                                 </div>
                                                 <div style={{fontSize:'0.75rem',color:'#cbd5e1'}}>WhatsApp: {item.groupMembership==='present'?'grupo atual':item.groupMembership==='absent'?'fora do grupo':'não conferido'}</div>
+                                                {item.hgIdentityVerified && <div style={{fontSize:'0.75rem',color:'#86efac'}}>Atestado HG recente: identidade e telefone confirmados (liberação administrativa).</div>}
                                                 {!item.isVerified2FA && !item.eligible && <div style={{fontSize:'0.75rem',color:'#fbbf24'}}>Sem evidência inequívoca para aprovar</div>}
                                             </td>
                                         </tr>

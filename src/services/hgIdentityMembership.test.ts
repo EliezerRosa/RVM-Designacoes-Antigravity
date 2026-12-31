@@ -90,3 +90,20 @@ test('alerta usa App de Terceiros e distingue ausência confirmada de consulta i
  assert(messages.some(text=>text.includes('Não consta Pessoa fictícia')));
  assert(messages.some(text=>text.includes('Secretário ou com o Coordenador')));
 });
+
+test('fresh server HG attestation enables only an existing individual profile, never standalone RVM',()=>{
+ const hg={...base,profileId:'fixture-uuid',inboundVerified:false,hgIdentityVerified:true};
+ assert.equal(canSelectHgIdentity(hg),true);
+ assert.equal(canSelectHgIdentity({...hg,groupMembership:'unknown'}),true);
+ for(const patch of [{profileId:null},{hgIdentityVerified:false},{eligible:false},{hgVerified:false},{membershipAuthority:'rvm',groupMembership:'present'},{membershipAuthority:'unknown'}] as const)
+  assert.equal(canSelectHgIdentity({...hg,...patch}),false);
+});
+test('HG-attestation alert clearly distinguishes administrative release from phone possession',async()=>{
+ const recipients=resolveIdentityAlertRecipients(publishers,[{publisher_id:'1'}]);
+ const calls:{phone:string;message:string}[]=[];
+ const sender=async(phone:string,message:string)=>{calls.push({phone,message});return{success:true,messageId:'mock-only'}};
+ await dispatchHgIdentityAlert('Fixture','unknown',recipients,sender,async()=>{},'00000000001','Grupo fictício','hg-attestation');
+ assert(calls.length>0);
+ assert(calls.every(c=>c.message.includes('liberação individual administrativa')&&c.message.includes('sem prova de posse')));
+ assert(!calls.some(c=>c.phone==='00000000001'));
+});

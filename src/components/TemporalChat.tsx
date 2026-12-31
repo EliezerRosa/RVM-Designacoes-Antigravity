@@ -22,7 +22,8 @@ import { specialEventService } from '../services/specialEventService';
 import { localNeedsService } from '../services/localNeedsService';
 import type { SpecialEventInput, LocalNeedsInput } from '../services/contextBuilder';
 import { supabase } from '../lib/supabase';
-import { createPermissionGate, getPermissions } from '../services/permissionService';
+import { createPermissionGate, getPermissions, canOpenAgentModal, filterAndRedactPublishers, type AgentModalName } from '../services/permissionService';
+import { resolveLiteralSubject, type SubjectTarget, type StaticSubject } from '../lib/agent/literalSubject';
 import { useAuth } from '../context/AuthContext';
 import { publisherMutationService } from '../services/publisherMutationService';
 import { useTemporalChatSemanticContext } from '../hooks/useTemporalChatSemanticContext';
@@ -30,6 +31,7 @@ import { useTemporalChatSemanticControls } from '../hooks/useTemporalChatSemanti
 import { AvailabilityChangesBanner } from './admin/AvailabilityChangesBanner';
 import { toLocalISODate } from '../utils/dateUtils';
 import { parseS89ModalCommand } from '../utils/s89ModalCommand';
+import { agentFailureMessage } from '../utils/agentFailureMessage';
 
 interface TemporalChatProps {
     publishers: Publisher[];
@@ -48,6 +50,7 @@ interface TemporalChatProps {
     canSendZap?: boolean;
     focusedPartId?: string | null;
     onPartFocus?: (partId: string) => void;
+    onOpenMyAssignments?: () => void;
     /**
      * Emitido sempre que os controles semânticos derivados (chips contextuais,
      * slash commands visíveis e ações pós-resposta da última mensagem do
@@ -87,6 +90,7 @@ export default function TemporalChat({
     canSendZap = false,
     focusedPartId = null,
     onPartFocus,
+    onOpenMyAssignments,
     onSemanticControlsChange,
     onActiveMicroUiChange
 }: TemporalChatProps) {
@@ -100,6 +104,7 @@ export default function TemporalChat({
     const chatRootRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLInputElement>(null);
     const lastCommandRef = useRef<string | null>(null);
+    const sendInFlight = useRef(false);
 
     // Wrapper: syncs both React state AND DOM input element
     const setInput = useCallback((val: string) => {
@@ -132,6 +137,8 @@ export default function TemporalChat({
     const [activeTopic, setActiveTopic] = useState('Exploração geral');
     const [interactionStage, setInteractionStage] = useState<string | null>('Consulta');
     const [lastUserPrompt, setLastUserPrompt] = useState<string>('');
+    const [pendingSubject, setPendingSubject] = useState<{text: string; weekId?: string; targets: SubjectTarget[]} | null>(null);
+    const [explicitPublisherId, setExplicitPublisherId] = useState<string | null | undefined>(undefined);
     const [proposalBusyPartId, setProposalBusyPartId] = useState<string | null>(null);
     const [proposalRejectFocusId, setProposalRejectFocusId] = useState<string | null>(null);
     const [availabilityBusy, setAvailabilityBusy] = useState(false);
@@ -329,6 +336,7 @@ export default function TemporalChat({
         parts,
         currentWeekId,
         focusedPartId,
+        explicitPublisherId: explicitPublisherId && !filterAndRedactPublishers(publishers, permissionGate.getPublisherScope()).some(p => p.id === explicitPublisherId) ? null : explicitPublisherId,
         lastUserPrompt,
         activeTopic,
         canUpdateAvailability: canExecute('UPDATE_AVAILABILITY'),
@@ -1008,119 +1016,256 @@ export default function TemporalChat({
         return null;
     };
 
+    // Closed adapter: only the already implemented UI1 operations below can
+    // be selected from a literal entity. No write or external inference.
+    const subjectModals: Partial<Record<StaticSubject, AgentModalName>> = {
+        workbook: 'workbook', events: 'events', 'local-needs': 'local_needs',
+        territories: 'territories', 'profile-links': 'profile_links',
+        'workbook-import': 'workbook_import',
+    };
+
+    const resolveSubjectForUi = (text: string) => {
+        const gate = createPermissionGate(getPermissions());
+        const scope = gate.getPublisherScope();
+        const visible = new Set(filterAndRedactPublishers(publishers, scope).map(p => p.id));
+        const result = resolveLiteralSubject({ text, currentWeekId, publishers, parts,
+            visiblePublisherIds: visible, includeAliases: scope.canSeeSensitiveData });
+        const hasWeek = !!currentWeekId && parts.some(p => p.weekId === currentWeekId);
+        const targets = result.targets.filter(target => {
+            if (target.kind === 'publisher') return gate.canAgentAction('QUERY_PUBLISHER_PROFILE');
+            if (target.kind === 'part') return !!onPartFocus && gate.canAgentAction('QUERY_WEEK_ASSIGNMENTS');
+            const modal = subjectModals[target.key];
+            if (modal) return !!onAction && gate.canAgentAction('SHOW_MODAL') && canOpenAgentModal(gate, modal).allowed;
+            switch (target.key) {
+                case 'publisher-list': return gate.canAgentAction('QUERY_PUBLISHER_LIST');
+                case 's140': return hasWeek && gate.canAgentAction('VIEW_S140');
+                case 'week-assignments': return hasWeek && gate.canAgentAction('QUERY_WEEK_ASSIGNMENTS');
+                case 'vacant-parts': return hasWeek && gate.canAgentAction('QUERY_VACANT_PARTS');
+                case 'my-assignments': return !!onOpenMyAssignments;
+                case 'monthly-reports': return gate.canViewTab('monthly-reports');
+                default: return false;
+            }
+        });
+        return {...result, targets};
+    };
+
+    const appendLocalSubjectMessage = async (content: string) => {
+        if (!sessionId) return;
+        const msg: ChatMessage = { role: 'assistant', content, timestamp: new Date(),
+            weekId: currentWeekId, modelUsed: 'deterministic/local' };
+        try { await chatHistoryService.addMessage(sessionId, msg); }
+        catch { console.warn('[TemporalChat] Histórico local indisponível.'); }
+        setMessages(prev => [...prev, msg]);
+        onModelChange?.('deterministic/local');
+    };
+
+    const executeSubject = async (target: SubjectTarget) => {
+        if (target.kind === 'part') {
+            onPartFocus?.(target.key);
+            await appendLocalSubjectMessage(target.label + ' em foco. Nenhuma alteração realizada.');
+            return;
+        }
+        if (target.kind === 'static' && target.key === 'my-assignments') {
+            onOpenMyAssignments?.();
+            await appendLocalSubjectMessage('Abrindo minhas designações. Nenhuma mensagem enviada.');
+            return;
+        }
+        if (target.kind === 'static' && target.key === 'monthly-reports') {
+            await appendLocalSubjectMessage('O relatório S-4 está na aba Relatório Mensal, opção Novo (S-4). Nenhum relatório enviado.');
+            return;
+        }
+        let action: AgentAction | undefined;
+        if (target.kind === 'publisher') {
+            setExplicitPublisherId(target.key);
+            action = { type: 'QUERY_PUBLISHER_PROFILE', params: { publisherId: target.key }, description: target.label };
+        } else {
+            const modal = subjectModals[target.key];
+            if (modal) action = { type: 'SHOW_MODAL', params: { modal }, description: target.label };
+            else if (target.key === 'publisher-list') action = { type: 'QUERY_PUBLISHER_LIST', params: {}, description: target.label };
+            else if (target.key === 'week-assignments') action = { type: 'QUERY_WEEK_ASSIGNMENTS', params: {weekId: currentWeekId}, description: target.label };
+            else if (target.key === 'vacant-parts') action = { type: 'QUERY_VACANT_PARTS', params: {weekId: currentWeekId}, description: target.label };
+            else if (target.key === 's140') action = { type: 'VIEW_S140', params: {weekId: currentWeekId}, description: target.label };
+        }
+        if (!action) { await appendLocalSubjectMessage('Não há uma operação disponível para este assunto nesta aba.'); return; }
+        try {
+            const result = await agentActionService.executeAction(action, parts, publishers, historyRecords, currentWeekId);
+            if (result.success && action.type === 'SHOW_MODAL') onAction?.(result);
+            if (result.success && action.type === 'VIEW_S140' && currentWeekId) await handleShareS140(currentWeekId, true);
+            // These actions are read/open only; do not force parent reload.
+            await appendLocalSubjectMessage(result.success ? result.message : 'Não foi possível consultar ou abrir este assunto. Confira os dados e permissões.');
+        } catch {
+            await appendLocalSubjectMessage('Não foi possível consultar ou abrir este assunto. Nenhuma ação de escrita foi iniciada.');
+        }
+    };
+
+    const chooseSubject = async (target: SubjectTarget) => {
+        if (!pendingSubject || sendInFlight.current || isLoading) return;
+        sendInFlight.current = true;
+        setIsLoading(true);
+        try {
+            const current = resolveSubjectForUi(pendingSubject.text);
+            const valid = pendingSubject.weekId === currentWeekId && !current.needsMoreDetail && current.targets.find(t => t.kind === target.kind && t.key === target.key && t.label === target.label);
+            setPendingSubject(null);
+            if (!valid) {
+                await appendLocalSubjectMessage('O contexto ou as permissões mudaram. Digite o assunto novamente.');
+                return;
+            }
+            await executeSubject(valid);
+        } finally {
+            sendInFlight.current = false;
+            setIsLoading(false);
+        }
+    };
+
     const sendMessage = async (overrideInput?: string, audioData?: { mimeType: string, data: string }) => {
         // Safety check: Ensure overrideInput is a string and not a PointerEvent or other object
         const finalOverride = typeof overrideInput === 'string' ? overrideInput : undefined;
         const textToSend = finalOverride || inputRef.current?.value?.trim() || input.trim();
 
         // Return only if no text AND no audio is present
-        if ((!textToSend && !audioData) || !sessionId || isLoading) return;
-
-        if (textToSend) {
-            setLastUserPrompt(textToSend);
-            setActiveTopic(inferTopicFromText(textToSend));
-        }
-        setInteractionStage('Processando');
-
-        const isPureAudio = audioData && !textToSend;
-
-        // Para texto normal, mostrar mensagem do usuário imediatamente
-        if (!isPureAudio) {
-            const userMsg: ChatMessage = {
-                role: 'user',
-                content: textToSend,
-                timestamp: new Date(),
-                weekId: currentWeekId,
-            };
-            await chatHistoryService.addMessage(sessionId, userMsg);
-            setMessages(prev => [...prev, userMsg]);
-
-            // ─────────────────────────────────────────────────────────────────
-            // FAST-PATH: detecção determinística pré-LLM (anti-alucinação)
-            // Se o texto bate em padrão inequívoco de consulta, executa a
-            // action direto sem chamar IA. Resposta instantânea + zero alucinação.
-            // ─────────────────────────────────────────────────────────────────
-            const s89Command = parseS89ModalCommand(textToSend, currentWeekId);
-            if (s89Command) {
-                const weekId = s89Command.weekId;
-                const allowed = canSendZap && !!weekId && parts.some(p => p.weekId === weekId);
-                const content = !canSendZap ? 'Acesso à ferramenta S-89 não autorizado.'
-                    : s89Command.error || (!allowed ? 'Semana não encontrada.' : 'Abrindo o modal S-89. Nenhuma mensagem foi enviada.');
-                const assistantMsg: ChatMessage = { role: 'assistant', content, timestamp: new Date(), weekId, modelUsed: 'deterministic/local' };
-                await chatHistoryService.addMessage(sessionId, assistantMsg);
-                setMessages(prev => [...prev, assistantMsg]);
-                if (allowed) onAction?.({ success: true, message: content, data: { weekId, openModal: true }, actionType: 'SEND_S89' });
-                if (!overrideInput) { setInputRaw(''); if (inputRef.current) inputRef.current.value = ''; }
-                setIsLoading(false);
-                setInteractionStage(null);
+        if ((!textToSend && !audioData) || !sessionId || isLoading || sendInFlight.current) return;
+        if (pendingSubject && !audioData) {
+            const option = /^(?:op(?:ção|cao)\s+)?(\d+)$/i.exec(textToSend.trim());
+            if (option) {
+                const target = pendingSubject.targets[Number(option[1])-1];
+                if (target) await chooseSubject(target);
+                else await appendLocalSubjectMessage('Selecione uma das opções disponíveis.');
+                if (!overrideInput) setInput('');
                 return;
             }
-            const deterministicAction = detectDeterministicQueryIntent(textToSend);
-            if (deterministicAction) {
-                console.log('[TemporalChat] Fast-path determinístico:', deterministicAction.type);
-                try {
-                    const history = partsToHistoryRecords(parts);
-                    const result = await agentActionService.executeAction(
-                        deterministicAction, parts, publishers, history, currentWeekId
-                    );
-                    const isQueryAction = result.actionType?.startsWith('QUERY_');
-                    const feedbackContent = result.success
-                        ? (isQueryAction ? result.message : `✅ ${result.message}`)
-                        : `⚠️ ${result.message}`;
-                    const assistantMsg: ChatMessage = {
-                        role: 'assistant',
-                        content: feedbackContent,
-                        timestamp: new Date(),
-                        weekId: currentWeekId,
-                        modelUsed: 'deterministic/local',
-                    };
+            setPendingSubject(null);
+            if (/^(cancelar|nenhuma)$/i.test(textToSend.trim())) {
+                await appendLocalSubjectMessage('Escolha cancelada. Nenhuma ação realizada.');
+                if (!overrideInput) setInput('');
+                return;
+            }
+        }
+        setExplicitPublisherId(undefined);
+        // React state alone does not protect the gap before a render/await.
+        sendInFlight.current = true;
+        setIsLoading(true);
+        try {
+
+            if (textToSend) {
+                setLastUserPrompt(textToSend);
+                setActiveTopic(inferTopicFromText(textToSend));
+            }
+            setInteractionStage('Processando');
+
+            const isPureAudio = audioData && !textToSend;
+
+            // Para texto normal, mostrar mensagem do usuário imediatamente
+            if (!isPureAudio) {
+                const userMsg: ChatMessage = {
+                    role: 'user',
+                    content: textToSend,
+                    timestamp: new Date(),
+                    weekId: currentWeekId,
+                };
+                await chatHistoryService.addMessage(sessionId, userMsg);
+                setMessages(prev => [...prev, userMsg]);
+
+                // ─────────────────────────────────────────────────────────────────
+                // FAST-PATH: detecção determinística pré-LLM (anti-alucinação)
+                // Se o texto bate em padrão inequívoco de consulta, executa a
+                // action direto sem chamar IA. Resposta instantânea + zero alucinação.
+                // ─────────────────────────────────────────────────────────────────
+                const s89Command = parseS89ModalCommand(textToSend, currentWeekId);
+                if (s89Command) {
+                    const weekId = s89Command.weekId;
+                    const allowed = canSendZap && !!weekId && !s89Command.error && parts.some(p => p.weekId === weekId) && !!onAction;
+                    const content = !canSendZap ? 'Acesso à ferramenta S-89 não autorizado.'
+                        : s89Command.error || (!allowed ? 'Os dados da semana ainda não estão disponíveis. Atualize e tente novamente. Nenhuma mensagem foi enviada.' : 'Abrindo o modal S-89. Nenhuma mensagem foi enviada.');
+                    const assistantMsg: ChatMessage = { role: 'assistant', content, timestamp: new Date(), weekId, modelUsed: 'deterministic/local' };
                     await chatHistoryService.addMessage(sessionId, assistantMsg);
                     setMessages(prev => [...prev, assistantMsg]);
-                    if (result.success && onAction) onAction(result);
-                    if (result.success && onModelChange) onModelChange('deterministic/local');
+                    if (allowed) onAction?.({ success: true, message: content, data: { weekId, openModal: true }, actionType: 'SEND_S89' });
+                    onModelChange?.('deterministic/local');
+                    if (!overrideInput) { setInputRaw(''); if (inputRef.current) inputRef.current.value = ''; }
                     setIsLoading(false);
                     setInteractionStage(null);
                     return;
-                } catch (e) {
-                    console.warn('[TemporalChat] Fast-path falhou, caindo para LLM:', e);
-                    // continua para fluxo LLM normal
+                }
+                const subject = !audioData ? resolveSubjectForUi(textToSend) : null;
+                if (subject?.recognized) {
+                    // Clear implicit fuzzy focus while the user is choosing.
+                    setExplicitPublisherId(null);
+                    if (subject.needsMoreDetail) {
+                        await appendLocalSubjectMessage('Há correspondências indistinguíveis. Informe um nome ou parte mais específico, pela ficha ou apostila.');
+                    } else if (!subject.targets.length) {
+                        await appendLocalSubjectMessage('Não há correspondência disponível no contexto e nas permissões atuais. Confira a semana ou o cadastro.');
+                    } else if (subject.targets.length === 1) {
+                        await executeSubject(subject.targets[0]);
+                    } else {
+                        setPendingSubject({text:textToSend, weekId: currentWeekId, targets:subject.targets});
+                        await appendLocalSubjectMessage('Qual dessas opções corresponde ao que você deseja consultar?');
+                    }
+                    if (!overrideInput) setInput('');
+                    setInteractionStage(null);
+                    return;
+                }
+                const deterministicAction = detectDeterministicQueryIntent(textToSend);
+                if (deterministicAction) {
+                    console.log('[TemporalChat] Fast-path determinístico:', deterministicAction.type);
+                    try {
+                        const history = partsToHistoryRecords(parts);
+                        const result = await agentActionService.executeAction(
+                            deterministicAction, parts, publishers, history, currentWeekId
+                        );
+                        const isQueryAction = result.actionType?.startsWith('QUERY_');
+                        const feedbackContent = result.success
+                            ? (isQueryAction ? result.message : `✅ ${result.message}`)
+                            : `⚠️ ${result.message}`;
+                        const assistantMsg: ChatMessage = {
+                            role: 'assistant',
+                            content: feedbackContent,
+                            timestamp: new Date(),
+                            weekId: currentWeekId,
+                            modelUsed: 'deterministic/local',
+                        };
+                        await chatHistoryService.addMessage(sessionId, assistantMsg);
+                        setMessages(prev => [...prev, assistantMsg]);
+                        if (result.success && onAction) onAction(result);
+                        if (result.success && onModelChange) onModelChange('deterministic/local');
+                        setIsLoading(false);
+                        setInteractionStage(null);
+                        return;
+                    } catch (e) {
+                        console.warn('[TemporalChat] Fast-path falhou, caindo para LLM:', e);
+                        // continua para fluxo LLM normal
+                    }
+                }
+            } else {
+                // Para áudio puro: mostrar indicador temporário e logar no audit_log
+                const tempMsg: ChatMessage = {
+                    role: 'user',
+                    content: '🎤 Processando comando de voz...',
+                    timestamp: new Date(),
+                };
+                setMessages(prev => [...prev, tempMsg]);
+
+                // Logar silenciosamente no audit_log
+                try {
+                    await supabase.from('audit_log').insert([{
+                        operation: 'AGENT_VOICE_INPUT',
+                        table_name: 'temporal_chat',
+                        user_id: null,
+                        old_data: null,
+                        new_data: {
+                            mimeType: audioData.mimeType,
+                            dataLength: audioData.data.length,
+                            timestamp: new Date().toISOString()
+                        }
+                    }]);
+                } catch (err) {
+                    console.warn('[TemporalChat] Failed to log audio input to audit_log:', err);
                 }
             }
-        } else {
-            // Para áudio puro: mostrar indicador temporário e logar no audit_log
-            const tempMsg: ChatMessage = {
-                role: 'user',
-                content: '🎤 Processando comando de voz...',
-                timestamp: new Date(),
-            };
-            setMessages(prev => [...prev, tempMsg]);
 
-            // Logar silenciosamente no audit_log
-            try {
-                await supabase.from('audit_log').insert([{
-                    operation: 'AGENT_VOICE_INPUT',
-                    table_name: 'temporal_chat',
-                    user_id: null,
-                    old_data: null,
-                    new_data: {
-                        mimeType: audioData.mimeType,
-                        dataLength: audioData.data.length,
-                        timestamp: new Date().toISOString()
-                    }
-                }]);
-            } catch (err) {
-                console.warn('[TemporalChat] Failed to log audio input to audit_log:', err);
+            if (!overrideInput) {
+                setInputRaw('');
+                if (inputRef.current) inputRef.current.value = '';
             }
-        }
-
-        if (!overrideInput) {
-            setInputRaw('');
-            if (inputRef.current) inputRef.current.value = '';
-        }
-        setIsLoading(true);
-
-
-        try {
             // Check if agent is configured
             if (!isAgentConfigured()) {
                 const errorMsg: ChatMessage = {
@@ -1203,8 +1348,10 @@ export default function TemporalChat({
                 return noUuid.replace(/\n{3,}/g, '\n\n').trim();
             };
 
-            // Base message from agent
-            let rawContent = response.success ? response.message : `❌ Erro: ${response.error}`;
+            // Never render a transport stack. A failed request has no
+            // executable actions and is never automatically retried.
+            let rawContent = response.success ? response.message
+                : agentFailureMessage(response.error) + ' Nenhuma ação do agente foi executada nesta solicitação.';
 
             // === TRANSCRIÇÃO: Extrair texto falado pelo usuário ===
             let transcribedText: string | null = null;
@@ -1260,7 +1407,7 @@ export default function TemporalChat({
             }
 
             const cleanedContent = stripJsonBlocks(rawContent);
-            const actionTypes = (response.actions?.length ? response.actions : response.action ? [response.action] : []).map(action => action.type);
+            const actionTypes = response.success ? (response.actions?.length ? response.actions : response.action ? [response.action] : []).map(action => action.type) : [];
             setInteractionStage(inferStageFromActions(actionTypes));
 
             if (cleanedContent.trim() !== '') {
@@ -1278,6 +1425,14 @@ export default function TemporalChat({
                 if (isPureAudio && response.success) {
                     speakText(cleanedContent);
                 }
+            }
+
+            if (!response.success) {
+                setInteractionStage('Erro');
+                // Restore only the text supplied by the user, and never replay
+                // the command or an action automatically.
+                if (!overrideInput && !isPureAudio) setInput(textToSend);
+                return;
             }
 
             if (response.isFallback) {
@@ -1485,13 +1640,10 @@ export default function TemporalChat({
                 setMessages(prev => [...prev, rateLimitMsg]);
             } else {
                 setInteractionStage('Erro');
-                const isTimeout = /504|timeout|FUNCTION_INVOCATION/i.test(errorMessage);
-                const isNetwork = /fetch|network|failed to fetch/i.test(errorMessage);
-                const friendlyMessage = isTimeout
-                    ? '⏱️ O servidor demorou demais para responder. Tente novamente — se o problema persistir, simplifique o pedido.'
-                    : isNetwork
-                    ? '🌐 Erro de conexão. Verifique sua internet e tente novamente.'
-                    : '❌ Erro inesperado. Tente novamente.';
+                // An exception here may occur after an action started. Do not
+                // restore the command or invite a blind re-send.
+                const friendlyMessage = agentFailureMessage(errorMessage)
+                    + ' Se uma operação já foi iniciada, confira seu resultado antes de repetir.';
                 const errorMsg: ChatMessage = {
                     role: 'assistant',
                     content: friendlyMessage,
@@ -1502,6 +1654,7 @@ export default function TemporalChat({
                 console.debug('[TemporalChat] Detalhe técnico do erro:', errorMessage);
             }
         } finally {
+            sendInFlight.current = false;
             setIsLoading(false);
             // Auto-focus input after response
             setTimeout(() => inputRef.current?.focus(), 50);
@@ -1751,6 +1904,22 @@ export default function TemporalChat({
                         />
                     </div>
                 ))}
+                {pendingSubject && (
+                    <fieldset aria-label="Escolha a correspondência" style={{border:'1px solid #CBD5E1', borderRadius:8, margin:'8px 0', padding:8, maxHeight:260, overflowY:'auto'}}>
+                        <legend>Escolha uma opção</legend>
+                        {pendingSubject.targets.map((target, i) => (
+                            <button type="button" key={target.kind + ':' + target.key} disabled={isLoading}
+                                style={{display:'block', width:'100%', margin:'5px 0', padding:'8px 12px', textAlign:'left'}}
+                                onClick={() => void chooseSubject(target)}>
+                                {i+1}. {target.label}
+                            </button>
+                        ))}
+                        <button type="button" disabled={isLoading} onClick={() => {
+                            setPendingSubject(null);
+                            void appendLocalSubjectMessage('Escolha cancelada. Nenhuma ação realizada.');
+                        }}>Cancelar</button>
+                    </fieldset>
+                )}
                 {isLoading && (
                     <div style={{ marginBottom: '8px', color: '#9CA3AF' }}>
                         <span>🤖 Pensando...</span>

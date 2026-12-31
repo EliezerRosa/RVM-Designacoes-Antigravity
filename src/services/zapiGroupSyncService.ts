@@ -40,6 +40,7 @@ export interface ReconciliationItem {
     selected: boolean;
     hgVerified: boolean;
     inboundVerified: boolean;
+    hgIdentityVerified?: boolean;
     eligible: boolean;
     groupMembership: GroupMembership;
     membershipAuthority: MembershipAuthority;
@@ -409,6 +410,7 @@ export const zapiGroupSyncService = {
                 selected,
                 hgVerified: candidate?.hg_verified === true,
                 inboundVerified: candidate?.inbound_verified === true,
+                hgIdentityVerified: candidate?.hg_identity_verified === true,
                 eligible: candidate?.eligible === true,
                 membershipAuthority: candidate?.membership_authority || 'unknown',
                 groupMembership: cleanP && observedGroup ? 'present' : 'unknown',
@@ -421,9 +423,9 @@ export const zapiGroupSyncService = {
         const exactGroupPhones = new Set(participants.map(p => normalizeIdentityPhone(p.phone)).filter(Boolean));
         const existingExact = new Set(items.filter(i => i.matchType === 'EXACT_PHONE' && !i.hasPhoneMismatch).map(i=>i.publisherId));
         for (const candidate of candidates) {
-            // A ampliação é restrita a perfis existentes, pendentes e com prova de entrada.
+            // A ampliação é restrita a perfis existentes, pendentes e com prova de entrada ou atestado HG recente.
             // Pré-aprovações antigas e cadastro de novos usuários não são ampliados.
-            if (candidate.membership_authority !== 'hg' || !candidate.profile_id || !candidate.hg_verified || !candidate.inbound_verified || existingExact.has(candidate.publisher_id)) continue;
+            if (candidate.membership_authority !== 'hg' || !candidate.profile_id || !candidate.hg_verified || (!candidate.inbound_verified && !candidate.hg_identity_verified) || existingExact.has(candidate.publisher_id)) continue;
             const pub = (pubs || []).find(p => String(p.id) === String(candidate.publisher_id));
             const prof = (profiles || []).find(f => f.id === candidate.profile_id);
             if (!pub || !prof || prof.whatsapp_verified === true) continue;
@@ -437,7 +439,8 @@ export const zapiGroupSyncService = {
                 rvmPhone, rvmDispPhone:formatPhoneDisplay(cleanPhone), hasPhoneMismatch:false,
                 matchType:'EXACT_PHONE', profileId:candidate.profile_id, profileEmail:prof.email || null,
                 isVerified2FA:false, hasRespondedLink:respondedPubIds.has(candidate.publisher_id),
-                status:'PENDING_2FA',selected:false,hgVerified:true,inboundVerified:true,
+                status:'PENDING_2FA',selected:false,hgVerified:true,inboundVerified:candidate.inbound_verified===true,
+                hgIdentityVerified:candidate.hg_identity_verified===true,
                 eligible:candidate.eligible === true,membershipAuthority:'hg',groupMembership:groupChecked && observedGroup ? 'absent' : 'unknown',observedGroup,
             });
         }
@@ -473,6 +476,7 @@ export const zapiGroupSyncService = {
             result.errors.push('Vínculo ou telefone não inequívoco. Revise o cadastro antes de aprovar.');
             return result;
         }
+        let approvalEvidenceSource: 'hg-attestation' | undefined;
         const approved = await runGovernanceApproveWhatsAppIdentity({ publisherId: item.publisherId, profileId: item.profileId, phone: item.cleanPhone }, actor, { confirmed }, async (input) => {
             const {data,error}=await supabase.rpc('admin_reconcile_whatsapp_identity',{
                 p_publisher_id:input.publisherId,p_profile_id:input.profileId,p_phone:input.phone,
@@ -481,6 +485,7 @@ export const zapiGroupSyncService = {
             if(error)throw new Error(error.message);
             if(!data?.success || data.publisher_id!==input.publisherId || (data.profile_id??null)!==input.profileId || data.membership_authority!==item.membershipAuthority ||
                 !['verified','already_verified','preapproved'].includes(data.status)) throw new Error(data?.error || 'Resultado da identidade ou autoridade divergente.');
+            approvalEvidenceSource = data.evidence_source==='hg-attestation' ? 'hg-attestation' : undefined;
             return {status:data.status,publisherId:data.publisher_id,profileId:data.profile_id??null};
         });
         if (!approved.ok || !approved.data) result.errors.push(approved.error || 'Aprovação rejeitada pelo banco.');
@@ -503,7 +508,7 @@ export const zapiGroupSyncService = {
                             }
                         }
                     } catch { /* unknown, not absent */ }
-                    const alert = await notifyHgIdentityDiscrepancy(item.publisherId, item.publisherName || 'Publicador', currentGroup, item.cleanPhone, currentGroupName);
+                    const alert = await notifyHgIdentityDiscrepancy(item.publisherId, item.publisherName || 'Publicador', currentGroup, item.cleanPhone, currentGroupName, approvalEvidenceSource);
                     result.alertWarnings = alert.warnings;
                     result.alertsSent = alert.sent;
                 } catch {

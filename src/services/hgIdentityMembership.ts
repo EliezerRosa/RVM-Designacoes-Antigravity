@@ -5,6 +5,7 @@ export interface HgIdentityCandidate {
   profile_id: string | null;
   hg_verified: boolean;
   inbound_verified: boolean;
+  hg_identity_verified?: boolean;
   eligible: boolean;
   membership_authority: MembershipAuthority;
 }
@@ -32,12 +33,13 @@ export function observeGroupMembership(phone:string,participants:ReadonlyArray<{
   return normalized.every(Boolean)?'absent':'unknown';
 }
 export function canSelectHgIdentity(row: {
-  publisherId: string | null; hgVerified: boolean; inboundVerified: boolean; eligible: boolean;
+  publisherId: string | null; profileId?: string | null; hgVerified: boolean; inboundVerified: boolean; hgIdentityVerified?: boolean; eligible: boolean;
   membershipAuthority: MembershipAuthority; groupMembership: GroupMembership;
   matchType: string; hasPhoneMismatch: boolean; isVerified2FA: boolean;
 }): boolean {
   const authorityOk = row.membershipAuthority === 'hg' ? row.hgVerified === true : row.membershipAuthority === 'rvm' && row.groupMembership === 'present';
-  return !!row.publisherId && authorityOk && row.inboundVerified === true && row.eligible === true &&
+  const evidenceOk = row.inboundVerified === true || (row.membershipAuthority === 'hg' && !!row.profileId && row.hgIdentityVerified === true);
+  return !!row.publisherId && authorityOk && evidenceOk && row.eligible === true &&
     row.matchType === 'EXACT_PHONE' && !row.hasPhoneMismatch && !row.isVerified2FA;
 }
 type Publisher = {id:string; data?: {funcao?:string;phone?:string;contact_phone?:string;isServing?:boolean}};
@@ -78,12 +80,13 @@ export async function dispatchHgIdentityAlert(
   send:(phone:string, message:string)=>Promise<{success:boolean;messageId?:string;error?:string}>,
   log:(phone:string,status:string,messageId?:string,kind?:'leadership'|'publisher')=>Promise<void>,
   publisherPhone?:string,
-  groupName?:string
+  groupName?:string, evidenceSource?: 'hg-attestation'
 ): Promise<{sent:number;warnings:string[]}>{
   if(group==='present')return {sent:0,warnings:[]};
   const warnings=recipients.missing.map(r=>'Destinatário não localizado: '+r);
   const groupLabel=groupName?.trim() ? 'grupo "'+groupName.trim()+'" no WhatsApp' : 'grupo WhatsApp da congregação';
-  const msg='Nosso App - RVM | Governança de identidade\n'+name+': Já cadastrado(a) no App de Terceiros; aprovação individual 2FA efetuada com evidência de identidade e telefone. '+
+  const msg='Nosso App - RVM | Governança de identidade\n'+name+': Já cadastrado(a) no App de Terceiros; '+
+    (evidenceSource==='hg-attestation'?'liberação individual administrativa efetuada com identidade e telefone confirmados no App de Terceiros, sem prova de posse do WhatsApp por código. ':'aprovação individual 2FA efetuada com evidência de identidade e telefone. ')+
     (group==='absent'?'Não consta '+name+' no '+groupLabel+'.':'Não foi possível confirmar se '+name+' consta no '+groupLabel+'.')+
     ' Cadastro no App de Terceiros prevaleceu na aceitação do cadastro para designações na RVM. Favor conferir a composição do grupo; nenhuma alteração no cadastro congregacional ou grupo foi realizada.';
   let sent=0;

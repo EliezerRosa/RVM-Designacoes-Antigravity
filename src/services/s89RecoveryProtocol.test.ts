@@ -11,6 +11,10 @@ const stamp='2026-12-31T12:00:00.000Z';
 const part=(id:string,funcao:'Titular'|'Ajudante',extra:Partial<WorkbookPart>={})=>({id,funcao,weekId:'2027-01-11',tituloParte:'6. Explicando suas crenças',tipoParte:'Explicando suas crenças',modalidade:'Demonstração',status:'DESIGNADA',isSubstitution:true,resolvedPublisherId:id,updatedAt:stamp,...extra} as WorkbookPart);
 
 test('S89 current command is UI-only, exact date and validation',()=>{
+    assert.deepEqual(parseS89ModalCommand('S-89','2027-01-11'),{weekId:'2027-01-11'});
+    assert.deepEqual(parseS89ModalCommand('  s89  ','2027-01-11'),{weekId:'2027-01-11'});
+    assert.match(parseS89ModalCommand('S-89')!.error!,/Selecione a semana/);
+    assert.equal(parseS89ModalCommand('o que significa S-89?','2027-01-11'),null);
     assert.deepEqual(parseS89ModalCommand('Enviar S-89 da semana de 13/01/2027'),{weekId:'2027-01-11'});
     assert.deepEqual(parseS89ModalCommand('abrir s89','2027-01-11'),{weekId:'2027-01-11'});
     assert.match(parseS89ModalCommand('Enviar S-89 da semana de 31/02/2027')!.error!,/inválida/);

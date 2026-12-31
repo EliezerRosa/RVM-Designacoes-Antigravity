@@ -546,7 +546,7 @@ export function PublisherFormLinkManager({ adminEmail }: { adminEmail?: string }
                     🛡️ <strong>Blindagem de Segurança Ativa:</strong> Links vinculados a um titular exigem login com Conta Google correspondente. A identidade teocrática de auditoria é travada no servidor, impedindo qualquer alteração fraudulenta de parâmetro.
                 </p>
                 <p style={{ margin: '4px 0 0', fontSize: '11px', color: '#94A3B8' }}>
-                    Caso o titular ainda não tenha e-mail registrado, o sistema realizará a amarração automática na primeira autenticação Google (First-Access Binding).
+                    O link usa o e-mail de contato cadastrado como conta autorizada; se o login Google for diferente, o acesso a esse link pode ser bloqueado. Sem e-mail registrado, o sistema mantém a amarração na primeira autenticação Google.
                 </p>
             </div>
 
@@ -753,7 +753,7 @@ function TokenRow({
                         <div style={{ fontSize: '11px', color: '#0F766E', marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '5px' }}>
                             <span>🛡️ <strong>Vínculo Seguro:</strong></span>
                             {token.boundEmail ? (
-                                <span>Conta Google: <strong style={{ color: '#047857' }}>{token.boundEmail}</strong></span>
+                                <span>E-mail vinculado ao link: <strong style={{ color: '#047857' }}>{token.boundEmail}</strong></span>
                             ) : (
                                 <span style={{ color: '#B45309' }}>Aguardando 1º acesso Google (First-Access Binding)</span>
                             )}

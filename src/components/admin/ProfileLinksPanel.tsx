@@ -281,7 +281,7 @@ export function ProfileLinksPanel() {
                                             <strong>{l.publisher_name || '?'}</strong>
                                             <span style={{ color: '#64748b', fontSize: '0.75rem' }}> (id {l.publisher_id})</span>
                                             {l.publisher_email && l.publisher_email !== l.email && (
-                                                <span title="Email do publicador difere do email do Google" style={{ marginLeft: 4, color: '#d97706' }}>⚠️</span>
+                                                <span title="E-mail de contato difere do login Google; podem ser distintos. Confira o vínculo sem substituir o contato." style={{ marginLeft: 4, color: '#d97706' }}>⚠️</span>
                                             )}
                                         </span>
                                     ) : (
@@ -326,7 +326,7 @@ export function ProfileLinksPanel() {
                 </table>
             )}
             <p style={{ color: '#64748b', fontSize: '0.75rem', marginTop: '0.75rem' }}>
-                Vínculo automático tenta primeiro <strong>e-mail</strong> (Google ↔ <code>publishers.email</code>) e depois <strong>nome</strong>. Use esta tela quando o automático falhar (homônimos, e-mail vazio, etc.).
+                Vínculo automático exige identidade confirmada e correspondência inequívoca. O e-mail Google de login pode ser diferente do e-mail de contato; não crie outra conta nem substitua o contato só por essa diferença. Use revisão administrativa quando necessário.
             </p>
         </div>
     );

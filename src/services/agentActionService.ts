@@ -2222,17 +2222,19 @@ export const agentActionService = {
                 }
 
                 case 'QUERY_PUBLISHER_PROFILE': {
-                    const { publisherName: profPub } = action.params;
-                    if (!profPub) {
-                        return { success: false, message: 'Parâmetro publisherName é obrigatório.', actionType: 'QUERY_PUBLISHER_PROFILE' };
+                    const { publisherName: profPub, publisherId: exactPublisherId } = action.params;
+                    if (!profPub && !exactPublisherId) {
+                        return { success: false, message: 'Identifique o publicador antes de consultar.', actionType: 'QUERY_PUBLISHER_PROFILE' };
                     }
 
                     const normP = (s: any) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
-                    const pub = scopedPublishers.find(p => normP(p.name) === normP(profPub))
-                        || scopedPublishers.find(p => normP(p.name).includes(normP(profPub)) || normP(profPub).includes(normP(p.name)));
+                    const pub = exactPublisherId
+                        ? scopedPublishers.find(p => p.id === exactPublisherId)
+                        : scopedPublishers.find(p => normP(p.name) === normP(profPub))
+                            || scopedPublishers.find(p => normP(p.name).includes(normP(profPub)) || normP(profPub).includes(normP(p.name)));
 
                     if (!pub) {
-                        return { success: false, message: `Publicador "${profPub}" não encontrado ou fora do seu escopo de acesso.`, actionType: 'QUERY_PUBLISHER_PROFILE' };
+                        return { success: false, message: 'Publicador não encontrado ou fora do seu escopo de acesso.', actionType: 'QUERY_PUBLISHER_PROFILE' };
                     }
 
                     const genderLabel = pub.gender === 'brother' ? '👨 Irmão' : '👩 Irmã';
@@ -2253,8 +2255,8 @@ export const agentActionService = {
                     if (pub.privilegesBySection?.canParticipateInMinistry === false) restrictions.push('Bloq.FSM');
                     if (pub.privilegesBySection?.canParticipateInLife === false) restrictions.push('Bloq.NVC');
 
-                    const parents = publishers.filter(p => pub.parentIds?.includes(p.id));
-                    const children = publishers.filter(p => p.parentIds?.includes(pub.id));
+                    const parents = scopedPublishers.filter(p => pub.parentIds?.includes(p.id));
+                    const children = scopedPublishers.filter(p => p.parentIds?.includes(pub.id));
                     const aliases = (pub as any).aliases?.join(', ') || '—';
                     const avMode = (pub.availability as any)?.mode || 'available';
                     const avLabel = avMode === 'always' ? 'Sempre disponível' : avMode === 'never' ? 'Nunca disponível' : `Modo: ${avMode}`;
