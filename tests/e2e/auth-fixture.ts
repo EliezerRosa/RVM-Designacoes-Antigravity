@@ -30,13 +30,14 @@ function restRows(route: Route, rows: unknown[]) {
 }
 export interface FixtureOptions {
   verified?: boolean;
+  portalAuth?: 'valid' | 'verification_required' | 'identity_mismatch' | 'admin';
   rateLimitAfter?: number;
   authMode?: 'google_oauth' | 'google_whatsapp_2fa' | 'flexible';
 }
 export async function installAuthFixture(context: BrowserContext, options: FixtureOptions = {}) {
   let verified = options.verified ?? true;
   const mode = options.authMode ?? 'google_oauth';
-  const stats = { oauth: 0, requests2fa: 0, verifies2fa: 0, assignments: 0, ownProfile: 0, blockedOutside: 0, rawDenied: 0, otpInTelemetry: 0, clientOtpEvents: 0 };
+  const stats = { portalChecks: 0, oauth: 0, requests2fa: 0, verifies2fa: 0, assignments: 0, ownProfile: 0, blockedOutside: 0, rawDenied: 0, otpInTelemetry: 0, clientOtpEvents: 0 };
   let issued = false;
   // A local-only fixture. No real OTP, Google identity, or data is accessed.
   await context.routeWebSocket('**/*', ws => ws.close());
@@ -52,7 +53,9 @@ export async function installAuthFixture(context: BrowserContext, options: Fixtu
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
     if (u.pathname === '/auth/v1/authorize') {
       stats.oauth++;
-      const location = FIXTURE_ORIGIN+'/#access_token='+encodeURIComponent(token())+
+      const redirected = new URL(u.searchParams.get('redirect_to') || FIXTURE_ORIGIN);
+      const returnUrl = redirected.origin === FIXTURE_ORIGIN ? redirected.origin + redirected.pathname + redirected.search : FIXTURE_ORIGIN+'/';
+      const location = returnUrl+'#access_token='+encodeURIComponent(token())+
         '&refresh_token=synthetic-refresh&token_type=bearer&expires_in=3600';
       return route.fulfill({status:302,headers:{...headers,location}});
     }
@@ -61,7 +64,7 @@ export async function installAuthFixture(context: BrowserContext, options: Fixtu
     if (u.pathname === '/auth/v1/token') return respond(route,{error:'invalid_grant',error_description:'fixture expired'},400);
     if (u.pathname === '/rest/v1/profiles') {
       stats.ownProfile++;
-      return restRows(route,[{...baseProfile,whatsapp_verified:verified}]);
+      return restRows(route,[{...baseProfile,role:options.portalAuth==='admin'?'admin':baseProfile.role,whatsapp_verified:verified}]);
     }
     if (u.pathname === '/rest/v1/app_settings') {
       return restRows(route,u.searchParams.get('key') === 'eq.auth_system_mode' ? [{value:mode}] : []);
@@ -79,6 +82,15 @@ export async function installAuthFixture(context: BrowserContext, options: Fixtu
       return respond(route,{message:'Fixture access denied',code:'42501'},403);
     }
     if (u.pathname === '/rest/v1/rpc/get_my_permissions') return respond(route,{condition:'Publicador',funcao:null});
+    if (u.pathname === '/rest/v1/rpc/authorize_my_assignments_portal') {
+      stats.portalChecks++;
+      const body=request.postDataJSON();
+      if (body.p_token!=='fixture-token') return respond(route,{authorized:false,reason:'invalid_token'});
+      if (options.portalAuth==='admin') return respond(route,{authorized:true,is_admin:true,publisher_name:'Cadastro fictício em prévia',first_access:false,bound_email:null});
+      if (options.portalAuth==='valid' && body.p_publisher_id===publisherId && verified)
+        return respond(route,{authorized:true,publisher_id:publisherId,publisher_name:'Publicador Fictício',bound_email:email,first_access:true,is_admin:false});
+      return respond(route,{authorized:false,reason:options.portalAuth==='verification_required'?'verification_required':'identity_mismatch'});
+    }
     if (u.pathname === '/rest/v1/rpc/get_my_workbook_parts') {
       stats.assignments++;
       return respond(route,verified ? [{id:'own-assignment',week_id:'2099-01-05',date:'2099-01-05',week_display:'Semana fictícia',

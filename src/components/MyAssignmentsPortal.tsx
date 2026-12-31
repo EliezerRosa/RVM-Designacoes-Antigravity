@@ -4,11 +4,9 @@
  *
  * Access via: ?portal=my-assignments&publisher_id=<id>&token=<tok>
  *
- * Auth flow (completely separate from main app auth):
- *   1. Requires Google OAuth (no WhatsApp 2FA).
- *   2. First use: binds the Google email to the token permanently.
- *   3. Subsequent uses: same Google email required.
- *   4. Admin: bypasses email check, can view any publisher's portal.
+ * Auth flow: confirmed Google identity + unique verified DAV profile.
+ *   First access binds the token to that immutable profile UID, not contact email.
+ *   Admin preview does not bind; downstream RPC permissions remain independent.
  *
  * Actions available inside the portal (same as MyAssignmentsModal):
  *   - View future parts (PROPOSTA / DESIGNADA)
@@ -17,7 +15,7 @@
  *   - Open availability portal in new tab
  */
 
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { ReinviteConsentCard } from './ReinviteConsentCard';
 import { PortalCalendarSubscription } from './PortalCalendarSubscription';
 import { supabase } from '../lib/supabase';
@@ -116,8 +114,18 @@ interface Props {
     token: string;
 }
 
-export function MyAssignmentsPortal({ publisherId, token }: Props) {
-    const { user, profile, isLoading: authLoading, signInWithGoogle, signOut } = useAuth();
+export function MyAssignmentsPortal(props: Props) {
+    const auth = useAuth();
+    // Remount on account/link/token changes; stale async responses cannot render another session's data.
+    const identityKey = JSON.stringify([auth.user?.id, auth.profile?.publisher_id, auth.profile?.whatsapp_verified,
+        auth.profile?.role, props.publisherId, props.token]);
+    return <MyAssignmentsPortalView key={identityKey} {...props} auth={auth} />;
+}
+
+type PortalAuth = Pick<ReturnType<typeof useAuth>, 'user' | 'profile' | 'isLoading' | 'signInWithGoogle' | 'signOut'>;
+
+export function MyAssignmentsPortalView({ publisherId, token, auth }: Props & { auth: PortalAuth }) {
+    const { user, profile, isLoading: authLoading, signInWithGoogle, signOut } = auth;
 
     // Authorization state
     const [authChecked,    setAuthChecked]    = useState(false);
@@ -163,6 +171,10 @@ export function MyAssignmentsPortal({ publisherId, token }: Props) {
             return;
         }
 
+        setIsAuthorized(false);
+        setAuthChecked(false);
+        setAuthError('');
+        setParts([]);
         let cancelled = false;
         (async () => {
             try {
@@ -178,8 +190,12 @@ export function MyAssignmentsPortal({ publisherId, token }: Props) {
                             ? 'O portal de designações está temporariamente suspenso pelo administrador.'
                             : result.reason === 'publisher_blocked'
                                 ? 'Seu acesso ao portal está bloqueado. Contacte o administrador.'
-                                : result.reason === 'email_mismatch'
-                                    ? `Este link já foi associado ao e-mail correto. Faça login com essa conta Google.`
+                                : result.reason === 'verification_required'
+                                    ? 'Seu cadastro ainda precisa ser vinculado ou verificado. Procure o administrador do RVM.'
+                                    : result.reason === 'authentication_required'
+                                        ? 'Entre novamente com sua conta Google confirmada.'
+                                        : result.reason === 'identity_mismatch' || result.reason === 'email_mismatch'
+                                    ? `Este link pertence a outra identidade. Entre com a conta Google vinculada ao seu cadastro ou solicite ao administrador um novo link.`
                                     : 'Link inválido ou expirado. Solicite um novo link.'
                     );
                 } else {
@@ -541,7 +557,7 @@ export function MyAssignmentsPortal({ publisherId, token }: Props) {
                 )}
                 {boundEmail && (
                     <p style={{ margin: '6px 0 0', color: '#64748B', fontSize: '12px' }}>
-                        🔒 Acesso vinculado a: {boundEmail}
+                        🔒 E-mail da conta: {boundEmail}
                     </p>
                 )}
             </div>
@@ -709,7 +725,7 @@ export function MyAssignmentsPortal({ publisherId, token }: Props) {
                 ))
             )}
 
-            {import.meta.env.VITE_RVM_REINVITE_CONSENT === '1' && !isAdminAccess && (
+            {import.meta.env?.VITE_RVM_REINVITE_CONSENT === '1' && !isAdminAccess && (
                 <ReinviteConsentCard key={publisherId} publisherId={publisherId} token={token} />
             )}
 

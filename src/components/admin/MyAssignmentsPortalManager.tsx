@@ -360,7 +360,7 @@ export function MyAssignmentsPortalManager({ adminEmail: _adminEmail }: Props) {
             <div style={{ display: 'flex', gap: '16px', marginBottom: '16px', fontSize: '12px', color: '#64748B' }}>
                 <span>{rows.length} publicadores</span>
                 <span>{rows.filter(r => r.token && r.is_active).length} com token ativo</span>
-                <span>{rows.filter(r => r.bound_email).length} com email vinculado</span>
+                <span>{rows.filter(r => r.identity_bound ?? !!r.bound_email).length} com identidade vinculada</span>
                 <span>{rows.filter(r => r.is_blocked).length} bloqueados</span>
             </div>
 
@@ -389,12 +389,14 @@ export function MyAssignmentsPortalManager({ adminEmail: _adminEmail }: Props) {
                                     <span style={
                                         row.is_blocked ? S.badgeRed :
                                         !hasToken      ? S.badgeGray :
-                                        row.bound_email ? S.badgeGreen :
+                                        row.requires_reissue ? S.badgeRed :
+                                        (row.identity_bound ?? !!row.bound_email) ? S.badgeGreen :
                                         S.badgeAmber
                                     }>
                                         {row.is_blocked ? 'Bloqueado' :
                                          !hasToken      ? 'Sem token' :
-                                         row.bound_email ? 'Ativo' :
+                                         row.requires_reissue ? 'Reemitir link' :
+                                         (row.identity_bound ?? !!row.bound_email) ? 'Ativo' :
                                          'Token gerado'}
                                     </span>
                                 </div>
@@ -402,8 +404,8 @@ export function MyAssignmentsPortalManager({ adminEmail: _adminEmail }: Props) {
                                 {/* Row 2: email */}
                                 <div style={{ fontSize: '12px', color: '#64748B' }}>
                                     {row.bound_email
-                                        ? <>🔒 {row.bound_email}</>
-                                        : <span style={{ fontStyle: 'italic' }}>Sem email vinculado</span>
+                                        ? <>E-mail registrado no vínculo: {row.bound_email}</>
+                                        : <span style={{ fontStyle: 'italic' }}>Identidade ainda não vinculada</span>
                                     }
                                 </div>
 

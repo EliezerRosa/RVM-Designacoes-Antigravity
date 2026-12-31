@@ -3,7 +3,7 @@
  *
  * Portal URL: ?portal=my-assignments&publisher_id=<id>&token=<tok>
  * - Each publisher gets one active token, auto-generated on creation.
- * - Token is bound to the first Google email used (on first access).
+ * - Token is bound to the verified profile UID on first access; email is informational.
  * - Admin can block per-publisher or globally.
  * - Admin can regenerate (invalidates old token + bound email).
  */
@@ -16,6 +16,8 @@ export interface PublisherPortalTokenRow {
     token_row_id:   string | null;
     token:          string | null;
     bound_email:    string | null;
+    identity_bound?: boolean;
+    requires_reissue?: boolean;
     is_active:      boolean;
     is_blocked:     boolean;
     block_reason:   string | null;
@@ -25,7 +27,7 @@ export interface PublisherPortalTokenRow {
 
 export interface PortalAuthResult {
     authorized:     boolean;
-    reason?:        'invalid_token' | 'global_block' | 'publisher_blocked' | 'email_mismatch' | string;
+    reason?:        'invalid_token' | 'global_block' | 'publisher_blocked' | 'email_mismatch' | 'identity_mismatch' | 'verification_required' | 'authentication_required' | string;
     first_access?:  boolean;
     publisher_id?:  string;
     publisher_name?: string;
