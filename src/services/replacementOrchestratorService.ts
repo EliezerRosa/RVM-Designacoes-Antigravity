@@ -244,6 +244,12 @@ export interface NotificationDeliveryReport {
     partnerAttempted: boolean;
     partnerNotified: boolean;
     errors: string[];
+    summaryFailed?: boolean;
+}
+
+export function replacementDeliveryComplete(report: NotificationDeliveryReport): boolean {
+    return !report.errors.length && (!report.oldAttempted || report.oldNotified)
+        && (!report.newAttempted || report.newNotified) && (!report.partnerAttempted || report.partnerNotified);
 }
 
 export const replacementOrchestratorService = {
@@ -383,7 +389,7 @@ export const replacementOrchestratorService = {
         // Alertar liderança (apenas SRVM, seus Ajds e Admin) sobre o resultado real da automação
         // (incluindo eventuais falhas de envio e relaxamento emergencial de Alta Visibilidade)
         const highVisibilityAlert = result.highVisibilityRelaxations?.find(a => a.partId === partId);
-        await this.alertLeadershipAboutReplacement(
+        const leadershipComplete = await this.alertLeadershipAboutReplacement(
             updatedPart,
             oldPublisherName,
             updatedPart.resolvedPublisherName || '',
@@ -412,7 +418,7 @@ export const replacementOrchestratorService = {
             console.warn('[ReplacementOrchestrator] Falha ao despachar S-140 Modo 2 (Robô):', s140Err);
         }
 
-        return { success: true };
+        return { success: true, deliveryComplete: replacementDeliveryComplete(deliveryReport), leadershipComplete };
     },
 
     async executeManualReplacement(
@@ -997,7 +1003,7 @@ export const replacementOrchestratorService = {
         triggerReason?: string,
         highVisibilityAlert?: HighVisibilityRelaxationAlert,
         samePartProximityAlert?: SamePartProximityAlert
-    ) {
+    ): Promise<boolean> {
         try {
             const targetPhones = new Set<string>(await zapiOrchestrator.getAdminPhones());
             
@@ -1016,13 +1022,7 @@ export const replacementOrchestratorService = {
                 }
             }
 
-            const hasFailures = Boolean(
-                delivery && (
-                    (delivery.oldAttempted && !delivery.oldNotified) ||
-                    (delivery.newAttempted && !delivery.newNotified) ||
-                    (delivery.partnerAttempted && !delivery.partnerNotified)
-                )
-            );
+            const hasFailures = Boolean(delivery && !replacementDeliveryComplete(delivery));
 
             const header = hasFailures
                 ? (isManual ? `⚠️ *RVM — Substituição Manual com Falha de Notificação*` : `⚠️ *RVM — Substituição Automática com Falha de Notificação*`)
@@ -1038,6 +1038,7 @@ export const replacementOrchestratorService = {
                     if (delivery.oldAttempted) lines.push(`${delivery.oldNotified ? '✅' : '❌'} Anterior (${oldPublisherName})`);
                     if (delivery.newAttempted) lines.push(`${delivery.newNotified ? '✅' : '❌'} Novo designado (${newPublisherName})`);
                     if (delivery.partnerAttempted) lines.push(`${delivery.partnerNotified ? '✅' : '❌'} Parceiro(a) da dupla`);
+                    if (delivery.summaryFailed) lines.push('Resumo de proximas designacoes: envio nao confirmado.');
                     notificationSummary = lines.join('\n');
                 } else if (!delivery.oldAttempted && !delivery.newAttempted && !delivery.partnerAttempted) {
                     notificationSummary = 'Nenhum aviso de WhatsApp foi enviado (não solicitado ou telefone ausente).';
@@ -1086,10 +1087,12 @@ export const replacementOrchestratorService = {
                 `${originAppName} (${isManual ? 'Painel' : 'Motor Automático'})`
             );
             
+            let allDelivered = targetPhones.size > 0;
             for (const phone of targetPhones) {
                 const sendRes = await zapiOrchestrator.sendTextDirect(phone, successMsg);
                 // Registra no Log Técnico (incluindo eventual erro bruto de entrega — nunca enviado no WhatsApp)
                 const techError = delivery?.errors?.length ? ` | delivery_err=${delivery.errors[0].slice(0, 140)}` : '';
+                if (!sendRes.success) allDelivered = false;
                 const statusLog = sendRes.success
                     ? (hasFailures ? `SUCCESS_WITH_DELIVERY_WARNINGS${techError}` : 'SUCCESS')
                     : `ERROR: ${sendRes.error || 'send_failed'}${techError}`;
@@ -1105,8 +1108,10 @@ export const replacementOrchestratorService = {
                     // não-bloqueante em testes unitários sem DB
                 }
             }
+            return allDelivered;
         } catch (alertErr) {
             console.error('[ReplacementOrchestrator] Erro ao alertar liderança sobre sucesso de substituição:', alertErr);
+            return false;
         }
     },
 
@@ -1235,6 +1240,10 @@ export const replacementOrchestratorService = {
             pType.includes('revisita') || pType.includes('estudo');
 
         // B. Notificar o Novo (S-89 de Substituição)
+        if (options.notifyNew && !newPub?.phone) {
+            report.newAttempted = true;
+            report.errors.push("Novo designado sem telefone confirmado.");
+        }
         if (options.notifyNew && newPub?.phone) {
             report.newAttempted = true;
             try {
@@ -1268,16 +1277,22 @@ export const replacementOrchestratorService = {
                         publisherId: newPub.id,
                         options: { canInvertTitularToHelper },
                     });
-                    report.newNotified = Boolean(sendRes?.success);
-                    if (!sendRes?.success) {
+                    report.newNotified = Boolean(sendRes?.success && sendRes.completeDelivery !== false);
+                    if (!report.newNotified) {
                         report.errors.push(`Falha Z-API novo (${newPub.name}): ${sendRes?.error || 'erro desconhecido'}`);
                     }
 
                     // Disparo desacoplado do resumo de próximas designações apenas no fluxo CLASSIC_FULL
-                    if (sendRes?.flow === 'CLASSIC_FULL') {
+                    if (sendRes?.flow === 'CLASSIC_FULL' && report.newNotified) {
                         try {
-                            await zapiOrchestrator.dispatchUpcomingAssignmentsSummary(newPub.id, newPub.phone, { publishers });
+                            const summaryResult = await zapiOrchestrator.dispatchUpcomingAssignmentsSummary(newPub.id, newPub.phone, { publishers });
+                            if (!summaryResult.success) {
+                                report.summaryFailed = true;
+                                report.errors.push('Resumo de proximas designacoes: envio nao confirmado.');
+                            }
                         } catch (sumErr) {
+                            report.summaryFailed = true;
+                            report.errors.push('Resumo de proximas designacoes: envio nao confirmado.');
                             console.warn('[ReplacementOrchestrator] Falha ao enviar resumo para novo pub:', sumErr);
                         }
                     }
@@ -1291,6 +1306,10 @@ export const replacementOrchestratorService = {
         }
 
         // C. Notificar o Parceiro
+        if (options.notifyPartner && partnerPart && !partnerPub?.phone) {
+            report.partnerAttempted = true;
+            report.errors.push("Parceiro sem telefone confirmado.");
+        }
         if (options.notifyPartner && partnerPub?.phone && newPub) {
             report.partnerAttempted = true;
             try {
@@ -1327,8 +1346,8 @@ export const replacementOrchestratorService = {
                         publisherId: partnerPub.id,
                         options: { canInvertTitularToHelper: partnerCanInvert },
                     });
-                    report.partnerNotified = Boolean(partnerRes?.success);
-                    if (!partnerRes?.success) {
+                    report.partnerNotified = Boolean(partnerRes?.success && partnerRes.completeDelivery !== false);
+                    if (!report.partnerNotified) {
                         report.errors.push(`Falha Z-API parceiro (${partnerPub.name}): ${partnerRes?.error || 'erro desconhecido'}`);
                     }
                 } else {

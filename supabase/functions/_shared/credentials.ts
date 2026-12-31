@@ -54,3 +54,23 @@ export function wrapClient<T>(factory: T): T {
     return fn(url, key, { ...options, global: { ...global, fetch: keyAwareFetch(key, global.fetch) } });
   }) as unknown as T;
 }
+
+// Server transport only. Scope the dedicated credential to the exact configured
+// messaging endpoint and never forward it on redirects or other SDK requests.
+export function serverMessagingFetch(origin: string, key: string, get: EnvReader, upstream: typeof fetch = fetch): typeof fetch {
+  const base = new URL(origin);
+  if (base.protocol !== 'https:' || base.username || base.password || base.pathname !== '/' || base.search || base.hash) throw new Error('Invalid private server origin');
+  if (serverKey(get) !== key || !key) throw new Error('Server credential required');
+  const aware = keyAwareFetch(key, upstream);
+  return async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    const method = (init?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
+    if (url.origin !== base.origin || url.pathname !== '/functions/v1/send-whatsapp' || url.search || url.hash || method !== 'POST') {
+      return aware(input, init);
+    }
+    const headers = new Headers(input instanceof Request ? input.headers : undefined);
+    new Headers(init?.headers).forEach((value, name) => headers.set(name, value));
+    for (const [name, value] of Object.entries(internalHeaders(key, get))) headers.set(name, value);
+    return aware(input, { ...init, headers, redirect: 'error' });
+  };
+}

@@ -601,7 +601,7 @@ async function runFsmRoleInversionDailyReminderCycle(
                     updated_at: nowIso,
                     response_note: 'Expirado automaticamente após a data da reunião sem resposta do parceiro.',
                 })
-                .eq('id', req.id);
+                .eq('id', req.id).eq('status','pending');
             continue;
         }
 
@@ -609,6 +609,8 @@ async function runFsmRoleInversionDailyReminderCycle(
         const assistantPart = parts.find((p) => String(p.id) === String(req.assistant_part_id));
         const partsValid =
             Boolean(titularPart && assistantPart) &&
+            !['CONCLUIDA','CANCELADA','REJEITADA','EM_SUBSTITUICAO'].includes(String(titularPart?.status)) &&
+            !['CONCLUIDA','CANCELADA','REJEITADA','EM_SUBSTITUICAO'].includes(String(assistantPart?.status)) &&
             String(titularPart!.resolved_publisher_id || '') === String(req.requester_publisher_id || '') &&
             String(assistantPart!.resolved_publisher_id || '') === String(req.partner_publisher_id || '');
 
@@ -621,7 +623,7 @@ async function runFsmRoleInversionDailyReminderCycle(
                     updated_at: nowIso,
                     response_note: 'Cancelado automaticamente por alteração prévia da designação.',
                 })
-                .eq('id', req.id);
+                .eq('id', req.id).eq('status','pending');
             continue;
         }
 

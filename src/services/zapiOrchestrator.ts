@@ -755,7 +755,7 @@ class ZApiOrchestrator {
         availabilityUrl?: string,
         publisherId?: string,
         options?: { canInvertTitularToHelper?: boolean }
-    ): Promise<{ success: boolean; skipped?: boolean; messageId?: string; error?: string }> {
+    ): Promise<{ success: boolean; skipped?: boolean; messageId?: string; error?: string; completeDelivery?: boolean }> {
         if (idempotencyType && await this.hasBeenDispatched(partId, idempotencyType)) {
             return { success: true, skipped: true };
         }
@@ -878,7 +878,7 @@ class ZApiOrchestrator {
             mainMessageId,
             publisherId
         );
-        return { success: effectiveSuccess, messageId: mainMessageId, error: msgRes.error || imgRes.error };
+        return { success: effectiveSuccess, completeDelivery: imgRes.success && msgRes.success, messageId: mainMessageId, error: msgRes.error || imgRes.error };
     }
 
     /**

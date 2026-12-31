@@ -65,6 +65,8 @@ async function logToCanonical(partId: string, dispatchType: string, phone: strin
 async function main() {
   console.log("Iniciando Consumidor Headless da Fila do WhatsApp...");
   let processedCount = 0;
+  let failedCount = 0;
+  let summaryFailedCount = 0;
   
   while (true) {
     // 1. Busca o próximo item pendente (FIFO)
@@ -77,6 +79,7 @@ async function main() {
 
     if (fetchErr) {
       console.error("Erro ao buscar fila:", fetchErr);
+      failedCount++;
       break;
     }
 
@@ -127,8 +130,13 @@ async function main() {
           try {
             console.log(`[whatsapp-queue-consumer] Verificando resumo desacoplado para publicador ${targetPublisherId}...`);
             await sleep(2000); // Respiro orgânico de 2s antes do resumo
-            await zapiOrchestrator.dispatchUpcomingAssignmentsSummary(targetPublisherId, phone);
+            const summaryResult = await zapiOrchestrator.dispatchUpcomingAssignmentsSummary(targetPublisherId, phone);
+            if (!summaryResult.success) {
+              summaryFailedCount++;
+              console.warn("[whatsapp-queue-consumer] Upcoming summary failed; primary reminder remains processed.");
+            }
           } catch (sumErr) {
+            summaryFailedCount++;
             console.warn(`[whatsapp-queue-consumer] Falha ao enviar resumo desacoplado para ${maskPhone(phone)}:`, sumErr);
             captureBotException(sumErr, { stage: 'upcoming-summary', itemId: item.id });
           }
@@ -152,6 +160,7 @@ async function main() {
         processedCount++;
         console.log(`✅ Sucesso. Esperando 3 segundos (anti-spam)...`);
       } else {
+        failedCount++;
         console.error(`❌ Falha no envio para o item [${item.id}]. Esperando 3 segundos...`);
       }
 
@@ -159,6 +168,7 @@ async function main() {
       await sleep(3000);
 
     } catch (err: any) {
+      failedCount++;
       console.error(`Exceção ao processar o item [${item.id}]:`, err);
       captureBotException(err, { itemId: item.id, itemType: item.type });
       await supabase
@@ -172,6 +182,10 @@ async function main() {
     }
   }
 
+  if (failedCount || summaryFailedCount) {
+    console.error(`[whatsapp-queue-consumer] primary failures=${failedCount}; secondary summary failures=${summaryFailedCount}; never replay successful reminders.`);
+    process.exitCode = 1;
+  }
   console.log(`Consumo finalizado. Total de itens processados com sucesso: ${processedCount}`);
 }
 

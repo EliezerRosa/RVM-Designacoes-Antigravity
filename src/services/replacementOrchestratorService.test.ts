@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
     replacementOrchestratorService,
+    replacementDeliveryComplete,
     sanitizeHumanReason,
     isExcludedPublisherReassignment,
     isLeadershipAuthorizedReassignment,
@@ -689,4 +690,12 @@ test('automatic exchange adds proximity to the existing leadership message, neve
         zapiOrchestrator.getAdminPhones = origGetAdminPhones;
         zapiOrchestrator.sendTextDirect = origSendTextDirect;
     }
+});
+
+test('delivery report rejects partial and missing notifications even if the replacement is persisted',()=>{
+ const complete:NotificationDeliveryReport={oldAttempted:false,oldNotified:false,newAttempted:true,newNotified:true,partnerAttempted:true,partnerNotified:true,errors:[]};
+ assert.equal(replacementDeliveryComplete(complete),true);
+ assert.equal(replacementDeliveryComplete({...complete,newNotified:false}),false);
+ assert.equal(replacementDeliveryComplete({...complete,partnerNotified:false}),false);
+ assert.equal(replacementDeliveryComplete({...complete,errors:['partial']}),false);
 });

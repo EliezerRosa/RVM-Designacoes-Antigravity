@@ -35,6 +35,7 @@ export interface DispatchS89Params {
 
 export interface DispatchS89Result {
   success: boolean;
+  completeDelivery?: boolean;
   skipped?: boolean;
   flow: AssignmentDispatchFlow;
   messageId?: string;
@@ -127,6 +128,7 @@ export class ZapiSimplifiedDispatchService {
 
       return {
         success: res.success,
+        completeDelivery: res.completeDelivery,
         skipped: res.skipped,
         flow: 'CLASSIC_FULL',
         messageId: res.messageId,
@@ -201,6 +203,7 @@ export class ZapiSimplifiedDispatchService {
 
     return {
       success: effectiveSuccess,
+      completeDelivery: imgRes.success && msgRes.success,
       flow: 'SIMPLIFIED_EXTERNAL_APP',
       messageId: mainMessageId,
       error: effectiveSuccess ? undefined : (msgRes.error || imgRes.error)

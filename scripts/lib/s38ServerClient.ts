@@ -1,6 +1,6 @@
 import { createClient as sdkCreateClient } from '@supabase/supabase-js';
-import { wrapClient, internalHeaders, serverKey } from '../../supabase/functions/_shared/credentials';
-const createClient = wrapClient(sdkCreateClient);
+import { serverMessagingFetch, serverKey } from '../../supabase/functions/_shared/credentials';
+const createClient = sdkCreateClient;
 
 type Env = Record<string,string|undefined>;
 export function s38ServerConfig(env:Env):{url:string;key:string}{
@@ -18,7 +18,7 @@ export function s38ServerConfig(env:Env):{url:string;key:string}{
 }
 export function createS38ServerClient(env:Env, factory:typeof createClient=createClient){
   const config=s38ServerConfig(env);
-  return factory(config.url,config.key,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
+  return factory(config.url,config.key,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},global:{fetch:serverMessagingFetch(config.url,config.key,name=>env[name])}});
 }
 export async function insertS38Drafts(client:Pick<ReturnType<typeof createClient>,'from'>, profiles:Array<{id:string;nome:string;categoria?:string;descricao:string}>, now=new Date()){
   let inserted=0;

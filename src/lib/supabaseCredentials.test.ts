@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { apiHeaders, internalHeaders, isInternal, keyAwareFetch, publicKey, serverKey } from '../../supabase/functions/_shared/credentials';
+import { apiHeaders, internalHeaders, isInternal, keyAwareFetch, serverMessagingFetch, publicKey, serverKey } from '../../supabase/functions/_shared/credentials';
 const server = ['sb','secret','fixture_only'].join('_');
 const pub = ['sb','publishable','fixture_only'].join('_');
 const token = 'fixture-'.repeat(6);
@@ -32,4 +32,29 @@ test('remove API key-as-Bearer only, preserve actual user JWT and apikey',async(
  await wrapped('https://fixture.invalid/rest/v1/publishers',{headers:{apikey:pub,Authorization:'Bearer '+pub}});
  await wrapped('https://fixture.invalid/rest/v1/publishers',{headers:{apikey:pub,Authorization:'Bearer fixture-user-jwt'}});
  assert.deepEqual(values,[null,pub,'Bearer fixture-user-jwt',pub]);
+});
+
+test('real Supabase SDK Node messaging transport uses internal auth only for canonical POST; no redirect or browser privilege', async()=>{
+ const {createClient}=await import('@supabase/supabase-js');
+ const calls:Array<{url:string;token:string|null;authorized:boolean;redirect?:RequestRedirect}>=[];
+ const upstream:typeof fetch=async(input,init)=>{
+   const url=input instanceof Request?input.url:String(input);
+   const headers=new Headers(init?.headers);calls.push({url,token:headers.get('x-bot-token'),authorized:isInternal(new Request(url,{headers}),get),redirect:init?.redirect});
+   return new Response(JSON.stringify({success:true,messageId:'fixture'}),{headers:{'content-type':'application/json'}});
+ };
+ const base='https://fixture.invalid';
+ const transport=serverMessagingFetch(base,server,get,upstream);
+ const client=createClient(base,server,{global:{fetch:transport},auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
+ const r=await client.functions.invoke('send-whatsapp',{body:{action:'send-text',phone:'fixture',message:'fixture'}});
+ assert.equal(r.error,null);assert.equal(calls[0].authorized,true);assert.equal(calls[0].redirect,'error');
+ await transport(base+'/rest/v1/publishers',{method:'GET',headers:{apikey:server}});
+ await transport('https://other.invalid/functions/v1/send-whatsapp',{method:'POST',body:'fixture'});
+ await transport(base+'/functions/v1/send-whatsapp?x=1',{method:'POST',body:'fixture'});
+ assert.deepEqual(calls.slice(1).map(x=>x.token),[null,null,null]);
+ const browser=createClient(base,pub,{global:{fetch:keyAwareFetch(pub,upstream)},auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
+ await browser.functions.invoke('send-whatsapp',{body:{action:'send-text'}});
+ assert.equal(calls.at(-1)?.authorized,false);
+ const broken=serverMessagingFetch(base,server,name=>name==='RVM_INTERNAL_EDGE_TOKEN'?undefined:get(name),upstream);
+ await assert.rejects(()=>broken(base+'/functions/v1/send-whatsapp',{method:'POST',body:'fixture'}),/Missing internal/);
+ assert.equal(calls.length,5);
 });

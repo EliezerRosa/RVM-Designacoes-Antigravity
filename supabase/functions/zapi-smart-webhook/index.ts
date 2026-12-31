@@ -1698,7 +1698,7 @@ async function processWebhookPayload(body: any, authority: WebhookAuthority) {
                 await dispatchTextMessage(partnerReplyPhone, outboundReply);
               } else {
                 const nowDecIso = new Date().toISOString();
-                await supabase
+                const {data: declinedRows, error: declinedError} = await supabase
                   .from("fsm_role_inversion_requests")
                   .update({
                     status: "declined",
@@ -1707,7 +1707,15 @@ async function processWebhookPayload(body: any, authority: WebhookAuthority) {
                     response_note: "Parceiro optou por manter os papéis originais.",
                   })
                   .eq("id", invReq.id)
-                  .eq("status", "pending");
+                  .eq("status", "pending").select("id");
+                if (declinedError || !declinedRows?.length) {
+                  actionTaken = declinedError ? "FSM_INVERSION_DB_ERROR" : "ALREADY_PROCESSED";
+                  outboundReply = withOriginFooter(declinedError
+                    ? "N\u00e3o foi poss\u00edvel registrar a resposta. Tente novamente."
+                    : "Esta solicita\u00e7\u00e3o de invers\u00e3o j\u00e1 foi encerrada. Consulte a programa\u00e7\u00e3o atualizada.", originLabel);
+                  await dispatchTextMessage(partnerReplyPhone, outboundReply);
+                } else {
+
 
                 try {
                   await supabase.from("activity_logs").insert({
@@ -1769,6 +1777,7 @@ async function processWebhookPayload(body: any, authority: WebhookAuthority) {
                 }
 
                 actionTaken = "FSM_INVERSION_DECLINED";
+                }
               }
             }
           }
@@ -1905,6 +1914,8 @@ async function processWebhookPayload(body: any, authority: WebhookAuthority) {
       if (!targetPart) {
         actionTaken = "IGNORED_NO_PRECEDING_DISPATCH";
         console.log(`[zapi-smart-webhook] Texto de recusa ignorado: nenhum dispatch prévio recente para ${senderPhone}`);
+      } else if (["CONCLUIDA","CANCELADA"].includes(targetPart.status)) {
+        actionTaken = "ALREADY_PROCESSED";
       } else if (targetPart.status === "REJEITADA" || targetPart.status === "EM_SUBSTITUICAO") {
         const changedAt = new Date(targetPart.status_changed_at || targetPart.updated_at || 0).getTime();
         const now = Date.now();
@@ -1992,20 +2003,60 @@ async function processWebhookPayload(body: any, authority: WebhookAuthority) {
         
         const isAutoReassignON = settingsData?.value === "ON" || settingsData?.value === "true" || settingsData?.value === true;
 
-        await supabase
+        const refusalIncidentId = crypto.randomUUID();
+        const { data: appliedRefusal, error: refusalError } = await supabase
           .from("workbook_parts")
           .update({
             status: "REJEITADA",
             needs_reassignment: true,
             had_refusal: true,
             rejected_reason: reason,
-            reassignment_incident_id: crypto.randomUUID(),
+            reassignment_incident_id: refusalIncidentId,
             reassignment_kind: "refusal",
             reassignment_resolution: "open",
             reassignment_marked_at: new Date().toISOString(),
             status_changed_at: new Date().toISOString(),
           })
-          .eq("id", targetPart.id);
+          .eq("id", targetPart.id)
+          .eq("resolved_publisher_id", String(publisherData.id))
+          .eq("status", targetPart.status)
+          .select("id")
+          .maybeSingle();
+        if (refusalError || !appliedRefusal) {
+          actionTaken = refusalError ? "REFUSAL_WRITE_FAILED" : "STALE_REFUSAL";
+        } else {
+        // The database trigger closed only requests invalidated by this incident.
+        // A failure here must never re-open the refusal or suppress the reassignment.
+        try {
+          const {data: cancelled, error: cancelledError} = await supabase
+            .from("fsm_role_inversion_requests").select("id,titular_part_id,assistant_part_id,requester_publisher_id,partner_publisher_id,part_title")
+            .eq("status","cancelled").eq("response_note", "Designacao recusada; incidente: " + refusalIncidentId);
+          if (cancelledError) throw cancelledError;
+          for (const req of cancelled || []) {
+            const isRequester = String(req.requester_publisher_id) === String(publisherData.id) && String(req.titular_part_id) === String(targetPart.id);
+            const isPartner = String(req.partner_publisher_id) === String(publisherData.id) && String(req.assistant_part_id) === String(targetPart.id);
+            if (!isRequester && !isPartner) continue;
+            const otherId = isRequester ? req.partner_publisher_id : req.requester_publisher_id;
+            const otherPartId = isRequester ? req.assistant_part_id : req.titular_part_id;
+            const {data: otherPart} = await supabase.from("workbook_parts").select("resolved_publisher_id,status").eq("id",otherPartId).maybeSingle();
+            if (!otherPart || String(otherPart.resolved_publisher_id)!==String(otherId) || ["CONCLUIDA","CANCELADA","REJEITADA","EM_SUBSTITUICAO"].includes(otherPart.status)) continue;
+            const {data: otherPublisher} = await supabase.from("publishers").select("id,data").eq("id",otherId).maybeSingle();
+            const otherPhone = String(otherPublisher?.data?.phone || "").replace(/\D/g,"");
+            if (!otherPhone || otherPublisher?.data?.isServing === false || otherPhone.slice(-11) === String(senderPhone || "").replace(/\D/g,"").slice(-11)) continue;
+            const message = withOriginFooter(
+              "*Pedido de invers\u00e3o encerrado*\n\nO pedido de invers\u00e3o de pap\u00e9is para *" + (req.part_title || tipoParte) + "*" + partDateStr +
+              " n\u00e3o pode mais ser aplicado porque a dupla sofreu uma altera\u00e7\u00e3o. A invers\u00e3o n\u00e3o foi realizada. Aguarde a comunica\u00e7\u00e3o da programa\u00e7\u00e3o atualizada.",
+              originLabel);
+            const ok = await dispatchTextMessage(otherPhone, message);
+            await supabase.from("zapi_dispatch_log").insert({
+              part_id: String(otherPartId), dispatch_type: "INVERSAO_FSM_CANCELADA", recipient_phone: otherPhone,
+              publisher_id: String(otherId), incident_id: refusalIncidentId, status: ok ? "SUCCESS" : "ERROR"
+            });
+          }
+        } catch {
+          console.warn("[zapi-smart-webhook] Inversion cancellation notice requires recovery");
+        }
+
 
         const refusedPublisherId = String(targetPart.resolved_publisher_id || targetPart.publisher_id || publisherData?.id || "0");
         await supabase
@@ -2088,6 +2139,7 @@ async function processWebhookPayload(body: any, authority: WebhookAuthority) {
             await dispatchAlertToLeadership(targetPart, pubName, reason, originLabel);
           }
         }
+        } // persisted refusal only
         }
       }
     }
@@ -2340,7 +2392,7 @@ async function dispatchButtonActionUrl(phone: string, message: string, buttonLab
     });
     const data = await res.json().catch(() => ({}));
     console.log(`[zapi-smart-webhook] dispatchButtonActionUrl status=${res.status}`);
-    return Boolean(data?.success);
+    return res.ok && Boolean(data?.success);
   } catch (err) {
     console.error("[zapi-smart-webhook] Falha ao enviar button-actions:", err);
     return false;
@@ -2367,7 +2419,7 @@ async function dispatchTextMessage(phone: string, message: string) {
     });
     const data = await res.json().catch(() => ({}));
     console.log(`[zapi-smart-webhook] dispatchTextMessage status=${res.status}`);
-    return Boolean(data?.success);
+    return res.ok && Boolean(data?.success);
   } catch (err) {
     console.error("[zapi-smart-webhook] Falha ao enviar mensagem:", err);
     return false;

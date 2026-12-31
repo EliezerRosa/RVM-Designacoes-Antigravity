@@ -13,8 +13,9 @@ initBotSentry('s38-sync-bot');
 // Server-only credential; never falls back to an anonymous frontend key.
 const supabase = createS38ServerClient(process.env);
 async function notifyAdmin(phone:string,message:string) {
-    if(!phone) return;
-    return supabase.functions.invoke('send-whatsapp',{body:{action:'send-text',phone,message}});
+    if(!phone) return false;
+    const {data,error} = await supabase.functions.invoke('send-whatsapp',{body:{action:'send-text',phone,message}});
+    return !error && data?.success === true;
 }
 
 const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY || '';
@@ -108,7 +109,12 @@ Regras:
 
         // 5. Notificar Admin (Sucesso)
         const msgSuccess = `🤖 *RVM - Sincronização S-38 (JW.org)*\n\nA varredura mensal oficial foi concluída com sucesso.\n\n📄 *Perfis Processados*: ${extractedProfiles.length}\n🔄 *Inseridos/Atualizados*: ${insertedCount}\n🛑 *Estágio*: \`Rascunho IA\`\n\nAcesse a aba S-38 no painel como Admin para validar as regras.`;
-        await notifyAdmin(ADMIN_PHONE, msgSuccess);
+        if (!(await notifyAdmin(ADMIN_PHONE, msgSuccess))) {
+            console.error("[S38-Sync] Drafts persisted; admin notification failed.");
+            await flushBotSentry();
+            process.exitCode = 1;
+            return;
+        }
         console.log('[S38-Sync] Processo concluído com sucesso e Admin notificado.');
         await flushBotSentry();
 
@@ -118,7 +124,7 @@ Regras:
         // Notificar Admin (Falha)
         try {
             const msgError = `⚠️ *Alerta RVM S-38: Falha na Sincronização*\n\nO bot não conseguiu processar as instruções do WOL.\n\n*Motivo*: ${error.message}`;
-            await notifyAdmin(ADMIN_PHONE, msgError);
+            if (!(await notifyAdmin(ADMIN_PHONE, msgError))) throw new Error("Admin notification failed");
             console.log('[S38-Sync] Alerta de falha enviado ao Admin via Z-API.');
         } catch (zapiErr) {
             console.error('[S38-Sync] Falha catastrófica ao tentar enviar alerta Z-API:', zapiErr);

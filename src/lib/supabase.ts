@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { keyAwareFetch, serverKey } from '../../supabase/functions/_shared/credentials';
+import { keyAwareFetch, serverKey, serverMessagingFetch } from '../../supabase/functions/_shared/credentials';
 
 const metaEnv = typeof import.meta !== 'undefined' ? (import.meta as any).env : undefined;
 const procEnv = typeof process !== 'undefined' ? process.env : undefined;
@@ -70,7 +70,7 @@ if (typeof window !== 'undefined' && window.location && window.location.hash && 
 }
 
 export const supabase = createClient(resolvedUrl, resolvedAnonKey, {
-    global: { fetch: keyAwareFetch(resolvedAnonKey) },
+    global: { fetch: isNode && nodeServiceKey ? serverMessagingFetch(resolvedUrl, nodeServiceKey, name => procEnv?.[name]) : keyAwareFetch(resolvedAnonKey) },
     auth: {
         persistSession: true,
         autoRefreshToken: true,

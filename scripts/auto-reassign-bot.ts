@@ -150,6 +150,11 @@ async function run() {
         process.exit(0);
     }
 
+    if (result.deliveryComplete !== true || result.leadershipComplete !== true) {
+        console.error('[AutoReassignBot] Assignment persisted; notification delivery incomplete. Selective recovery required; do not repeat reassignment.');
+        await flushBotSentry();
+        process.exit(1);
+    }
     console.log(`[AutoReassignBot] Processo finalizado com sucesso. Substituição orquestrada perfeitamente.`);
     await flushBotSentry();
     process.exit(0); // Garante encerramento imediato!
