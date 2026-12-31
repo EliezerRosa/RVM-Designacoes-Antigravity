@@ -493,14 +493,17 @@ export const zapiGroupSyncService = {
                     // Refresh the official group immediately before a personal message.
                     // A stale snapshot or unresolved LID cannot establish absence.
                     let currentGroup: GroupMembership = 'unknown';
+                    let currentGroupName = item.observedGroup?.name;
                     try {
                         if(item.observedGroup){
                             const fresh = await this.fetchIdentityGroup(item.observedGroup.query);
-                            if(matchesMembershipGroupQuery(item.observedGroup.name,fresh.groupName))
+                            if(matchesMembershipGroupQuery(item.observedGroup.name,fresh.groupName)) {
+                                currentGroupName = fresh.groupName;
                                 currentGroup = observeGroupMembership(item.cleanPhone, fresh.participants);
+                            }
                         }
                     } catch { /* unknown, not absent */ }
-                    const alert = await notifyHgIdentityDiscrepancy(item.publisherId, item.publisherName || 'Publicador', currentGroup, item.cleanPhone);
+                    const alert = await notifyHgIdentityDiscrepancy(item.publisherId, item.publisherName || 'Publicador', currentGroup, item.cleanPhone, currentGroupName);
                     result.alertWarnings = alert.warnings;
                     result.alertsSent = alert.sent;
                 } catch {

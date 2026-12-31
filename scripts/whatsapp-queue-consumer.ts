@@ -3,6 +3,7 @@ import { wrapClient, internalHeaders, serverKey } from '../supabase/functions/_s
 const createClient = wrapClient(sdkCreateClient);
 import { zapiOrchestrator } from '../src/services/zapiOrchestrator';
 import { shouldTriggerUpcomingSummaryAfterReminder } from '../src/services/publisherUpcomingAssignmentsService';
+import { currentSummaryPublisher } from '../supabase/functions/_shared/operationalMessaging';
 import {
   captureBotException,
   flushBotSentry,
@@ -47,7 +48,7 @@ async function sendWhatsApp(phone: string, message: string, options?: any) {
   return { success: data.success, messageId: data.messageId };
 }
 
-async function logToCanonical(partId: string, dispatchType: string, phone: string, status: string, messageId?: string) {
+async function logToCanonical(partId: string, dispatchType: string, phone: string, status: string, messageId?: string, publisherId?: string) {
   const payload: any = {
     part_id: partId,
     dispatch_type: dispatchType,
@@ -55,6 +56,7 @@ async function logToCanonical(partId: string, dispatchType: string, phone: strin
     status: status
   };
   if (messageId) payload.message_id = messageId;
+  if (publisherId) payload.publisher_id = publisherId;
   
   const { error } = await supabase.from('zapi_dispatch_log').insert(payload);
   if (error) {
@@ -102,10 +104,10 @@ async function main() {
       const result = await sendWhatsApp(phone, message, options);
 
       // 3. Log Canônico (se aplicável)
-      const shouldLogToCanonical = ['COBRANCA_72H', 'LEMBRETE_D9', 'LEMBRETE_D7', 'LEMBRETE_D2', 'REPARO_ZAPI', 'ALERTA_GHOSTING'].includes(item.type);
+      const shouldLogToCanonical = ['COBRANCA_72H', 'LEMBRETE_D9', 'LEMBRETE_D7', 'LEMBRETE_D2', 'LEMBRETE_D1', 'REPARO_ZAPI', 'ALERTA_GHOSTING'].includes(item.type);
       
       if (shouldLogToCanonical && partId) {
-         await logToCanonical(partId, item.type, phone, result.success ? 'SUCCESS' : 'ERROR', result.messageId);
+         await logToCanonical(partId, item.type, phone, result.success ? 'SUCCESS' : 'ERROR', result.messageId, item.payload?.publisherId ? String(item.payload.publisherId) : undefined);
       }
 
       // 3.1. Resumo Desacoplado de Próximas Designações pós-lembrete (D-9, D-7, D-2, D-1, 72h / cobrança)
@@ -115,31 +117,23 @@ async function main() {
       );
 
       if (result.success && shouldSendUpcomingSummary) {
-        let targetPublisherId = item.payload?.publisherId;
-        if (!targetPublisherId && partId) {
-          const cleanPartId = String(partId).replace(/-(titular|ajudante)$/i, '');
-          const { data: partRow } = await supabase
-            .from('workbook_parts')
-            .select('resolved_publisher_id')
-            .eq('id', cleanPartId)
-            .maybeSingle();
-          targetPublisherId = partRow?.resolved_publisher_id;
-        }
-
-        if (targetPublisherId) {
-          try {
-            console.log(`[whatsapp-queue-consumer] Verificando resumo desacoplado para publicador ${targetPublisherId}...`);
-            await sleep(2000); // Respiro orgânico de 2s antes do resumo
-            const summaryResult = await zapiOrchestrator.dispatchUpcomingAssignmentsSummary(targetPublisherId, phone);
-            if (!summaryResult.success) {
-              summaryFailedCount++;
-              console.warn("[whatsapp-queue-consumer] Upcoming summary failed; primary reminder remains processed.");
-            }
-          } catch (sumErr) {
+        try {
+          await sleep(2000);
+          const cleanPartId = String(partId || '').replace(/-(titular|ajudante)$/i, '');
+          if (!cleanPartId) throw new Error('Resumo sem designação vinculada.');
+          const { data: partRow, error: partError } = await supabase
+            .from('workbook_parts').select('resolved_publisher_id').eq('id', cleanPartId).maybeSingle();
+          const targetPublisherId = partError ? null : currentSummaryPublisher(item.payload?.publisherId, partRow?.resolved_publisher_id);
+          if (!targetPublisherId) throw new Error('Designado atual não corresponde à mensagem da fila; resumo bloqueado.');
+          const summaryResult = await zapiOrchestrator.dispatchUpcomingAssignmentsSummary(targetPublisherId, phone, {expectedPartId: cleanPartId});
+          if (!summaryResult.success) {
             summaryFailedCount++;
-            console.warn(`[whatsapp-queue-consumer] Falha ao enviar resumo desacoplado para ${maskPhone(phone)}:`, sumErr);
-            captureBotException(sumErr, { stage: 'upcoming-summary', itemId: item.id });
+            console.warn('Resumo separado não confirmado; lembrete principal continua processado.');
           }
+        } catch (sumErr) {
+          summaryFailedCount++;
+          console.warn('Resumo separado bloqueado ou inconclusivo; lembrete principal continua processado.');
+          captureBotException(sumErr, { stage: 'upcoming-summary', itemId: item.id });
         }
       }
 

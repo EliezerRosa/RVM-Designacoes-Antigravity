@@ -78,12 +78,14 @@ export async function dispatchHgIdentityAlert(
   send:(phone:string, message:string)=>Promise<{success:boolean;messageId?:string;error?:string}>,
   log:(phone:string,status:string,messageId?:string,kind?:'leadership'|'publisher')=>Promise<void>,
   publisherPhone?:string,
+  groupName?:string
 ): Promise<{sent:number;warnings:string[]}>{
   if(group==='present')return {sent:0,warnings:[]};
   const warnings=recipients.missing.map(r=>'Destinatário não localizado: '+r);
-  const msg='RVM | Governança de identidade\n'+name+': vínculo HG confirmado e aprovação individual 2FA efetuada com evidência de identidade e telefone. '+
-    (group==='absent'?'Não localizado no grupo WhatsApp consultado.':'Consulta ao grupo WhatsApp indisponível.')+
-    ' HG prevaleceu. Favor conferir a composição do grupo; nenhuma alteração no cadastro ou grupo foi realizada.';
+  const groupLabel=groupName?.trim() ? 'grupo "'+groupName.trim()+'" no WhatsApp' : 'grupo WhatsApp da congregação';
+  const msg='Nosso App - RVM | Governança de identidade\n'+name+': Já cadastrado(a) no App de Terceiros; aprovação individual 2FA efetuada com evidência de identidade e telefone. '+
+    (group==='absent'?'Não consta '+name+' no '+groupLabel+'.':'Não foi possível confirmar se '+name+' consta no '+groupLabel+'.')+
+    ' Cadastro no App de Terceiros prevaleceu na aceitação do cadastro para designações na RVM. Favor conferir a composição do grupo; nenhuma alteração no cadastro congregacional ou grupo foi realizada.';
   let sent=0;
   const ownPhone=group==='absent'?normalizeIdentityPhone(publisherPhone):'';
   if(group==='absent'&&!ownPhone) warnings.push('Telefone do próprio publicador não confirmado para orientação.');
@@ -96,14 +98,14 @@ export async function dispatchHgIdentityAlert(
       messageId=result.messageId;
       if(result.success && messageId){state='SUCCESS';sent++;}
       else if(!result.success){state='ERROR';}
-      if(state!=='SUCCESS') warnings.push('Entrega não confirmada para '+recipient.roles.join('/'));
-    }catch{warnings.push('Entrega não confirmada para '+recipient.roles.join('/'));}
+      if(state!=='SUCCESS') warnings.push('Envio não confirmado para '+recipient.roles.join('/'));
+    }catch{warnings.push('Envio não confirmado para '+recipient.roles.join('/'));}
     try{await log(recipient.phone,state,messageId,'leadership');}catch{warnings.push('Registro Z-API não confirmado para '+recipient.roles.join('/'));}
   }
   if(ownPhone){
     let status='INCERTO', messageId:string|undefined;
     try{
-      const result=await send(ownPhone,'RVM | Orientação\nSeu vínculo com a congregação foi confirmado no Hourglass e o acesso 2FA foi aprovado. Não localizamos seu número no grupo WhatsApp da congregação consultado. Por favor, fale com o Secretário (SEC) ou Coordenador do Corpo de Anciãos (CCA) para conferirem sua inclusão. Obrigado!');
+      const result=await send(ownPhone,'RVM | Orientação\n\nSeu cadastro na congregação foi confirmado e seu acesso ao RVM foi liberado. Não localizamos seu número no grupo WhatsApp da congregação que consultamos.\n\nPor favor, fale com o Secretário ou com o Coordenador do Corpo de Anciãos para conferirem sua participação e, se necessário, providenciarem sua inclusão. Agradecemos!');
       messageId=result.messageId;
       if(result.success && messageId){status='SUCCESS';sent++;}
       else if(!result.success)status='ERROR';

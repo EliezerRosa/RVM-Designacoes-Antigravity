@@ -4,6 +4,7 @@ import { communicationService } from './communicationService';
 import { congregationRoleService } from './congregationRoleService';
 import { publisherDirectoryService } from './publisherDirectoryService';
 import { buildUpcomingAssignmentsSummary } from './publisherUpcomingAssignmentsService';
+import { summaryPhoneMatches } from '../../supabase/functions/_shared/operationalMessaging';
 import {
     appendNotificationOrigin,
     resolveNotificationOriginLabels,
@@ -638,7 +639,7 @@ class ZApiOrchestrator {
     async dispatchUpcomingAssignmentsSummary(
         publisherId: string,
         phone: string,
-        options: { publishers?: Publisher[]; force?: boolean } = {}
+        options: { publishers?: Publisher[]; force?: boolean; expectedPartId?: string } = {}
     ): Promise<{ success: boolean; skipped?: boolean; messageId?: string; error?: string }> {
         if (!(await this.isAutomationActive())) {
             return { success: true, skipped: true, error: 'Automação Z-API inativa' };
@@ -647,6 +648,21 @@ class ZApiOrchestrator {
         if (!phone || !String(phone).trim()) {
             return { success: false, error: 'Telefone ausente' };
         }
+
+        const verifyRecipient = async (): Promise<boolean> => {
+            const {data: current, error} = await supabase.from('publishers').select('data').eq('id',publisherId).maybeSingle();
+            if (error || !current || !summaryPhoneMatches(phone, current.data?.phone || current.data?.contact_phone)) return false;
+            if (options.expectedPartId) {
+                const {data: part, error: partError} = await supabase.from('workbook_parts').select('resolved_publisher_id').eq('id',options.expectedPartId).maybeSingle();
+                if (partError || String(part?.resolved_publisher_id || '') !== String(publisherId)) return false;
+            }
+            return true;
+        };
+        const blocked = async () => {
+            await this.logDispatch(null, 'RESUMO_DESIGNAGOES_FUTURAS', phone, 'BLOCKED_IDENTITY', undefined, publisherId);
+            return { success: false, error: 'Destinatário do resumo não conferido; envio bloqueado.' };
+        };
+        if (!await verifyRecipient()) return blocked();
 
         // 1. Debounce de 10 minutos para não disparar resumos repetidos
         if (!options.force) {
@@ -683,7 +699,9 @@ class ZApiOrchestrator {
 
         const mechCount = summary.mechanicalAssignments?.length ?? 0;
         const conflictCount = summary.conflictDates?.length ?? 0;
-        console.log(`[zapiOrchestrator] Disparando resumo de ${summary.assignments.length} partes RVM + ${mechCount} apoio(s) (conflitos: ${conflictCount}) para ${summary.publisher.name} (${phone})...`);
+        console.log(`[zapiOrchestrator] Disparando resumo de ${summary.assignments.length} partes RVM + ${mechCount} apoio(s) (conflitos: ${conflictCount}) para o publicador conferido...`);
+
+        if (!await verifyRecipient()) return blocked();
 
         // 3. Envia os botões nativos de resposta rápida da Z-API (máx 3)
         let sendResult: { success: boolean; messageId?: string; error?: string };
@@ -697,6 +715,7 @@ class ZApiOrchestrator {
             );
             if (!sendResult.success) {
                 console.warn('[zapiOrchestrator] Falha em sendButtonActionsDirect no resumo, tentando texto puro:', sendResult.error);
+                if (!await verifyRecipient()) return blocked();
                 sendResult = await this.sendTextDirect(phone, summary.messageText);
             }
         } else {
@@ -704,7 +723,7 @@ class ZApiOrchestrator {
         }
 
         // 4. Registra log de envio
-        if (sendResult.success) {
+        if (sendResult.success && sendResult.messageId) {
             await this.logDispatch(
                 null,
                 'RESUMO_DESIGNAGOES_FUTURAS',
@@ -739,13 +758,13 @@ class ZApiOrchestrator {
                 null,
                 'RESUMO_DESIGNAGOES_FUTURAS',
                 phone,
-                'ERROR: ' + (sendResult.error || 'falha no envio'),
+                sendResult.success ? 'INCERTO' : 'ERROR: ' + (sendResult.error || 'falha no envio'),
                 undefined,
                 publisherId
             );
         }
 
-        return sendResult;
+        return sendResult.success && !sendResult.messageId ? {success:false,error:'Aceite sem identificação da mensagem; resultado inconclusivo.'} : sendResult;
     }
 
     /**

@@ -44,6 +44,28 @@ try{
 }finally{zapiOrchestrator.logDispatch=origLog}
 
 
+// Real summary entrypoint rejects old telephone or reassigned part before any provider call.
+{
+ const oldFetch=globalThis.fetch, oldActive=zapiOrchestrator.isAutomationActive, oldLog=zapiOrchestrator.logDispatch;
+ let lookupPhone='00000000002', owner='fixture-new', blocked=0;
+ zapiOrchestrator.isAutomationActive=async()=>true;
+ zapiOrchestrator.logDispatch=async(_id,_type,_phone,status)=>{assert.equal(status,'BLOCKED_IDENTITY');blocked++};
+ globalThis.fetch=async(input,init)=>{
+   const url=new URL(input instanceof Request?input.url:String(input));
+   assert.equal(url.origin,origin);
+   const fixture=url.pathname.endsWith('/publishers')?{data:{phone:lookupPhone}}:url.pathname.endsWith('/workbook_parts')?{resolved_publisher_id:owner}:null;
+   assert.ok(fixture,'no unexpected call or provider dispatch');
+   return new Response(JSON.stringify(fixture),{headers:{'content-type':'application/json'}});
+ };
+ try{
+   assert.equal((await zapiOrchestrator.dispatchUpcomingAssignmentsSummary('fixture-publisher','00000000001')).success,false);
+   lookupPhone='00000000001';
+   assert.equal((await zapiOrchestrator.dispatchUpcomingAssignmentsSummary('fixture-publisher','00000000001',{expectedPartId:'fixture-part'})).success,false);
+   assert.equal(blocked,2);
+   console.log('Summary: old telephone and reassigned part rejected before provider call.');
+ }finally{globalThis.fetch=oldFetch;zapiOrchestrator.isAutomationActive=oldActive;zapiOrchestrator.logDispatch=oldLog}
+}
+
 // Real queue entrypoint: secondary summary failure must not requeue primary.
 rejectText=false;
 process.env.SENTRY_DSN='';
@@ -52,6 +74,7 @@ const existingFetch=globalThis.fetch;
 globalThis.fetch=async(input,init)=>{
  const url=new URL(input instanceof Request?input.url:String(input));
  assert.equal(url.origin,origin);
+ if(url.pathname==='/rest/v1/workbook_parts'){return new Response(JSON.stringify({resolved_publisher_id:'fixture-publisher'}),{headers:{'content-type':'application/json'}});}
  if(url.pathname==='/rest/v1/whatsapp_queue'){
    const method=init?.method||'GET';
    if(method==='GET')return new Response(JSON.stringify(reads++===0?[{id:'fixture-queue',type:'COBRANCA_72H',payload:{phone,message:'fixture',options:{action:'send-text'},partId:'fixture-part',publisherId:'fixture-publisher',isLackOfConfirmation:true}}]:[]),{headers:{'content-type':'application/json'}});

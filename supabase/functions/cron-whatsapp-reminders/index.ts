@@ -3,6 +3,7 @@ import { serve } from "https://deno.land/std@0.177.0/http/server.ts";
 // @ts-ignore
 import { createClient as sdkCreateClient } from "https://esm.sh/@supabase/supabase-js@2.42.0";
 import { serverKey, publicKey, apiHeaders, internalHeaders, isInternal, wrapClient } from '../_shared/credentials.ts';
+import { countCurrentAcceptedReminders, formatConfirmationPending, formatOperationalReport, normalizeOperationalPhone, type OperationalSection } from '../_shared/operationalMessaging.ts';
 const createClient = wrapClient(sdkCreateClient);
 const readEnv = (name: string) => Deno.env.get(name);
 
@@ -110,6 +111,8 @@ interface PartData {
     reassignment_kind?: string | null;
     reassignment_resolution?: string | null;
     is_chairman_derived?: boolean | null;
+    updated_at?: string | null;
+    status_changed_at?: string | null;
 }
 
 // ============================================================================
@@ -582,6 +585,7 @@ async function runFsmRoleInversionDailyReminderCycle(
         .eq('status', 'pending')
         .order('requested_at', { ascending: true });
 
+    if (error) reportLines.push("Não foi possível conferir os pedidos de troca de função. Confira no RVM.");
     if (error || !pendingReqs || pendingReqs.length === 0) {
         return { sentCount, reportLines };
     }
@@ -633,7 +637,7 @@ async function runFsmRoleInversionDailyReminderCycle(
         const partTitle = String(req.part_title || titularPart?.part_title || titularPart?.tipo_parte || 'Demonstração');
 
         reportLines.push(
-            `🔄 Inversão pendente (${meetingLabel} · ${partTitle}): *${req.requester_publisher_name}* → aguarda confirmação de *${req.partner_publisher_name}* no WhatsApp.`
+            `Pedido de troca de função (${meetingLabel} · ${partTitle}): *${req.requester_publisher_name}* aguarda resposta de *${req.partner_publisher_name}*. Providência: acompanhar a resposta antes da reunião.`
         );
 
         if (partnerPhone.length < 10) continue;
@@ -886,39 +890,6 @@ async function runLeadershipDecisionReminderCycle(
     return sentCount;
 }
 
-async function fetchDailyInteractionsReport(): Promise<string[]> {
-    const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-
-    const { data: interactions } = await supabase
-        .from('zapi_smart_interactions')
-        .select('*')
-        .gte('created_at', yesterday);
-
-    if (!interactions || interactions.length === 0) return [];
-
-    const total = interactions.length;
-    const ignored = interactions.filter((i: any) => i.action_taken === 'IGNORED_DUE_TO_INVARIANT');
-    const valid = total - ignored.length;
-
-    let text = `🤖 *Inteligência Z-API (Últimas 24h)*\n`;
-    text += `• ${valid} interações processadas com sucesso.\n`;
-
-    if (ignored.length > 0) {
-        text += `• ${ignored.length} mensagens ignoradas (sem disparo recente ou não publicador).\n`;
-        const names = Array.from(new Set(ignored.map((i: any) => i.publisher_name).filter(Boolean)));
-        if (names.length > 0) {
-            text += `⚠️ Veja as mensagens recebidas e a reação do app no log do Monitor, relativas aos publicadores: ${names.join(', ')}.\n`;
-        } else {
-            text += `⚠️ Veja as mensagens recebidas e a reação do app no log do Monitor.\n`;
-        }
-    }
-    return [text];
-}
-
-// ============================================================================
-// AUTO-REPARO DE DESIGNAÇÕES VIA Z-API SMART (GHOSTING INVERTIDO)
-// ============================================================================
-
 async function autoRepairConfirmedParts(parts: PartData[]): Promise<string[]> {
     const reports: string[] = [];
     const pendingParts = parts.filter(p => p.status === 'PROPOSTA');
@@ -934,7 +905,8 @@ async function autoRepairConfirmedParts(parts: PartData[]): Promise<string[]> {
         .in('workbook_part_id', partIds)
         .eq('detected_intent', 'CONFIRMAR');
 
-    if (error || !interactions || interactions.length === 0) return reports;
+    if (error) return ["Não foi possível conferir as confirmações já recebidas. Confira no RVM."];
+    if (!interactions || interactions.length === 0) return reports;
 
     const partsToRepair = new Set<string>();
 
@@ -969,7 +941,7 @@ async function autoRepairConfirmedParts(parts: PartData[]): Promise<string[]> {
         if (!updateError) {
             part.status = 'DESIGNADA'; // Atualiza em memória para o cron pegar nos lembretes D-9/D-7
             const pubName = part.resolved_publisher_name || part.raw_publisher_name || 'Desconhecido';
-            reports.push(`🔧 *Auto-reparo:* A parte "${part.part_title || part.tipo_parte}" de ${pubName} foi confirmada pela IA, mas não constava no sistema. Status corrigido para DESIGNADA.`);
+            reports.push(`A confirmação de *${pubName}* para "${part.part_title || part.tipo_parte}" foi registrada no RVM. Nenhuma providência necessária.`);
         }
     }
 
@@ -980,42 +952,26 @@ async function autoRepairConfirmedParts(parts: PartData[]): Promise<string[]> {
 // ALERTA DE GHOSTING (LIMBO)
 // ============================================================================
 
-async function checkGhostingParts(parts: PartData[]): Promise<string[]> {
+async function checkPendingConfirmations(parts: PartData[], publishers: PublisherData[], meetingDays: Record<string, number>, today: Date): Promise<string[]> {
+    const pending = parts.filter(p => p.status === 'PROPOSTA' && !p.needs_reassignment && isPartEligibleForReminders(p));
+    if (!pending.length) return [];
+    const ids = pending.flatMap(p => [p.id, p.id+'-titular', p.id+'-ajudante']);
+    const { data: dispatches, error } = await supabase.from('zapi_dispatch_log')
+        .select('part_id,publisher_id,recipient_phone,message_id,dispatched_at')
+        .in('part_id', ids).eq('dispatch_type','COBRANCA_72H').eq('status','SUCCESS');
+    if (error) return ['Não foi possível conferir as confirmações pendentes. Confira no RVM.'];
     const reports: string[] = [];
-    const pendingParts = parts.filter(p => p.status === 'PROPOSTA');
-
-    if (pendingParts.length === 0) return reports;
-
-    const partIds = pendingParts.map(p => p.id);
-
-    // Busca envios de COBRANCA_72H com sucesso para essas partes
-    const { data: dispatches, error } = await supabase
-        .from('zapi_dispatch_log')
-        .select('part_id')
-        .in('part_id', partIds)
-        .eq('dispatch_type', 'COBRANCA_72H')
-        .eq('status', 'SUCCESS');
-
-    if (error || !dispatches || dispatches.length === 0) return reports;
-
-    // Agrupa contagem por part_id
-    const countMap: Record<string, number> = {};
-    for (const d of dispatches) {
-        if (!d.part_id) continue;
-        countMap[d.part_id] = (countMap[d.part_id] || 0) + 1;
-    }
-
-    for (const partId of Object.keys(countMap)) {
-        const count = countMap[partId];
-        if (count >= 3) {
-            const part = parts.find(p => p.id === partId);
-            if (!part) continue;
-
-            const pubName = part.resolved_publisher_name || part.raw_publisher_name || 'Desconhecido';
-            reports.push(`👻 *Ghosting Detectado:* O publicador *${pubName}* já recebeu ${count} lembretes automáticos para a parte de "${part.tipo_parte || part.part_title}" e continua sem responder (status PROPOSTA). Sugerimos contatá-lo ligando ou realizar a substituição no sistema.`);
+    for (const part of pending) {
+        const pub = publishers.find(p => String(p.id) === String(part.resolved_publisher_id));
+        const meeting = calculateMeetingDate(part.week_id, meetingDays);
+        if (!pub || !meeting || meeting < today || ACQUIESCENCE_CONDITIONS.includes(pub.condition)) continue;
+        const phone = normalizeOperationalPhone(pub.phone);
+        const unique = !!phone && publishers.filter(p => normalizeOperationalPhone(p.phone) === phone).length === 1;
+        const currentSince = [part.updated_at,part.status_changed_at].filter(Boolean).sort((a,b)=>Date.parse(b!)-Date.parse(a!))[0];
+        if (countCurrentAcceptedReminders({id: part.id,publisherId:String(pub.id),phone:pub.phone,currentSince},dispatches || [],unique) >= 3) {
+            reports.push(formatConfirmationPending(pub.name,part.part_title||part.tipo_parte,formatMeetingDate(meeting)));
         }
     }
-
     return reports;
 }
 
@@ -1031,7 +987,8 @@ async function checkRefusalsLapsing(meetingDays: Record<string, number>, today: 
         .select('id, week_id, tipo_parte, part_title, status, resolved_publisher_name, resolved_publisher_id, raw_publisher_name, substituted_publisher_name, rejected_reason, reassignment_reason, reassignment_marked_at, status_changed_at, is_chairman_derived, had_refusal')
         .eq('needs_reassignment', true);
 
-    if (error || !rejectedParts || rejectedParts.length === 0) return reports;
+    if (error) return ["Não foi possível conferir as substituições pendentes. Confira no RVM."];
+    if (!rejectedParts || rejectedParts.length === 0) return reports;
 
     const pendingParts: any[] = [];
     for (const part of rejectedParts) {
@@ -1084,14 +1041,14 @@ async function checkRefusalsLapsing(meetingDays: Record<string, number>, today: 
     // Ordenar por data da reunião cronologicamente
     pendingParts.sort((a, b) => a.meetingDate.getTime() - b.meetingDate.getTime());
 
-    let alertText = `🚨 *Substituições Pendentes (${pendingParts.length} nos próximos 14 dias):*\n`;
+    let alertText = "";
     for (const p of pendingParts) {
         const dp = (p.week_id || '').split('-');
         const weekLabel = dp.length === 3 ? `${dp[2]}/${dp[1]}` : p.week_id;
         const meetingDateLabel = formatMeetingDate(p.meetingDate);
         const parteLabel = p.tipo_parte || p.part_title || 'Designação';
 
-        const isRefusal = p.status === 'REJEITADA' || Boolean(p.had_refusal) || Boolean(refusalMap.get(p.id));
+        const isRefusal = p.status === 'REJEITADA';
         if (isRefusal) {
             let pubRecusou = refusalMap.get(p.id);
             if (!pubRecusou && p.rejected_reason) {
@@ -1107,11 +1064,11 @@ async function checkRefusalsLapsing(meetingDays: Record<string, number>, today: 
             const rawReason = String(p.reassignment_reason || '').trim();
             const cleanReason = rawReason === 'availability_conflict'
                 ? 'Indisponibilidade registrada'
-                : (rawReason || 'Conflito de agenda ou elegibilidade');
+                : 'Necessidade de substituição registrada';
             alertText += `   ▫️ Semana ${weekLabel} (${meetingDateLabel}): *${parteLabel}* — *${pubAtual}* (${cleanReason})\n`;
         }
     }
-    alertText += `   👉 Acesse o RVM com urgência para repassá-las!`;
+    alertText += `Providência: providenciar substituição no RVM antes de cada reunião.`;
 
     reports.push(alertText);
     return reports;
@@ -1129,19 +1086,19 @@ async function checkDraftHoles(meetingDays: Record<string, number>, today: Date)
         .select('id, week_id, tipo_parte, part_title')
         .is('resolved_publisher_id', null);
 
-    if (error || !emptyParts || emptyParts.length === 0) return reports;
+    if (error) return ["Não foi possível conferir as partes sem designação. Confira na Apostila."];
+    if (!emptyParts || emptyParts.length === 0) return reports;
 
     // Agrupa por semana
-    const emptyByWeek: Record<string, number> = {};
+    const emptyByWeek: Record<string, string[]> = {};
     for (const part of emptyParts) {
         // Ignora partes de ruído
         if (isNoisePart(part.tipo_parte || part.part_title || '')) continue;
-        emptyByWeek[part.week_id] = (emptyByWeek[part.week_id] || 0) + 1;
+        (emptyByWeek[part.week_id] ||= []).push(part.part_title || part.tipo_parte || "Parte sem título");
     }
 
-    let reportSent = false;
     for (const weekId of Object.keys(emptyByWeek)) {
-        const count = emptyByWeek[weekId];
+        const labels = [...new Set(emptyByWeek[weekId])];
         const meetingDate = calculateMeetingDate(weekId, meetingDays);
         if (!meetingDate) continue;
 
@@ -1154,8 +1111,7 @@ async function checkDraftHoles(meetingDays: Record<string, number>, today: Date)
         // D-23 (Elástico): Faltando ~2 dias para o robô tentar publicar no D-21
         if (diffDays >= 22 && diffDays <= 24) {
             const label = formatMeetingDate(meetingDate);
-            reports.push(`⏳ *Atenção (Semana de ${label}):* Faltam 2 DIAS para o sistema despachar esta semana, mas ela ainda possui ${count} parte(s) vazia(s) (sem publicador designado). Por favor, preencha as lacunas no sistema antes do disparo!`);
-            reportSent = true;
+            reports.push(`Reunião de ${label}: partes sem publicador: ${labels.join("; ")}. Providência: completar a programação na Apostila antes do envio previsto (em ${diffDays-21} dia(s)).`);
         }
     }
 
@@ -1253,7 +1209,7 @@ async function runDailyCycle(
 
         // --- TELEFONE ---
         if (!pub.phone) {
-            noPhoneList.push(`${pub.name} — ${part.tipo_parte} (${dispatchType})`);
+            noPhoneList.push(`${pub.name} — ${part.part_title || part.tipo_parte}, reunião de ${meetingDateLabel}. Providência: conferir o telefone cadastrado para permitir o aviso.`);
             continue;
         }
 
@@ -1423,7 +1379,7 @@ async function runMonthlyCycle(publishers: PublisherData[], todayRef?: Date): Pr
                 value: { weeks: missingWeeks, requested_at: new Date().toISOString() }
             }, { onConflict: 'key' });
 
-            reports.push(`📥 ${missingWeeks.length} semanas novas disponíveis para importação.`);
+            reports.push(`Semanas a importar na Apostila: ${missingWeeks.map(w=>w.split("-").reverse().join("/")).join(", ")}. Providência: conferir a programação.`);
         }
     }
 
@@ -1508,7 +1464,7 @@ async function runMonthlyCycle(publishers: PublisherData[], todayRef?: Date): Pr
                 ? member.funcao
                 : (adminPublisherIds.has(member.id) || member.role === 'admin' ? 'Admin de Sistema' : 'Publicador');
 
-            if (sendRes.ok) reports.push(`📋 Relatório mensal enviado para ${roleDescription}: ${member.name}.`);
+            if (sendRes.ok) console.log("[cron] Relatório mensal aceito para envio.");
         }
     }
 
@@ -1586,7 +1542,7 @@ async function runWeeklyCycle(publishers: PublisherData[]): Promise<string[]> {
             ? member.funcao
             : (adminPublisherIds.has(member.id) || member.role === 'admin' ? 'Admin de Sistema' : 'Publicador');
 
-        if (sendRes.ok) reports.push(`⏸️ Lembrete de pausados enviado para ${roleDescription}: ${member.name}.`);
+        if (sendRes.ok) console.log("[cron] Lembrete semanal aceito para envio.");
     }
 
     return reports;
@@ -1596,38 +1552,41 @@ async function runWeeklyCycle(publishers: PublisherData[]): Promise<string[]> {
 // RELATÓRIO DIÁRIO CONSOLIDADO
 // ============================================================================
 
-async function sendDailyReport(
-    publishers: PublisherData[],
-    sentCount: number,
-    noPhoneList: string[],
-    monthlyReports: string[]
-) {
-    // Destinatários: SRVM + Ajudante SRVM
+async function checkReplacementNoticeRecovery(parts: PartData[], meetingDays: Record<string, number>, today: Date): Promise<string[]> {
+    const {data, error} = await supabase.from('replacement_notice_recovery')
+        .select('source_part_id,target_part_id,source_publisher_id,target_publisher_id,source_updated_at,target_updated_at,stage,state')
+        .in('state',['ready','review','claimed']);
+    if (error) return ['Não foi possível conferir os avisos de substituição. Confira no RVM.'];
+    const reports: string[] = [];
+    for (const row of data || []) {
+        const source = parts.find(p=>p.id===row.source_part_id);
+        const target = parts.find(p=>p.id===row.target_part_id);
+        if (!source || !target || source.needs_reassignment || target.needs_reassignment ||
+            String(source.resolved_publisher_id)!==String(row.source_publisher_id) ||
+            String(target.resolved_publisher_id)!==String(row.target_publisher_id) ||
+            Date.parse(source.updated_at||'')!==Date.parse(row.source_updated_at) ||
+            Date.parse(target.updated_at||'')!==Date.parse(row.target_updated_at)) continue;
+        const meeting=calculateMeetingDate(source.week_id,meetingDays);
+        if(!meeting || meeting<today) continue;
+        const recipient=row.stage==='leadership'?'responsáveis pela reunião':target.resolved_publisher_name||target.raw_publisher_name||'publicador';
+        const action=row.state==='ready'
+            ? 'Aviso não enviado. Providência: conferir e usar Recuperar avisos no S-89, sem repetir a substituição.'
+            : 'Envio não confirmado. Providência: conferir o histórico no RVM antes de reenviar.';
+        reports.push(`${recipient} — ${source.part_title||source.tipo_parte}, reunião de ${formatMeetingDate(meeting)}. ${action}`);
+    }
+    return reports;
+}
+
+async function sendDailyReport(publishers: PublisherData[], sections: OperationalSection[], today: Date) {
     const srvmPubs = publishers.filter(p =>
         p.funcao === 'Superintendente da Reunião Vida e Ministério' ||
-        p.funcao === 'Ajudante do Superintendente da Reunião Vida e Ministério'
-    ).filter(p => !!p.phone);
-
-    if (srvmPubs.length === 0 || (sentCount === 0 && noPhoneList.length === 0 && monthlyReports.length === 0)) {
-        return; // Nada a reportar
-    }
-
-    let report = `📊 *Relatório Diário — RVM Automação*\n\n`;
-    report += `📤 Mensagens enviadas hoje: *${sentCount}*\n`;
-
-    if (noPhoneList.length > 0) {
-        report += `\n📵 *Sem telefone cadastrado (${noPhoneList.length}):*\n`;
-        noPhoneList.forEach(item => { report += `• ${item}\n`; });
-    }
-
-    if (monthlyReports.length > 0) {
-        const isFirstDay = new Date().getDate() === 1;
-        const sectionTitle = isFirstDay ? '📅 *Ações mensais executadas:*' : '📋 *Acompanhamento Operacional:*';
-        report += `\n${sectionTitle}\n`;
-        monthlyReports.forEach(item => { report += `• ${item}\n`; });
-    }
-
+        p.funcao === 'Ajudante do Superintendente da Reunião Vida e Ministério');
+    const report = formatOperationalReport(formatMeetingDate(today), sections);
+    const sent = new Set<string>();
     for (const pub of srvmPubs) {
+        const phone=normalizeOperationalPhone(pub.phone);
+        if (!phone || sent.has(phone)) continue;
+        sent.add(phone);
         enqueueWhatsApp('RELATORIO_LIDERANCA', pub.phone, report);
     }
 }
@@ -1708,7 +1667,7 @@ serve(async (req: Request) => {
     // Buscar partes — agora inclui PROPOSTA além de DESIGNADA
     const { data: rawParts, error } = await supabase
         .from('workbook_parts')
-        .select(`id, tipo_parte, part_title, week_id, status, funcao, raw_publisher_name, resolved_publisher_id, resolved_publisher_name, section, seq, needs_reassignment, reassignment_reason, reassignment_marked_at, reassignment_incident_id, reassignment_kind, reassignment_resolution, is_chairman_derived`)
+        .select(`id, tipo_parte, part_title, week_id, status, funcao, raw_publisher_name, resolved_publisher_id, resolved_publisher_name, section, seq, needs_reassignment, reassignment_reason, reassignment_marked_at, reassignment_incident_id, reassignment_kind, reassignment_resolution, is_chairman_derived, updated_at, status_changed_at`)
         .in('status', ['DESIGNADA', 'PROPOSTA']);
 
     if (error || !rawParts) {
@@ -1781,7 +1740,7 @@ serve(async (req: Request) => {
         const repairReports = await autoRepairConfirmedParts(parts);
 
         // VERIFICAÇÃO DE GHOSTING
-        const ghostingReports = await checkGhostingParts(parts);
+        const confirmationReports = await checkPendingConfirmations(parts, publishers, meetingDays, today);
 
         // ALERTAS DE BURACOS (REFUSALS & DRAFT)
         const refusalsReports = await checkRefusalsLapsing(meetingDays, today);
@@ -1794,6 +1753,7 @@ serve(async (req: Request) => {
                 monthlyReports = await runMonthlyCycle(publishers, today);
             } catch (mErr) {
                 console.error('[cron] Erro não-bloqueante no ciclo mensal:', mErr);
+                monthlyReports.push('Não foi possível concluir as verificações mensais. Confira no RVM.');
             }
         }
 
@@ -1805,6 +1765,7 @@ serve(async (req: Request) => {
                 weeklyReports = await runWeeklyCycle(publishers);
             } catch (wErr) {
                 console.error('[cron] Erro não-bloqueante no ciclo semanal:', wErr);
+                weeklyReports.push('Não foi possível concluir as verificações semanais. Confira no RVM.');
             }
         }
 
@@ -1819,13 +1780,20 @@ serve(async (req: Request) => {
             }
         } catch (invErr) {
             console.error('[cron] Erro não-bloqueante no lembrete diário de inversão FSM:', invErr);
+            inversionReports.push('Não foi possível conferir os pedidos de troca de função. Confira no RVM.');
         }
 
-        // RELATÓRIO DIÁRIO DE INTERAÇÕES
-        const interactionReports = await fetchDailyInteractionsReport();
-
-        // Envia o compilado
-        await sendDailyReport(publishers, sentCount, noPhoneList, [...monthlyReports, ...weeklyReports, ...inversionReports, ...interactionReports, ...repairReports, ...ghostingReports, ...refusalsReports, ...holesReports]);
+        const recoveryReports = await checkReplacementNoticeRecovery(parts, meetingDays, today);
+        await sendDailyReport(publishers, [
+            {title:'Avisos de substituição a conferir',items:recoveryReports},
+            {title:'Substituições pendentes',items:refusalsReports},
+            {title:'Confirmações pendentes',items:confirmationReports},
+            {title:'Pedidos de troca de função',items:inversionReports},
+            {title:'Programação a completar',items:holesReports},
+            {title:'Telefone a conferir',items:noPhoneList},
+            {title:'Outras providências',items:[...monthlyReports,...weeklyReports]},
+            {title:'Já registradas no RVM',items:repairReports},
+        ], today);
     } else {
         console.log(`[cron] Rodada de Varredura (${currentHour}h): Ignorando relatórios gerenciais para não gerar spam.`);
     }

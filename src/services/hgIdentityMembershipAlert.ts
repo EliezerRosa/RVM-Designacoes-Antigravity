@@ -4,7 +4,7 @@ import { dispatchHgIdentityAlert, resolveIdentityAlertRecipients, normalizeIdent
 
 // Invoked only after the existing DAV returns a newly verified profile.
 // Resolve actual roles in the target congregation, never a generic group destination.
-export async function notifyHgIdentityDiscrepancy(publisherId:string,name:string,group:GroupMembership,approvedPhone:string){
+export async function notifyHgIdentityDiscrepancy(publisherId:string,name:string,group:GroupMembership,approvedPhone:string,groupName?:string){
   if(group==='present') return {sent:0,warnings:[]};
   const {data:target,error:targetError}=await supabase.from('publishers').select('congregation_id,data').eq('id',publisherId).single();
   if(targetError || !target?.congregation_id) throw new Error('Congregação não localizada');
@@ -24,5 +24,5 @@ export async function notifyHgIdentityDiscrepancy(publisherId:string,name:string
       // Keep existing canonical dispatch log; failure is visible and never rolls back verified identity.
       const {error}=await supabase.from('zapi_dispatch_log').insert({part_id:null,dispatch_type:kind==='publisher'?'HG_WHATSAPP_IDENTITY_ORIENTATION':'HG_WHATSAPP_IDENTITY_ALERT',recipient_phone:phone,status,message_id:messageId||null,publisher_id:publisherId});
       if(error)throw new Error(error.message);
-    },currentPhone);
+    },currentPhone,groupName);
 }

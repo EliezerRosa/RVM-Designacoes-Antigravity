@@ -58,7 +58,7 @@ test('publicador recebe orientação específica somente em ausência confirmada
  calls.length=0;
  await dispatchHgIdentityAlert('Fixture','absent',recipients,sender,async()=>{},'27988770110');
  const own=calls.filter(c=>c.phone==='27988770110');
- assert.equal(own.length,1);assert.match(own[0].message,/Secretário \(SEC\).*Coordenador do Corpo de Anciãos \(CCA\)/);
+ assert.equal(own.length,1);assert.match(own[0].message,/Secretário.*Coordenador do Corpo de Anciãos/);
  assert(!own[0].message.includes('Fixture'));
 });
 
@@ -74,4 +74,19 @@ test('partial group metadata cannot prove absence; fresh exact presence wins',()
  assert.equal(observeGroupMembership('27988770100',[{phone:'12345678901@lid'}]),'unknown');
  assert.equal(observeGroupMembership('27988770100',[{phone:'12345678901@lid'},{phone:'+55 27 98877-0100'}]),'present');
  assert.equal(observeGroupMembership('27988770100',[{phone:'27988770101'}]),'absent');
+});
+
+test('alerta usa App de Terceiros e distingue ausência confirmada de consulta inconclusiva',async()=>{
+ const recipients=resolveIdentityAlertRecipients(publishers,[{publisher_id:'1'}]);
+ const messages:string[]=[];
+ const send=async(_phone:string,text:string)=>{messages.push(text);return {success:true,messageId:'fixture'}};
+ await dispatchHgIdentityAlert('Pessoa fictícia','unknown',recipients,send,async()=>{},'00000000001','Grupo de teste');
+ assert(messages.length>0);
+ assert(messages.every(text=>text.includes('Não foi possível confirmar se Pessoa fictícia consta no grupo "Grupo de teste" no WhatsApp')));
+ assert(messages.every(text=>text.includes('App de Terceiros')));
+ assert(messages.every(text=>!(/\bHG\b|DAV|Hourglass/.test(text))));
+ messages.length=0;
+ await dispatchHgIdentityAlert('Pessoa fictícia','absent',recipients,send,async()=>{},'00000000001','Grupo de teste');
+ assert(messages.some(text=>text.includes('Não consta Pessoa fictícia')));
+ assert(messages.some(text=>text.includes('Secretário ou com o Coordenador')));
 });
