@@ -1867,3 +1867,10 @@ Graphify e conferência de cron-whatsapp-reminders (runMonthlyCycle e runWeeklyC
 - HTTPS real: HTTP 200 text/calendar, cache no-store/private, 2 eventos sinteticos (designacao e ausencia); alteracao 19h -> 20h preservou UID; cancelamento removeu apenas a designacao; token invalido e revogado retornaram 404. Fixture restaurada; token revogado.
 - Teste pontual 4/4 e type-check aprovados. Nao equivale a teste de inscricao nativa Google/Apple/Outlook; pendente teste do cliente e latencia de atualizacao.
 - Producao RVM preservada: Vercel/Graphify main 1194f71, 155 migrations, 15 Edge Functions; migration/funcao de agenda viva ausentes; WhatsApp/Z-API intactos. Sem push da branch de agenda.
+
+## 2027-01-01 — Integração isolada serra-ofertas
+
+- Edge Function publicada separadamente. Esquema privado serra_alertas criado com setup.sql e writer.sql, nesta ordem. Não reaplicar em produção. Nenhum destinatário ou segredo versionado.
+- Autorização descartável com validade de cinco minutos. A função lê apenas a oferta registrada na fila. O destino é fixo na configuração privada. O perfil serra_offer_writer não possui login nem acesso direto à tabela do destinatário. Não conceder esse perfil a papéis gerais do RVM.
+- Verificações: 21 testes locais, consulta de estado da Z-API conectada e oferta vazia rejeitada. Nenhum envio real. A reserva de duplicidade ocorre antes do envio. Conferir recebimento antes de qualquer reprocessamento de falha.
+- Pendente: conectar o produtor em nuvem com permissão restrita e validar uma oferta real. O produtor precisa comprovar os critérios comerciais e as fontes. O filtro verifica valores e declarações, sem consultar as lojas. Não usar chave administrativa no agendador. Nenhuma função anterior ou webhook foi modificado.
